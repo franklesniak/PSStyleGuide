@@ -1,5 +1,3 @@
-# Pre-commit configuration for PSStyleGuide.
-#
 # Python hooks use one local system environment installed from the hashed lock in
 # requirements-dev.txt. The remote actionlint hook builds its exact Git revision
 # with the checksummed Go module closure. Repository hooks run without resolving
