@@ -1,0 +1,64 @@
+<!-- markdownlint-disable MD013 -->
+# Decision 0001: Accept that regenerated artifacts are linted one cycle late
+
+## Metadata
+
+- **Status:** Superseded
+- **Owner:** TerraformStyleGuide Repository Maintainers
+- **Date:** 2026-08-01
+- **Last Updated:** 2026-11-29
+- **Scope:** TerraformStyleGuide’s retired acceptance of delayed linting for artifacts written by the former writer job.
+- **Related:** [Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md)
+
+This record applies to TerraformStyleGuide. The original decision linked above retains the
+complete analysis, review triggers, and evidence.
+
+## Context
+
+The former writer job committed regenerated artifacts after lint had run on the triggering
+commit. The original decision recorded the resulting validation delay. The T1 work removed
+the temporary writer on 2026-08-02 and superseded this acceptance.
+
+## Decision
+
+Frank Lesniak accepted the short-lived lint delay and documented the available checks. Removing the writer retired that delay. The successor workflow checks committed
+artifacts for generator drift and lints the committed bytes.
+
+The original decision retains two requirements for issue #22. The successor avoids
+workflow-level path filters and skip-commit conventions. Its lint coverage must reach the
+promoted bytes independently of the ordinary publication trigger when that trigger supplies
+no run. [Original successor requirements](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#8-what-to-do-about-it-step-by-step).
+
+## Consequences
+
+### Positive
+
+Maintainers can check committed artifacts and detect drift between the source and generated outputs.
+
+### Negative
+
+A check that runs after a direct write can report a bad commit that has already reached the branch.
+
+## Alternatives Considered
+
+The original analysis compared accepting the temporary delay with linting the regenerated
+output earlier or restructuring its publication. The later removal of the writer superseded
+those options.
+
+## When this decision must be revisited
+
+Reconsider the historical assumptions if automatic artifact publication returns or if artifact
+determinism, contributor impact, or the way publication triggers checks changes.
+
+## Canonical guides
+
+- [Style guide](../../STYLE_GUIDE.md)
+- [Style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
+
+## References
+
+- [Terraform T1 supply-freeze record](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/T1-SUPPLY-FREEZE-v1.md)
+- [TerraformStyleGuide issue #20](https://github.com/franklesniak/TerraformStyleGuide/issues/20)
+- [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
+- [Originating style guide](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/STYLE_GUIDE.md)
+- [Originating style guide rationale](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/STYLE_GUIDE_RATIONALE.md)
