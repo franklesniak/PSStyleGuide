@@ -2,13 +2,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.32.20261128.0
+**Version:** 2.32.20261129.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-11-28
+- **Last Updated:** 2026-11-29
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
