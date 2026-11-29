@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.32.20261129.0
+**Version:** 2.32.20261129.1
 
 ## Metadata
 
@@ -784,7 +784,7 @@ Aliases **MAY** only be exported in a Module Manifest if they provide genuine sh
 Examples of descriptive parameter names:
 
 - `$ReferenceToResultObject` — clearly indicates a `[ref]` parameter for result storage
-- `$ReferenceArrayOfExtraStrings` — describes both the reference mechanism and content type
+- `$ReferenceToExtraStrings` — describes both the reference mechanism and content type
 - `$StringToProcess` — specifies both the type and purpose
 - `$PSVersion` — follows the established PowerShell naming convention
 
@@ -1009,37 +1009,77 @@ All functions **MUST** include **full comment-based help** using **single-line c
 
 > **Note:** If a function declares no parameters in its `param()` block (excluding implicit common parameters), the `.PARAMETER` section is omitted entirely.
 
-**Example of complete help block** (from a generic parsing function):
+**Example of complete help block** (from [`ConvertFrom-ExampleText`](#positional-parameter-support)):
 
 ```powershell
 # .SYNOPSIS
-# Processes a string input with flexible handling of non-standard formats.
+# Converts delimited example text to a result object and extra strings.
 #
 # .DESCRIPTION
-# Attempts direct processing. On failure, iteratively handles problematic segments...
+# Splits text on the pipe character. Writes the first field and the selected
+# PowerShell version to the result object. Writes later fields to the extra
+# strings. Pass references to separate variables that can accept these types.
+# Rejected text leaves both caller variables unchanged. Unexpected errors throw.
 #
 # .PARAMETER ReferenceToResultObject
-# Reference to store the resulting object.
+# Reference to the variable that receives the result object.
+#
+# .PARAMETER ReferenceToExtraStrings
+# Reference to the variable that receives the string array of extra fields.
+#
+# .PARAMETER StringToProcess
+# Pipe-delimited text with a nonempty first field and up to five extra fields.
+#
+# .PARAMETER PSVersion
+# Version to store in the result. Defaults to 0.0 when omitted.
 #
 # .EXAMPLE
-# $result = $null; $extras = @('','','','',''); $status = Process-String ([ref]$result) ([ref]$extras) 'input-string'
+# $objResult = $null
+# $arrExtraStrings = @()
+# $hashtableArguments = @{
+#     ReferenceToResultObject = [ref]$objResult
+#     ReferenceToExtraStrings = [ref]$arrExtraStrings
+#     StringToProcess         = 'sample|first|second|third|leftover'
+# }
+# $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
 #
-# # $status = 4, $result = processed value, $extras[3] = 'leftover'
+# # $intReturnCode is 4, $objResult.Text is 'sample', and $objResult.PSVersion
+# # is 0.0. $arrExtraStrings[3] is 'leftover'. The four extras account for
+# # the partial-success code.
+#
+# .EXAMPLE
+# $objResult = $null
+# $arrExtraStrings = @()
+# $hashtableArguments = @{
+#     ReferenceToResultObject = [ref]$objResult
+#     ReferenceToExtraStrings = [ref]$arrExtraStrings
+#     StringToProcess         = 'sample'
+#     PSVersion               = [version]'5.1'
+# }
+# $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
+#
+# # $intReturnCode is 0, $objResult.Text is 'sample', $objResult.PSVersion
+# # is 5.1, and $arrExtraStrings is an empty string array.
 #
 # .INPUTS
-# None. You can't pipe objects to this function.
+# None. This function does not accept pipeline input.
 #
 # .OUTPUTS
-# [int] Status code: 0=success, 1-5=partial success with extras, -1=failure
+# System.Int32. 0 means success with no extras. 1 through 5 mean partial
+# success with that many extras. -1 means the text was rejected.
+# The result object and extras array are written through their references.
 #
 # .NOTES
 # This function/script supports positional parameters:
 #
 #   Position 0: ReferenceToResultObject
-#   Position 1: ReferenceArrayOfExtraStrings
-#   Position 2: InputString
+#   Position 1: ReferenceToExtraStrings
+#   Position 2: StringToProcess
+#   Position 3: PSVersion
 #
-# Version: 1.0.20250218.0
+# Requires PowerShell 3.0 or later.
+#
+# Version: 1.0.20261129.0
 ```
 
 > **Note:** The terse form is acceptable where brevity is preferred, for
@@ -1459,7 +1499,7 @@ param (
     # Reference to store the result object
     [ref]$ReferenceToResultObject,
     # Array to store extra strings
-    [ref]$ReferenceArrayOfExtraStrings
+    [ref]$ReferenceToExtraStrings
 )
 ```
 
@@ -1596,9 +1636,9 @@ In this scenario, the parameter **SHOULD** be left **un-typed** (or explicitly t
 | Parameter | Type | Purpose |
 | --- | --- | --- |
 | `$ReferenceToResultObject` | `[ref]` | Output: stores processed result (used only when modification in caller scope is needed) |
-| `$ReferenceArrayOfExtraStrings` | `[ref]` | Output: array for additional data (used only for write-back) |
+| `$ReferenceToExtraStrings` | `[ref]` | Output: array for additional data (used only for write-back) |
 | `$StringToProcess` | `[string]` | Input: string to handle |
-| `$PSVersion` | `[version]` | Optional: runtime version for optimization |
+| `$PSVersion` | `[version]` | Optional: stores the selected version in the example result |
 
 **Reference parameters (`[ref]`)** are used **exclusively for output** where data **MUST** be written back to the caller's scope—a deliberate pattern to:
 
@@ -1629,10 +1669,7 @@ This ensures the function can be called with minimal arguments while maintaining
 3. **v1.0 compatibility** — `return` works identically in all versions
 4. **Caller control** — status code can be stored, tested, or ignored
 
-```powershell
-$status = Process-String ([ref]$result) ([ref]$extras) $input
-if ($status -eq 0) { ... }  # Full success
-```
+The caller stores the returned integer in `$intReturnCode` and checks for `0` to identify full success. The caller passes `$objResult` and `$arrExtraStrings` by reference and reads the result and extras from those variables.
 
 This pattern creates a **C-style error code contract** that is immediately familiar to systems programmers.
 
@@ -1705,19 +1742,13 @@ For `Test-*` functions that might encounter meaningful errors (e.g., access deni
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** In the first partial-success `ConvertFrom-ExampleText` help example, the input is `sample|first|second|third|leftover` and the caller omits the version. `$intReturnCode` is `4`. `$objResult.Text` is `sample`, and `$objResult.PSVersion` is version `0.0`. `$arrExtraStrings` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 Functions **MUST** use **`[ref]` parameters** to return complex data only when write-back is required:
 
 ```powershell
-[ref]$ReferenceToResultObject     → [object]
-[ref]$ReferenceArrayOfExtraStrings → [string[]]
+[ref]$ReferenceToResultObject → [object]
+[ref]$ReferenceToExtraStrings → [string[]]
 ```
 
 [ref] **SHOULD NOT** be used for passing complex objects that do not require modification, as PowerShell passes object references by default.
@@ -1746,12 +1777,145 @@ In scripts requiring modern PowerShell, pipeline support is added as needed.
 
 Functions **SHOULD** support **positional parameter binding** for v1.0 usability:
 
-```powershell
-# Named parameters
-Process-String ([ref]$r) ([ref]$e) $str
+In a basic PowerShell v1.0 function, positional arguments bind in the order of the parameters in the `param` block. This PowerShell 3.0 or later example gives each argument an explicit position. The receiver writes a result object and a string array to separate variables owned by the caller.
 
-# Positional parameters (documented in .NOTES)
-Process-String ([ref]$r) ([ref]$e) $str $psver
+```powershell
+function ConvertFrom-ExampleText {
+    # .SYNOPSIS
+    # Converts delimited example text to a result object and extra strings.
+    #
+    # .DESCRIPTION
+    # Splits text on the pipe character. Writes the first field and the selected
+    # PowerShell version to the result object. Writes later fields to the extra
+    # strings. Pass references to separate variables that can accept these types.
+    # Rejected text leaves both caller variables unchanged. Unexpected errors throw.
+    #
+    # .PARAMETER ReferenceToResultObject
+    # Reference to the variable that receives the result object.
+    #
+    # .PARAMETER ReferenceToExtraStrings
+    # Reference to the variable that receives the string array of extra fields.
+    #
+    # .PARAMETER StringToProcess
+    # Pipe-delimited text with a nonempty first field and up to five extra fields.
+    #
+    # .PARAMETER PSVersion
+    # Version to store in the result. Defaults to 0.0 when omitted.
+    #
+    # .EXAMPLE
+    # $objResult = $null
+    # $arrExtraStrings = @()
+    # $hashtableArguments = @{
+    #     ReferenceToResultObject = [ref]$objResult
+    #     ReferenceToExtraStrings = [ref]$arrExtraStrings
+    #     StringToProcess         = 'sample|first|second|third|leftover'
+    # }
+    # $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
+    #
+    # # $intReturnCode is 4, $objResult.Text is 'sample', and $objResult.PSVersion
+    # # is 0.0. $arrExtraStrings[3] is 'leftover'. The four extras account for
+    # # the partial-success code.
+    #
+    # .EXAMPLE
+    # $objResult = $null
+    # $arrExtraStrings = @()
+    # $hashtableArguments = @{
+    #     ReferenceToResultObject = [ref]$objResult
+    #     ReferenceToExtraStrings = [ref]$arrExtraStrings
+    #     StringToProcess         = 'sample'
+    #     PSVersion               = [version]'5.1'
+    # }
+    # $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
+    #
+    # # $intReturnCode is 0, $objResult.Text is 'sample', $objResult.PSVersion
+    # # is 5.1, and $arrExtraStrings is an empty string array.
+    #
+    # .INPUTS
+    # None. This function does not accept pipeline input.
+    #
+    # .OUTPUTS
+    # System.Int32. 0 means success with no extras. 1 through 5 mean partial
+    # success with that many extras. -1 means the text was rejected.
+    # The result object and extras array are written through their references.
+    #
+    # .NOTES
+    # This function/script supports positional parameters:
+    #
+    #   Position 0: ReferenceToResultObject
+    #   Position 1: ReferenceToExtraStrings
+    #   Position 2: StringToProcess
+    #   Position 3: PSVersion
+    #
+    # Requires PowerShell 3.0 or later.
+    #
+    # Version: 1.0.20261129.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [ref]$ReferenceToResultObject,
+        [Parameter(Mandatory = $true, Position = 1)]
+        [ref]$ReferenceToExtraStrings,
+        [Parameter(Position = 2)]
+        [string]$StringToProcess = '',
+        [Parameter(Position = 3)]
+        [version]$PSVersion = ([version]'0.0')
+    )
+    Set-StrictMode -Version Latest
+
+    try {
+        $arrFields = $StringToProcess.Split([char]'|')
+        if ($arrFields[0].Length -eq 0 -or $arrFields.Count -gt 6) {
+            return -1
+        }
+
+        $arrExtraStrings = [string[]]@()
+        if ($arrFields.Count -gt 1) {
+            $arrExtraStrings = [string[]]$arrFields[1..($arrFields.Count - 1)]
+        }
+
+        $ReferenceToResultObject.Value = [pscustomobject]@{
+            Text      = $arrFields[0]
+            PSVersion = $PSVersion
+        }
+        $ReferenceToExtraStrings.Value = $arrExtraStrings
+        return $arrExtraStrings.Count
+    } catch {
+        try {
+            Write-Debug ("Example text conversion failed with exception type '{0}'." -f $_.Exception.GetType().FullName)
+        } finally {
+            throw
+        }
+    }
+}
+```
+
+The named calls use the parameter names as splat keys. The positional calls use the order declared in the function. Each pair returns 4, writes `'sample'` to the result object's `Text`, and writes `'leftover'` to index 3 of the extras array. The result object's `PSVersion` is 0.0 in the first pair and 5.1 in the second pair.
+
+```powershell
+$strExampleText = 'sample|first|second|third|leftover'
+
+# Omit PSVersion in both calls.
+$objNamedResult = $null
+$arrNamedExtraStrings = @()
+$hashtableNamedArguments = @{
+    ReferenceToResultObject = [ref]$objNamedResult
+    ReferenceToExtraStrings = [ref]$arrNamedExtraStrings
+    StringToProcess         = $strExampleText
+}
+$intNamedReturnCode = ConvertFrom-ExampleText @hashtableNamedArguments
+
+$objPositionalResult = $null
+$arrPositionalExtraStrings = @()
+# Positions: result reference, extras reference, input text.
+$intPositionalReturnCode = ConvertFrom-ExampleText ([ref]$objPositionalResult) ([ref]$arrPositionalExtraStrings) $strExampleText
+
+# Supply PSVersion in both calls. Write to the same caller variables as the first pair.
+$hashtableNamedArguments['PSVersion'] = [version]'5.1'
+$intNamedReturnCode = ConvertFrom-ExampleText @hashtableNamedArguments
+
+# Position 3 is PSVersion.
+$intPositionalReturnCode = ConvertFrom-ExampleText ([ref]$objPositionalResult) ([ref]$arrPositionalExtraStrings) $strExampleText ([version]'5.1')
 ```
 
 **Important distinction:** While functions **SHOULD** support positional parameters in their declarations (for flexibility and v1.0 usability), function **calls** throughout the codebase **SHOULD** use named parameters for clarity and maintainability. PSScriptAnalyzer's `PSAvoidUsingPositionalParameters` rule is documented as flagging commands called with three or more positional parameters.
@@ -3480,13 +3644,7 @@ When structured data must be written back to the caller, `[ref]` parameters prov
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** In the first partial-success `ConvertFrom-ExampleText` help example, the input is `sample|first|second|third|leftover` and the caller omits the version. `$intReturnCode` is `4`. `$objResult.Text` is `sample`, and `$objResult.PSVersion` is version `0.0`. `$arrExtraStrings` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 All **structured data** is returned via **`[ref]` parameters** only when write-back to the caller is required.
 
@@ -3529,10 +3687,7 @@ The function **never emits mixed object types**. The only object that can leave 
 
 **Guarantee**:
 
-```powershell
-$result = Process-String ...
-$result.GetType().FullName  # Always "System.Int32"
-```
+When the function returns normally, the success stream contains exactly one `System.Int32` status code. In the example, the caller supplies separate references for the result object and the extras array. The function writes these values through the references, so neither value enters the success stream.
 
 This enables:
 
@@ -4201,7 +4356,7 @@ For `Should -Invoke`, positive `-Times N` without `-Exactly` means at least N ca
 
 A filtered mock miss does not imply that Pester will run the original command. A test that needs the original behavior must resolve and cache the real command before installing a mock, then add a deliberate default mock that invokes the cached command. This keeps fallback behavior explicit and avoids confusing it with a matching filtered mock.
 
-Use Pester's `Mock` command to isolate the function under test from external dependencies:
+Use Pester's `Mock` command to isolate the function under test from external dependencies. In this example, `ConvertFrom-ExternalData` is the function under test and `Get-ExternalData` is its dependency.
 
 ```powershell
 Context "When external service is unavailable" {
@@ -4214,7 +4369,7 @@ Context "When external service is unavailable" {
         $refResult = $null
 
         # Act
-        $intReturnCode = Process-ExternalData -ReferenceToResult ([ref]$refResult)
+        $intReturnCode = ConvertFrom-ExternalData -ReferenceToResult ([ref]$refResult)
 
         # Assert
         $intReturnCode | Should -Be -1
