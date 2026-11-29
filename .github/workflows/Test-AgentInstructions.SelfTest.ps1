@@ -33,7 +33,7 @@
 # None. The script throws when a self-test fails.
 #
 # .NOTES
-# Version: 1.17.20261015.0
+# Version: 1.17.20261128.0
 
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([void])]
@@ -2934,7 +2934,7 @@ function Assert-DocumentMetadataPlacementSelfTest {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261002.0
+    # Version: 1.0.20261128.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param(
@@ -3047,7 +3047,7 @@ function Assert-DocumentMetadataPlacementSelfTest {
     if ($LASTEXITCODE -ne 0 -or $strCheckoutRevision -cnotmatch '^[0-9a-f]{40}$') {
         throw 'The available checkout revision could not be resolved exactly.'
     }
-    foreach ($strCheckoutPath in @('.claude/commands/review-loop.md', 'docs/P1-SUPPLY-FREEZE-v1.md', 'docs/dependency-maintenance.md', '.github/instructions/docs.instructions.md')) {
+    foreach ($strCheckoutPath in @('.claude/commands/review-loop.md', 'docs/ISSUE_EVALUATION_PROMPT.md', 'docs/dependency-maintenance.md', '.github/instructions/docs.instructions.md')) {
         $strCheckoutContent = Read-GitRevisionText -RepositoryRootPath $RepositoryRootPath `
             -Revision $strCheckoutRevision -RepositoryRelativePath $strCheckoutPath `
             -MaximumBytes 196608 -RequireRegularFile
