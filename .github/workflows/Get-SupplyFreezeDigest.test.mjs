@@ -13,6 +13,83 @@ const workflow = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(workflow, 'Get-SupplyFreezeDigest.mjs'), 'utf8');
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
+const T1_MANIFEST_PINS = {
+  REVIEWED_PACKAGE_SHA256: 'c6db6befda88e58aa5568f52f44ca934af5751e545dba0644297b9fb15577e0d',
+  REVIEWED_LOCK_SHA256: '84cbe61e33e4c66b653efd2bfbe3f80b0061368a64ad80ef0de4898da28d887d',
+  REVIEWED_PACKAGE_BLOB: '103075d0d14f61b49d29cf2ed8dc8a7804fe092e',
+  REVIEWED_LOCK_BLOB: '92a2f83a2d2d6904521800108ad0e1b1436909e2',
+};
+const T1_HISTORICAL_LOCK_BLOB = '5c376ce2364e06c3ac4bc3ab8e3570e86b35f6ca';
+const T1_ORIGINAL_RECORDER_BLOB = '05778c0eda0273a9217f7dc953795c2240473a14';
+
+const historicalCases = [
+  {
+    name: 'P1',
+    schema: 'P1-SUPPLY-FREEZE-v1',
+    tupleDigest: '83c5138131de742734d22a818e21feb63d5ac11f8877adf52299809f04217362',
+    // The reviewed working bytes differ from the baseline blobs below.
+    manifestPins: {
+      REVIEWED_PACKAGE_SHA256: '59e676d981cffa350cb72e7ea4b1aeec2c49d56621958a095aa0e76733ec2cd9',
+      REVIEWED_LOCK_SHA256: '5efc1286025cdc3ad03796c5f4e44cc697e674a30e61de05e299b2a30abad1a2',
+      REVIEWED_PACKAGE_BLOB: '84bd0421fcf17984220a408e42c5e0523ef65be6',
+      REVIEWED_LOCK_BLOB: 'c3f949822315ec5ff4cc1028922c31d0186cf9cf',
+    },
+    methodDocument: 'P1-SUPPLY-FREEZE-v1.md',
+    remote: 'https://github.com/franklesniak/PSStyleGuide.git',
+    history: [{
+      commit: '4346310e7deebffb4159c75e30d9546263dfd649',
+      blobs: ['923106fc4ee5508b7a03930b3d8b774db9fcd009', '7e96fd1fd41765ba31488762f60c2f74ba17d3a8'],
+    }],
+    success: 'Historical packageJson and packageLockJson blob, path, length, and SHA-256 verification completed.\n',
+    acquisitionCalls: 7,
+    offlineCalls: 5,
+    nativeFailureCalls: [4],
+    wrongPathBlobCall: 4,
+    finalReadCall: 5,
+    expectedOutput: { producer: { platform: 'win32-x64' } },
+  },
+  {
+    name: 'T1',
+    schema: 'TerraformStyleGuide.FrozenSupplyProfile.v1',
+    tupleDigest: 'ba5d7bf8891c6342dae3a0022fd4291926732fc10c3e690206a6a05e74b4e0b9',
+    // The current profile uses the same baseline and reviewed working bytes.
+    manifestPins: T1_MANIFEST_PINS,
+    methodDocument: 'T1-SUPPLY-FREEZE-CURRENT-PROVENANCE-v1.md',
+    remote: 'https://github.com/franklesniak/TerraformStyleGuide.git',
+    history: [
+      {
+        commit: 'e5064a672c10f4fad90f36e82af33ff8fc230b5f',
+        blobs: [T1_MANIFEST_PINS.REVIEWED_PACKAGE_BLOB, T1_MANIFEST_PINS.REVIEWED_LOCK_BLOB],
+        missingGroup: 'missing-current',
+      },
+      {
+        commit: '143f54e52075a1ae1e999a6e242073e3d8d4a46b',
+        blobs: ['2b88a0ac85d3a8b7286040e6b1f6c4ddb4d3bce1', T1_HISTORICAL_LOCK_BLOB],
+        missingGroup: 'missing-historical',
+      },
+      {
+        commit: 'aae05282b57f093cec8b63e59138db72c982f10e',
+        blobs: [T1_ORIGINAL_RECORDER_BLOB],
+        missingGroup: 'missing-recorder',
+      },
+    ],
+    success: 'Current-profile inputs, historical T1 packages, and original recorder verification completed.\n',
+    acquisitionCalls: 15,
+    offlineCalls: 13,
+    nativeFailureCalls: [13, 9],
+    wrongPathBlobCall: 12,
+    finalReadCall: 13,
+    expectedOutput: {
+      producer: { profilePurpose: 'reviewed-runtime-requirement-not-historical-lock-production' },
+      provenance: { historicalRecordIsCurrentGraphMeasurement: false, advisoryDispositionGranted: false },
+    },
+  },
+];
+
+const historicalProfile = JSON.parse(readFileSync(join(workflow, 'historical-supply-profile.json'), 'utf8'));
+const historicalCase = historicalCases.find(({ schema }) => schema === historicalProfile?.supplyFreeze?.schema);
+assert.ok(historicalCase, 'historical supply profile must identify the P1 or T1 fixture');
+
 function replaceUniquePinDeclaration(strSource, strName, strValue) {
   const expression = new RegExp(`const ${strName} = '[0-9a-f]+';`, 'gu');
   const arrMatches = Array.from(strSource.matchAll(expression));
@@ -24,15 +101,8 @@ function replaceUniquePinDeclaration(strSource, strName, strValue) {
     + strSource.slice(intStart + strDeclaration.length);
 }
 
-function assertHistoricalManifestPins(strSource, objSupplyFreeze) {
-  const objHistoricalPins = {
-    REVIEWED_PACKAGE_SHA256: objSupplyFreeze.reviewedWorkingBytes.packageJson.sha256,
-    REVIEWED_LOCK_SHA256: objSupplyFreeze.reviewedWorkingBytes.packageLockJson.sha256,
-    // These are the reviewed working-byte blobs, not the different baseline blobs.
-    REVIEWED_PACKAGE_BLOB: '84bd0421fcf17984220a408e42c5e0523ef65be6',
-    REVIEWED_LOCK_BLOB: 'c3f949822315ec5ff4cc1028922c31d0186cf9cf',
-  };
-  for (const [strName, strExpected] of Object.entries(objHistoricalPins)) {
+function assertHistoricalManifestPins(strSource) {
+  for (const [strName, strExpected] of Object.entries(historicalCase.manifestPins)) {
     const expression = new RegExp(`const ${strName} = '([0-9a-f]+)';`, 'gu');
     const arrMatches = Array.from(strSource.matchAll(expression));
     assert.equal(arrMatches.length, 1,
@@ -43,21 +113,22 @@ function assertHistoricalManifestPins(strSource, objSupplyFreeze) {
 }
 
 test('HISTORICAL-MANIFEST-PINS: unmodified production literals match historical identities', () => {
-  const objSupplyFreeze = JSON.parse(readFileSync(join(workflow,
-    'historical-supply-profile.json'))).supplyFreeze;
-  assert.doesNotThrow(() => assertHistoricalManifestPins(source, objSupplyFreeze));
+  const { reviewedWorkingBytes } = historicalProfile.supplyFreeze;
+  assert.equal(reviewedWorkingBytes.packageJson.sha256, historicalCase.manifestPins.REVIEWED_PACKAGE_SHA256);
+  assert.equal(reviewedWorkingBytes.packageLockJson.sha256, historicalCase.manifestPins.REVIEWED_LOCK_SHA256);
+  assert.doesNotThrow(() => assertHistoricalManifestPins(source));
   for (const [strName, intLength] of [
     ['REVIEWED_PACKAGE_SHA256', 64], ['REVIEWED_LOCK_SHA256', 64],
     ['REVIEWED_PACKAGE_BLOB', 40], ['REVIEWED_LOCK_BLOB', 40],
   ]) {
     const strChanged = replaceUniquePinDeclaration(source, strName, '0'.repeat(intLength));
-    assert.throws(() => assertHistoricalManifestPins(strChanged, objSupplyFreeze),
+    assert.throws(() => assertHistoricalManifestPins(strChanged),
       new RegExp(`${strName} must match the historical reviewed working-byte identity`, 'u'));
   }
   const strDeclaration = source.match(/const REVIEWED_PACKAGE_SHA256 = '[0-9a-f]+';/u)[0];
-  assert.throws(() => assertHistoricalManifestPins(source.replace(strDeclaration, ''), objSupplyFreeze),
+  assert.throws(() => assertHistoricalManifestPins(source.replace(strDeclaration, '')),
     /expected exactly one historical production literal.*found 0/u);
-  assert.throws(() => assertHistoricalManifestPins(`${source}\n${strDeclaration}`, objSupplyFreeze),
+  assert.throws(() => assertHistoricalManifestPins(`${source}\n${strDeclaration}`),
     /expected exactly one historical production literal.*found 2/u);
 });
 
@@ -774,8 +845,7 @@ test('RECURSIVE-COMPARISON-REFUSAL: contract and strict config boundaries transl
     return objValue;
   };
   const objDeep = nested(10000, 'TASK131_F2_PRIVATE_RECURSIVE_VALUE');
-  const objContract = JSON.parse(
-    readFileSync(join(workflow, 'historical-supply-profile.json'), 'utf8'));
+  const objContract = historicalProfile;
   let strDiagnostic = '';
   const objProcess = {
     stderr: { write(strValue) { strDiagnostic += strValue; } },
@@ -792,7 +862,7 @@ return objSupplyFreeze;`);
     && typeof value === 'object' && !Array.isArray(value);
 
   assert.equal(objTupleFunctions.supplyFreezeTupleDigestOrRefuse(objContract.supplyFreeze),
-    '83c5138131de742734d22a818e21feb63d5ac11f8877adf52299809f04217362');
+    historicalCase.tupleDigest);
   assert.doesNotThrow(() => objTupleFunctions.supplyFreezeTupleDigestOrRefuse({
     retained: nested(20), unrelated: 'allowed',
   }));
@@ -1621,7 +1691,7 @@ test('LS-PROBLEM-PRIVACY: production summary emits only allowlisted kinds and co
 });
 
 function historicalMethodBlocks() {
-  const strMethod = readFileSync(join(workflow, '..', '..', 'docs', 'P1-SUPPLY-FREEZE-v1.md'), 'utf8');
+  const strMethod = readFileSync(join(workflow, '..', '..', 'docs', historicalCase.methodDocument), 'utf8');
   const extract = (strHeading) => {
     const intStart = strMethod.indexOf(`### ${strHeading}\n`);
     assert.ok(intStart >= 0);
@@ -1642,12 +1712,15 @@ test('HISTORICAL-RECIPE-IDENTITY: paired and offline verifiers have identical pa
   historicalMethodBlocks();
 });
 
-test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native fetch success',
+const historicalCommits = historicalCase.history.map(({ commit }) => commit);
+const historicalBlobs = historicalCase.history.flatMap(({ blobs }) => blobs);
+
+test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native fetch success ('
+  + historicalCase.name + ')',
   { skip: process.platform !== 'linux' }, () => {
     const { acquisition, offline } = historicalMethodBlocks();
-    const strCommit = '4346310e7deebffb4159c75e30d9546263dfd649';
-    const arrBlobs = ['923106fc4ee5508b7a03930b3d8b774db9fcd009',
-      '7e96fd1fd41765ba31488762f60c2f74ba17d3a8'];
+    const arrCommits = historicalCommits;
+    const arrBlobs = historicalBlobs;
     const strProject = join(workflow, '..', '..');
     const temporary = mkdtempSync(join(tmpdir(), 'historical-acquisition-'));
     const objEnvironment = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1',
@@ -1664,7 +1737,7 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
     const objGitPath = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: objEnvironment });
     assert.equal(objGitPath.status, 0, objGitPath.stderr);
     const strGit = objGitPath.stdout.trim();
-    const strCanonicalRemote = 'https://github.com/franklesniak/PSStyleGuide.git';
+    const strCanonicalRemote = historicalCase.remote;
     const git = (cwd, args, input) => spawnSync(strGit, args, {
       cwd, input, env: objEnvironment, maxBuffer: 128 * 1024 * 1024,
     });
@@ -1674,10 +1747,23 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
       return objResult.stdout;
     };
     try {
-      const bufComplete = requireSuccess(git(strProject, ['pack-objects', '--revs', '--stdout'], `${strCommit}\n`));
+      const bufComplete = requireSuccess(git(strProject, ['pack-objects', '--revs', '--stdout'], `${arrCommits.join('\n')}\n`));
       const bufTreeIds = requireSuccess(git(strProject,
-        ['rev-list', '--objects', '--filter=blob:none', '--no-object-names', strCommit]));
+        ['rev-list', '--objects', '--filter=blob:none', '--no-object-names', ...arrCommits]));
       const bufTrees = requireSuccess(git(strProject, ['pack-objects', '--stdout'], bufTreeIds));
+      const objMissingGroups = new Map(historicalCase.history
+        .filter(({ missingGroup }) => missingGroup !== undefined)
+        .map(({ missingGroup, blobs }) => [missingGroup, blobs]));
+      const objGroupPacks = new Map();
+      if (objMissingGroups.size > 0) {
+        const arrAllObjectIds = requireSuccess(git(strProject,
+          ['rev-list', '--objects', '--no-object-names', ...arrCommits])).toString().trim().split('\n');
+        for (const [strGroup, arrMissing] of objMissingGroups) {
+          const arrRemaining = arrAllObjectIds.filter((strId) => !arrMissing.includes(strId));
+          objGroupPacks.set(strGroup, requireSuccess(git(strProject,
+            ['pack-objects', '--no-reuse-delta', '--stdout'], `${arrRemaining.join('\n')}\n`)));
+        }
+      }
       const strRewriteProbe = join(temporary, 'rewrite-probe');
       mkdirSync(strRewriteProbe);
       requireSuccess(git(strRewriteProbe, ['init', '-q']));
@@ -1688,7 +1774,7 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
       'file:///task-a09-synthetic-source/');
       const strPack = join(temporary, 'complete.pack');
       writeFileSync(strPack, bufComplete);
-      const objContract = JSON.parse(readFileSync(join(workflow, 'historical-supply-profile.json')));
+      const objContract = historicalProfile;
       const run = (strName, strInitial, intFetchStatus, strShell, boolBadHash = false,
         strEffectiveUrl = strCanonicalRemote, intPreflightStatus = 0) => {
         const strRepository = join(temporary, strName);
@@ -1698,11 +1784,15 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
         mkdirSync(strBin);
         requireSuccess(git(strRepository, ['init', '-q']));
         if (strInitial !== 'absent') {
-          requireSuccess(git(strRepository, ['index-pack', '--stdin'], strInitial === 'complete' ? bufComplete : bufTrees));
-          requireSuccess(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]));
-        } else assert.notEqual(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]).status, 0);
+          const bufInitial = objGroupPacks.get(strInitial)
+            ?? (strInitial === 'complete' ? bufComplete : bufTrees);
+          requireSuccess(git(strRepository, ['index-pack', '--stdin'], bufInitial));
+          for (const strCommit of arrCommits) requireSuccess(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]));
+        } else for (const strCommit of arrCommits) assert.notEqual(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]).status, 0);
         for (const strBlob of arrBlobs) {
-          assert.equal(git(strRepository, ['cat-file', '-e', strBlob]).status === 0, strInitial === 'complete');
+          const boolPresent = strInitial === 'complete'
+            || (objMissingGroups.has(strInitial) && !objMissingGroups.get(strInitial).includes(strBlob));
+          assert.equal(git(strRepository, ['cat-file', '-e', strBlob]).status === 0, boolPresent);
         }
         const strContractDirectory = join(strRepository, '.github', 'workflows');
         mkdirSync(strContractDirectory, { recursive: true });
@@ -1725,7 +1815,7 @@ if (args[0] === 'ls-remote') {
 }
 if (args[0] === 'fetch') {
   assert.deepEqual(args, ['fetch', '--no-tags', '--refetch',
-    ${JSON.stringify(strCanonicalRemote)}, ${JSON.stringify(strCommit)}]);
+    ${JSON.stringify(strCanonicalRemote)}, ...${JSON.stringify(arrCommits)}]);
   if (${intFetchStatus} !== 0) process.exit(${intFetchStatus});
   const result = spawnSync(${JSON.stringify(strGit)}, ['index-pack', '--stdin'],
     { input: readFileSync(${JSON.stringify(strPack)}), env: process.env });
@@ -1749,13 +1839,13 @@ process.exit(result.status ?? 74);
         const calls = existsSync(strLog) ? readFileSync(strLog, 'utf8').trim().split('\n').map(JSON.parse) : [];
         return { result: objResult, calls, repository: strRepository };
       };
-      const strSuccess = 'Historical packageJson and packageLockJson blob, path, length, and SHA-256 verification completed.\n';
-      for (const strInitial of ['absent', 'trees', 'complete']) {
+      const strSuccess = historicalCase.success;
+      for (const strInitial of ['absent', 'trees', 'complete', ...objMissingGroups.keys()]) {
         const objRun = run(`acquire-${strInitial}`, strInitial, 0, acquisition.shell);
         assert.equal(objRun.result.status, 0, objRun.result.stderr);
         assert.equal(objRun.result.stdout, strSuccess);
         assert.equal(objRun.calls.filter((args) => args[0] === 'fetch').length, 1);
-        assert.equal(objRun.calls.length, 7);
+        assert.equal(objRun.calls.length, historicalCase.acquisitionCalls);
         for (const strBlob of arrBlobs) requireSuccess(git(objRun.repository, ['cat-file', '-e', strBlob]));
       }
       for (const strInitial of ['absent', 'trees', 'complete']) {
@@ -1781,16 +1871,16 @@ process.exit(result.status ?? 74);
       const objOffline = run('offline-complete', 'complete', 73, offline.shell);
       assert.equal(objOffline.result.status, 0, objOffline.result.stderr);
       assert.equal(objOffline.result.stdout, strSuccess);
-      assert.equal(objOffline.calls.length, 5);
+      assert.equal(objOffline.calls.length, historicalCase.offlineCalls);
       assert.equal(objOffline.calls.some((args) => args[0] === 'fetch'), false);
-      for (const strInitial of ['absent', 'trees']) {
+      for (const strInitial of ['absent', 'trees', ...objMissingGroups.keys()]) {
         const objRun = run(`offline-${strInitial}`, strInitial, 73, offline.shell);
         assert.notEqual(objRun.result.status, 0);
         assert.equal(objRun.result.stdout, '');
         assert.equal(objRun.calls.some((args) => args[0] === 'fetch'), false);
       }
       const strMutant = acquisition.shell.replace(
-        `  ${strCommit} && \\\n`, `  ${strCommit};\n`);
+        `  ${arrCommits.at(-1)} && \\\n`, `  ${arrCommits.at(-1)};\n`);
       assert.notEqual(strMutant, acquisition.shell);
       const objMutant = run('ungated-mutant', 'complete', 73, strMutant);
       assert.equal(objMutant.result.status, 0, objMutant.result.stderr);
@@ -1812,11 +1902,11 @@ process.exit(result.status ?? 74);
     }
   });
 
-test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only after both blobs pass',
+test('HISTORICAL-VERIFICATION: authored block reports success only after all pinned objects pass ('
+  + historicalCase.name + ')',
   { skip: process.platform !== 'linux' }, () => {
     const strVerifier = historicalMethodBlocks().offline.payload;
-    const strExpectedSuccess =
-      'Historical packageJson and packageLockJson blob, path, length, and SHA-256 verification completed.\n';
+    const strExpectedSuccess = historicalCase.success;
     const strProjectRoot = join(workflow, '..', '..');
     const temporary = mkdtempSync(join(tmpdir(), 'historical-verification-'));
     const strFixtureRepository = join(temporary, 'repository');
@@ -1834,7 +1924,7 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
     });
     assert.equal(objInit.status, 0, objInit.stderr);
     const objHistoricalPack = spawnSync('git', ['pack-objects', '--revs', '--stdout'], {
-      cwd: strProjectRoot, input: '4346310e7deebffb4159c75e30d9546263dfd649\n',
+      cwd: strProjectRoot, input: `${historicalCommits.join('\n')}\n`,
       encoding: null, env: objSetupEnvironment, maxBuffer: 128 * 1024 * 1024,
     });
     assert.equal(objHistoricalPack.status, 0, objHistoricalPack.stderr.toString());
@@ -1843,16 +1933,23 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
       encoding: 'utf8', env: objSetupEnvironment,
     });
     assert.equal(objIndexPack.status, 0, objIndexPack.stderr);
-    const objHistoricalObject = spawnSync('git', ['cat-file', '-e',
-      '4346310e7deebffb4159c75e30d9546263dfd649^{commit}'], {
-      cwd: strFixtureRepository, encoding: 'utf8', env: objSetupEnvironment,
-    });
-    assert.equal(objHistoricalObject.status, 0, objHistoricalObject.stderr);
+    const arrRequiredObjects = [
+      ...historicalCommits.map((commit) => commit + '^{commit}'),
+      ...historicalBlobs,
+    ];
+    for (const strObject of arrRequiredObjects) {
+      const objHistoricalObject = spawnSync('git', ['cat-file', '-e', strObject], {
+        cwd: strFixtureRepository, encoding: 'utf8', env: objSetupEnvironment,
+      });
+      assert.equal(objHistoricalObject.status, 0,
+        `${historicalCase.name} requires historical Git object ${strObject}: ${objHistoricalObject.stderr}`);
+    }
     const strContractDirectory = join(strFixtureRepository, '.github', 'workflows');
     const strContractPath = join(strContractDirectory, 'historical-supply-profile.json');
-    const objContract = JSON.parse(readFileSync(join(workflow, 'historical-supply-profile.json')));
+    const objContract = historicalProfile;
     mkdirSync(strContractDirectory, { recursive: true });
-    const invokeVerifier = (objCandidate, objExtraEnv = {}, arrDeletedEnvironment = []) => {
+    const invokeVerifier = (objCandidate, objExtraEnv = {}, arrDeletedEnvironment = [],
+      strCandidateVerifier = strVerifier) => {
       writeFileSync(strContractPath, JSON.stringify(objCandidate));
       const objEnvironment = {
         ...process.env,
@@ -1868,7 +1965,7 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
       for (const strKey of arrDeletedEnvironment) delete objEnvironment[strKey];
       return spawnSync(process.execPath, ['--input-type=module'], {
         cwd: strFixtureRepository,
-        input: strVerifier,
+        input: strCandidateVerifier,
         encoding: 'utf8',
         env: objEnvironment,
       });
@@ -1926,11 +2023,41 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
       assert.notEqual(objHashFailure.status, 0);
       assert.equal(objHashFailure.stdout, '');
 
-      const objBlobMismatch = structuredClone(objContract);
-      objBlobMismatch.supplyFreeze.baseline.packageLockJson.blob = '0'.repeat(40);
-      const objBlobFailure = invokeVerifier(objBlobMismatch);
-      assert.notEqual(objBlobFailure.status, 0);
-      assert.equal(objBlobFailure.stdout, '');
+      if (historicalCase.name === 'P1') {
+        const objBlobMismatch = structuredClone(objContract);
+        objBlobMismatch.supplyFreeze.baseline.packageLockJson.blob = '0'.repeat(40);
+        const objBlobFailure = invokeVerifier(objBlobMismatch);
+        assert.notEqual(objBlobFailure.status, 0);
+        assert.equal(objBlobFailure.stdout, '');
+      } else {
+        // Exercise missing commits and incorrect identities across T1's
+        // current profile, historical package record, and original recorder.
+        for (const strIdentity of [
+          ...historicalCommits,
+          T1_MANIFEST_PINS.REVIEWED_PACKAGE_BLOB,
+          T1_HISTORICAL_LOCK_BLOB,
+          '277f7168ab3a4f1f7a2565de13191d64b1572e7cb92b67b0972b3242bd4de062',
+          T1_ORIGINAL_RECORDER_BLOB,
+          '30384451d56d0c77f6bdb7c7bae4792a2434388e67de70c5501774b0feeecd25',
+        ]) {
+          assert.equal(strVerifier.split(strIdentity).length - 1, 1);
+          const objCandidate = structuredClone(objContract);
+          if (strIdentity === objCandidate.supplyFreeze.reviewedCommit) {
+            objCandidate.supplyFreeze.reviewedCommit = '0'.repeat(40);
+          }
+          const objFailure = invokeVerifier(objCandidate, {}, [],
+            strVerifier.replace(strIdentity, '0'.repeat(strIdentity.length)));
+          assert.notEqual(objFailure.status, 0);
+          assert.equal(objFailure.signal, null);
+          assert.equal(objFailure.stdout, '');
+        }
+
+        const objRecorderLengthFailure = invokeVerifier(objContract, {}, [],
+          strVerifier.replace('345232', '345233'));
+        assert.notEqual(objRecorderLengthFailure.status, 0);
+        assert.equal(objRecorderLengthFailure.signal, null);
+        assert.equal(objRecorderLengthFailure.stdout, '');
+      }
 
       const objGitPath = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' });
       assert.equal(objGitPath.status, 0, objGitPath.stderr);
@@ -1938,13 +2065,15 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
       const strWrapperPath = join(strWrapperDirectory, 'git');
       const strCountPath = join(temporary, 'git-call-count');
       mkdirSync(strWrapperDirectory);
-      writeFileSync(strWrapperPath, `#!/usr/bin/env node
+      for (const intCall of historicalCase.nativeFailureCalls) {
+        writeFileSync(strCountPath, '0');
+        writeFileSync(strWrapperPath, `#!${process.execPath}
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const countPath = ${JSON.stringify(strCountPath)};
 const count = fs.existsSync(countPath) ? Number(fs.readFileSync(countPath, 'utf8')) + 1 : 1;
 fs.writeFileSync(countPath, String(count));
-if (count === 4) {
+if (count === ${intCall}) {
   process.stderr.write('TASK130_F24_INJECTED_NATIVE_STATUS_73\\n');
   process.exit(73);
 }
@@ -1952,18 +2081,21 @@ const result = spawnSync(${JSON.stringify(objGitPath.stdout.trim())}, process.ar
   { stdio: 'inherit', env: process.env });
 process.exit(result.status ?? 74);
 `);
-      chmodSync(strWrapperPath, 0o755);
-      const objNativeFailure = invokeVerifier(objContract, {
-        PATH: `${strWrapperDirectory}${delimiter}${process.env.PATH}`,
-      });
-      assert.notEqual(objNativeFailure.status, 0);
-      assert.equal(objNativeFailure.stdout, '');
-      assert.equal(readFileSync(strCountPath, 'utf8'), '4');
-      assert.match(objNativeFailure.stderr, /TASK130_F24_INJECTED_NATIVE_STATUS_73/);
+        chmodSync(strWrapperPath, 0o755);
+        const objNativeFailure = invokeVerifier(objContract, {
+          PATH: `${strWrapperDirectory}${delimiter}${process.env.PATH}`,
+        });
+        assert.notEqual(objNativeFailure.status, 0);
+        assert.equal(objNativeFailure.signal, null);
+        assert.equal(objNativeFailure.stdout, '');
+        assert.equal(readFileSync(strCountPath, 'utf8'), String(intCall));
+        assert.match(objNativeFailure.stderr, /TASK130_F24_INJECTED_NATIVE_STATUS_73/);
+      }
 
       for (const [strCase, intCall, strAction] of [
-        ['wrong-path-blob', 4, "process.stdout.write('0'.repeat(40) + '\\n'); process.exit(0);"],
-        ['final-native-read', 5, 'process.exit(73);'],
+        ['wrong-path-blob', historicalCase.wrongPathBlobCall,
+          "process.stdout.write('0'.repeat(40) + '\\n'); process.exit(0);"],
+        ['final-native-read', historicalCase.finalReadCall, 'process.exit(73);'],
       ]) {
         const strCaseDirectory = join(temporary, strCase);
         const strCaseCounter = join(temporary, `${strCase}-count`);
@@ -2300,12 +2432,9 @@ function fingerprint(root) {
     links: rows.filter((row) => row[4] === 'L').length };
 }
 
-// Independent historical identities: the npm fold/count come from the pinned Node archive.
+// The npm fold and count come from the pinned Node archive shared by both cases.
 const AUDIT_WIRING_PINS = Object.freeze({
-  REVIEWED_PACKAGE_SHA256: '59e676d981cffa350cb72e7ea4b1aeec2c49d56621958a095aa0e76733ec2cd9',
-  REVIEWED_LOCK_SHA256: '5efc1286025cdc3ad03796c5f4e44cc697e674a30e61de05e299b2a30abad1a2',
-  REVIEWED_PACKAGE_BLOB: '84bd0421fcf17984220a408e42c5e0523ef65be6',
-  REVIEWED_LOCK_BLOB: 'c3f949822315ec5ff4cc1028922c31d0186cf9cf',
+  ...historicalCase.manifestPins,
   REVIEWED_NPM_TREE_SHA256: 'f58556342f8abc9245e168904a6579b9b09e7dc10606df7a52fcd454ccec8231',
   REVIEWED_NPM_TREE_FILES: 1916,
 });
@@ -2626,7 +2755,7 @@ test('LINUX: current historical-pin refusal, synthetic manifest control, and ref
       // remaining Linux property cases can reach their independent guards.
       // The comparison/refusal code and historical profile stay byte-identical;
       // this fixture is not historical installed-byte evidence or a policy pass.
-      assertHistoricalManifestPins(source, contract.supplyFreeze);
+      assertHistoricalManifestPins(source);
       const packageBytesForFixture = readFileSync(join(fixture, 'package.json'));
       const lockBytesForFixture = readFileSync(join(fixture, 'package-lock.json'));
       const gitBlobForFixture = (bytes) => createHash('sha1')
@@ -2658,7 +2787,8 @@ test('LINUX: current historical-pin refusal, synthetic manifest control, and ref
       assert.equal(result.currentObservation.complete, false);
       assert.deepEqual(result.supplyFreeze, contract.supplyFreeze);
       assert.equal(result.currentObservation.toolchain.platform, 'linux');
-      assert.equal(result.supplyFreeze.producer.platform, 'win32-x64');
+      assert.equal(result.supplyFreeze.schema, historicalCase.schema);
+      assert.partialDeepStrictEqual(result.supplyFreeze, historicalCase.expectedOutput);
       assert.match(result.currentObservation.installedTreeSha256, /^[0-9a-f]{64}$/u);
       assert.equal(result.currentObservation.auditSha256, null);
       assert.equal(result.currentObservation.auditCounts, null);
