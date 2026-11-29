@@ -39,7 +39,7 @@ These sources were consulted to:
 - Ensure consistency with Microsoft's official guidance
 - Provide well-researched recommendations for edge cases and less common scenarios
 
-## License and notices
+## License and Notices
 
 This style guide is released under the MIT License. The acknowledgment of CC BY-SA 4.0 licensed material from the PowerShell Best Practices and Style Guide is made in accordance with the attribution requirements of that license. Users of this guide should be aware of the different licenses governing the various sources and respect the terms of each.
 
