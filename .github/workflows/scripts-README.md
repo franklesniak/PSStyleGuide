@@ -18,7 +18,6 @@ The root npm project runs agent-governance validation. The npm project in this d
 | Repository | Workflow npm project credits | Project links |
 | --- | --- | --- |
 | [PSStyleGuide](https://github.com/franklesniak/PSStyleGuide) | Frank Lesniak | [Readme](https://github.com/franklesniak/PSStyleGuide#readme) · [Issues](https://github.com/franklesniak/PSStyleGuide/issues) |
-| [TerraformStyleGuide](https://github.com/franklesniak/TerraformStyleGuide) | Frank Lesniak, Blake Cherry, and Danny Stutz | [Readme](https://github.com/franklesniak/TerraformStyleGuide#readme) · [Issues](https://github.com/franklesniak/TerraformStyleGuide/issues) |
 
 ## Workflow tools and helpers
 
