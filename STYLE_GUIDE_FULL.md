@@ -4957,15 +4957,18 @@ The function is a **minimal, maximalist** design: it does **exactly one thing**,
 
 The broad getter example retains the original unrelated array through its module. The narrow getter copies the required names and leaves that array out of its module. Comparing the named variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
 
+If callbacks for different items capture the same mutable object, a later change to that object is visible to every callback. For example, if a loop updates a shared object's `Value` property for each item, all callbacks can read the last value. Separate state lets each callback retain its own value. A parameterized scriptblock can serve every item when the caller can supply the required value on each invocation for as long as the operation needs it. A shared immutable capture also works when every item can use the same value.
+
 **[Modern]** When a scriptblock created with `GetNewClosure()` can outlive its creator, code **SHOULD** create it in a narrow child scope containing only the application state the scriptblock needs. This applies to returned scriptblocks, `ScriptProperty` getters, and retained event callbacks. Code **SHOULD** copy the required values into local variables in that child scope or pass them as child-scope parameters.
 
-Code **SHOULD** avoid creating a closure for every item in a large collection when a parameterized operation or shared immutable capture preserves the behavior and lifetime contract. Do not share a mutable capture when each item needs independent state. Do not replace a safe closure with source-code strings merely to reduce closure count.
+Code **SHOULD** avoid creating a closure for every item in a large collection when a parameterized operation or shared immutable capture preserves the behavior and lifetime contract. Code **MUST NOT** share a mutable capture when each item needs independent state. Code **MUST NOT** replace a safe closure with source-code strings solely to reduce the number of closures.
 
 The following PowerShell 2 or later fragments belong inside a function that receives `$PropertyNames`. When `$objGetter` is installed as a `ScriptProperty` getter, `$this` is the object that owns the property. Both fragments read the selected properties in order.
 
 **Compliant** (the child scope contains the needed application values):
 
 ```powershell
+# Model unrelated function state for the capture comparison.
 $arrLargeInput = 1 .. 100000
 $objGetter = & {
     $arrPropertyNames = $PropertyNames
@@ -4980,6 +4983,7 @@ $objGetter = & {
 **Non-Compliant** (the closure also captures the unrelated local array):
 
 ```powershell
+# Model unrelated function state for the capture comparison.
 $arrLargeInput = 1 .. 100000
 $objGetter = {
     foreach ($strPropertyName in $PropertyNames) {

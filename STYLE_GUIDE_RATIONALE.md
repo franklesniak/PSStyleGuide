@@ -65,10 +65,10 @@ This companion document preserves the extended rationale, design philosophy, and
 - [Performance, Security, and Holistic Design Rationale](#performance-security-and-holistic-design-rationale)
   - [Executive Summary: Holistic Design Constraints](#executive-summary-holistic-design-constraints)
   - [Performance: Measured Pragmatism](#performance-measured-pragmatism)
-  - [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
   - [Security: Defense-in-Depth by Design](#security-defense-in-depth-by-design)
   - [Other: Maintainability, Extensibility, and Modernization](#other-maintainability-extensibility-and-modernization)
   - [Summary: Performance, Security, and Holistic Design](#summary-performance-security-and-holistic-design)
+  - [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
   - [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths)
   - [Windows Component and Listed-Name Checks](#windows-component-and-listed-name-checks)
   - [Symlink Targets and Repository Containment](#symlink-targets-and-repository-containment)
@@ -875,14 +875,6 @@ The author adopts a **"measure, then optimize"** philosophy, but within v1.0 con
 
 ---
 
-### Captured State in Long-Lived Closures
-
-> For the normative rules, see [Captured State in Long-Lived Closures](STYLE_GUIDE.md#captured-state-in-long-lived-closures) in the main guide.
-
-`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
-
-The broad getter example retains the original unrelated array through its module. The narrow getter copies the required names and leaves that array out of its module. Comparing the named variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
-
 ### Security: Defense-in-Depth by Design
 
 The function processes **untrusted inputs** (e.g., from external sources). The security model is **input-agnostic and side-effect-free**.
@@ -980,6 +972,18 @@ The **Performance, Security, and Other** aspects reveal a **mature, constrained 
 The function is a **minimal, maximalist** design: it does **exactly one thing**, does it **perfectly**, and **refuses to do anything else**. This is the hallmark of **industrial-grade PowerShell tooling** — code that can be deployed in 2006 or 2026 with identical behavior when compatible.
 
 **Final Assessment**: **"Fit for purpose across 18 years of PowerShell evolution."**
+
+---
+
+### Captured State in Long-Lived Closures
+
+> For the normative rules, see [Captured State in Long-Lived Closures](STYLE_GUIDE.md#captured-state-in-long-lived-closures) in the main guide.
+
+`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
+
+The broad getter example retains the original unrelated array through its module. The narrow getter copies the required names and leaves that array out of its module. Comparing the named variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
+
+If callbacks for different items capture the same mutable object, a later change to that object is visible to every callback. For example, if a loop updates a shared object's `Value` property for each item, all callbacks can read the last value. Separate state lets each callback retain its own value. A parameterized scriptblock can serve every item when the caller can supply the required value on each invocation for as long as the operation needs it. A shared immutable capture also works when every item can use the same value.
 
 ---
 
