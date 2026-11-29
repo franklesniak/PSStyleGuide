@@ -1,6 +1,6 @@
 <!-- markdownlint-disable MD013 -->
 
-# Contributing to PowerShell Style Guide
+# Contributing to the Style Guide
 
 Thank you for your interest in contributing to this project! This guide explains the conventions used in this repository so that contributions stay consistent.
 
@@ -93,7 +93,10 @@ $strFinalHead = $strFinalHead.Trim()
 $strPolicyBase = [string](git rev-parse --verify 'origin/main^{commit}')
 if ($LASTEXITCODE -ne 0) { throw 'Accepted base is unavailable.' }
 $strPolicyBase = $strPolicyBase.Trim()
-$strPolicyPath = Join-Path (Split-Path (Get-Location).Path -Parent) 'PSStyleGuide-finalization-policy'
+$strCheckoutPath = (Get-Location).Path
+$strParentPath = Split-Path -Path $strCheckoutPath -Parent
+$strCheckoutDirectoryName = Split-Path -Path $strCheckoutPath -Leaf
+$strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirectoryName}-finalization-policy"
 # Use an absent path; reuse a suitable accepted-base worktree when available.
 git worktree add --detach $strPolicyPath $strPolicyBase
 if ($LASTEXITCODE -ne 0) { throw 'Policy worktree creation failed.' }
