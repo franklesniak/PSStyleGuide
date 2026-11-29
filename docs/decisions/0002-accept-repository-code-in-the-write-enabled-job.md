@@ -26,8 +26,7 @@ repository-controlled state. T1 removed the temporary writer during review befor
 ## Decision
 
 Frank Lesniak accepted the temporary residual and recorded a requirement for [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22).
-The requirement still applied to the then-planned successor after T1 removed the
-temporary job on 2026-08-02. Section 7 of the original decision barred repository-controlled
+Section 7 of the original decision barred repository-controlled
 code from the job holding write authority. Regeneration and revalidation had to run in a
 separate job whose result the writer consumed, or the writer had to be proven to start from
 state that earlier repository-controlled execution could not influence. [Original successor criterion](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#7-what-to-do-about-it-step-by-step).
@@ -36,10 +35,10 @@ state that earlier repository-controlled execution could not influence. [Origina
 
 ### Positive
 
-On 2026-08-02, T1 removed the temporary writer and retired its write-permission exposure.
-On 2026-10-01, PR #63 retired the unused framework. The replacement approach commits generated
-artifacts with their source changes. [Original removal](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#1-context) ·
-[Framework retirement](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
+On 2026-08-01, the record identified Frank Lesniak as the owner of the accepted temporary risk.
+Option B made isolation a requirement for the proposed issue #22 successor. Its design would have
+had to change to meet that criterion.
+[Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#6-decision).
 
 ### Negative
 
@@ -52,14 +51,22 @@ in time and left later writes and persisted runner state outside its proof.
 
 The then-planned writer needed a design that met the original isolation criterion.
 
+## Later TerraformStyleGuide context
+
+On 2026-08-02, T1 removed the temporary writer and retired its write-permission exposure.
+The isolation requirement still applied to the then-proposed successor at that point.
+On 2026-10-01, PR #63 retired the unused framework. The replacement approach commits generated
+artifacts with their source changes. [Original removal](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#1-context) ·
+[Framework retirement](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
+
 ## Alternatives Considered
 
 Documenting the risk alone (A) left the successor design unrestricted. The owner also
 required an isolation criterion for the successor (B). The original analysis considered
 separating the jobs (C). The review environment could not verify the split before merge.
 Splitting the temporary writer would not constrain the successor design. Later analysis
-reconsidered C and selected retirement. Option D addressed one source of inherited process
-state. The owner declined that proposal. The hardened emptiness check (E) was already in place.
+reconsidered C and selected retirement. Option D addressed the loading of PowerShell startup
+profiles, one named source of on-disk state. The owner declined that proposal. The hardened emptiness check (E) was already in place.
 The owner kept it as a compensating control under B. Its evidence applied to the runner state
 at the point of the check. Option F would have widened credential exposure.
 [Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#3-alternatives-considered).

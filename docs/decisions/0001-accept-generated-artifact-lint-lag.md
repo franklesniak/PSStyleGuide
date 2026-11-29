@@ -32,24 +32,12 @@ selected option retained the redundant `[skip ci]` marker in the reviewed design
 leave lint coverage unchanged and could imply that the lag had been fixed.
 [Corrected cause](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#2-why-the-commit-starts-no-run--and-why-the-marker-is-not-the-reason) · [Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#7-decision).
 
-PR #26 merged T1 into `main` without the writer on 2026-08-03 at 03:27:50 UTC. From that merge,
-T1's `verify` detected stale committed artifacts and blocked publication. Until the 2026-08-10
-branch ruleset, a direct push could still leave stale bytes on `main` until a human corrected them.
-The later ruleset added separate pre-merge protection.
-[T1 change](https://github.com/franklesniak/TerraformStyleGuide/pull/26) · [August 10 ruleset evidence](https://github.com/franklesniak/TerraformStyleGuide/issues/28#issuecomment-5236307670).
-
 TerraformStyleGuide issue #22 already prohibited workflow-level path filters and skip-commit
 conventions. The original decision called for confirming that the restriction stayed in
 place, checking that the planned writer's promotion commits used no skip-commit marker
 or equivalent, and verifying that lint covered the exact bytes promoted. If the writer's
 push started no workflow run, lint had to cover those bytes independently of that trigger.
 [Issue #22's existing restriction](https://github.com/franklesniak/TerraformStyleGuide/issues/22#issuecomment-5153037534) · [Original verification checks](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#8-what-to-do-about-it-step-by-step).
-
-On 2026-10-01, PR #63 retired the unused writer framework under
-[TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22).
-Contributors commit generated artifacts with source changes. The contributor workflow checks those
-artifacts for generator drift and lints the committed bytes.
-[Merged implementation of issue #22](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
 
 ## Consequences
 
@@ -64,6 +52,20 @@ In the accepted temporary design, `main` could carry unlinted generated artifact
 human push or pull request. A malformed artifact could reach a consumer in that interval, and the
 next run could attribute the writer's defect to the later change. The exposure concerned artifact
 integrity and reporting. [Original consequences](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#3-consequences).
+
+## Later TerraformStyleGuide context
+
+PR #26 merged T1 into `main` without the writer on 2026-08-03 at 03:27:50 UTC. From that merge,
+T1's `verify` detected stale committed artifacts and blocked publication. Until the 2026-08-10
+branch ruleset, a direct push could still leave stale bytes on `main` until a human corrected them.
+The later ruleset added separate pre-merge protection.
+[T1 change](https://github.com/franklesniak/TerraformStyleGuide/pull/26) · [August 10 ruleset evidence](https://github.com/franklesniak/TerraformStyleGuide/issues/28#issuecomment-5236307670).
+
+On 2026-10-01, PR #63 retired the unused writer framework under
+[TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22).
+Contributors commit generated artifacts with source changes. The contributor workflow checks those
+artifacts for generator drift and lints the committed bytes.
+[Merged implementation of issue #22](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
 
 ## Alternatives Considered
 

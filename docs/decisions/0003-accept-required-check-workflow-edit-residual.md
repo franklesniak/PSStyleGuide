@@ -61,9 +61,10 @@ the in-repository workflow definitions that determine whether a job runs. A pass
 `policy`, `markdownlint`, or `verify` result alone does not prove that its validation ran.
 [GitHub job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
 
-On 2026-08-10, an emergency direct fix required the owner to change the ruleset. The ruleset followed
-the default branch, so changing the default branch would move its protection away from `main`.
-The then-proposed issue #22 direct writer remained blocked until the authority design was replaced
+Under the 2026-08-10 ruleset, an emergency direct fix had no administrator bypass. The owner
+would have had to edit or disable the ruleset to make such a fix. The ruleset followed the default
+branch, so changing the default branch would move its protection away from `main`.
+The original issue #22 direct-writer design was blocked unless its authority design was replaced
 or separately authorized and proven.
 [Original accepted consequences](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#7-consequences).
 
@@ -104,8 +105,18 @@ would have left the branch unprotected.
 
 ## When this decision must be revisited
 
-Revisit when default-branch scope, protected writer design, bypass actors, organization
-capabilities, maintainership, skipped-job behavior, or required-check definitions change.
+Revisit this decision when any of these conditions occurs.
+
+- The repository's default branch changes or a change is proposed.
+- The original decision also called for review if issue #22 began authentication or write-enabled implementation work. The issue closed on 2026-10-01 without implementing the writer.
+- GitHub makes the built-in Actions app selectable as a bypass actor for this repository.
+- Someone proposes a custom GitHub App, deploy key, user, administrator, or repository role as a bypass actor.
+- The repository moves to an organization or gains an independent required-workflow mechanism.
+- Another maintainer joins the repository, making Code Owner review operationally viable.
+- GitHub changes how skipped jobs satisfy required checks.
+- A required check is renamed, moved, conditionally skipped, or removed.
+
+An actual default-branch change requires revalidation of this decision and the live ruleset.
 [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#8-when-this-decision-must-be-revisited).
 
 ## Canonical guides
