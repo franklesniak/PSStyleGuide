@@ -23,13 +23,15 @@ digests. Review of [PSStyleGuide PR #150](https://github.com/franklesniak/PSStyl
 found that the recorded lockfile values matched CRLF-converted bytes. The named Git blob
 used LF. The accepted record corrected the length and digest to those of the Git blob.
 [Original defect and correction](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#the-defect-that-prompted-this-and-its-correction).
-The offline validator lacked the Git objects needed to prove consistency.
+The offline validator deliberately ran without Git. The depth-one CI checkout could also
+lack the historical objects needed to prove consistency.
 
 ## Decision
 
 On 2026-08-01, Frank Lesniak accepted that the Git-free offline validator would check the
-shape of the historical baseline fields. An auditor could verify the agreement of the recorded Git blob identities, byte lengths,
-and digests by inspecting the Git objects manually.
+shape of the historical baseline fields. No automated check verified that the recorded Git blob
+identities, byte lengths, and digests agreed. No automated test would detect a later edit that made these values inconsistent.
+An auditor could check the values by inspecting the Git objects manually.
 [Original acceptance](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#3-what-is-accepted).
 
 The 2026-09-20 amendment under issue #158 added separate manual Git verification. It checks

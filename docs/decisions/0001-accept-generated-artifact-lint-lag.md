@@ -7,7 +7,7 @@
 - **Owner:** TerraformStyleGuide Repository Maintainers
 - **Date:** 2026-08-01
 - **Last Updated:** 2026-11-29
-- **Scope:** TerraformStyleGuide’s retired acceptance of delayed linting for artifacts written by the former writer job.
+- **Scope:** TerraformStyleGuide’s retired acceptance of a lint delay for artifacts that the proposed temporary writer would have committed.
 - **Related:** [Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md)
 
 <!-- markdownlint-disable-next-line MD033 -->
@@ -32,9 +32,10 @@ selected option retained the redundant `[skip ci]` marker in the reviewed design
 leave lint coverage unchanged and could imply that the lag had been fixed.
 [Corrected cause](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#2-why-the-commit-starts-no-run--and-why-the-marker-is-not-the-reason) · [Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#7-decision).
 
-After the August 2 removal, T1's `verify` detected stale committed artifacts and blocked publication.
-Before the August 10 branch ruleset, a direct push to `main` could still leave stale bytes there
-until a human corrected them. The later ruleset added separate pre-merge protection.
+PR #26 merged T1 into `main` without the writer on 2026-08-03 at 03:27:50 UTC. From that merge,
+T1's `verify` detected stale committed artifacts and blocked publication. Until the 2026-08-10
+branch ruleset, a direct push could still leave stale bytes on `main` until a human corrected them.
+The later ruleset added separate pre-merge protection.
 [T1 change](https://github.com/franklesniak/TerraformStyleGuide/pull/26) · [August 10 ruleset evidence](https://github.com/franklesniak/TerraformStyleGuide/issues/28#issuecomment-5236307670).
 
 TerraformStyleGuide issue #22 already prohibited workflow-level path filters and skip-commit
@@ -66,27 +67,30 @@ integrity and reporting. [Original consequences](https://github.com/franklesniak
 
 ## Alternatives Considered
 
-The owner accepted the temporary delay (A). Changing the commit marker (B) or adding an
-author condition (D) would have left lint coverage unchanged. Rejecting drift (C) would
-have stopped the former writer from publishing. Linting inside the writer (E) fell
-outside the scope of [TerraformStyleGuide PR #26](https://github.com/franklesniak/TerraformStyleGuide/pull/26). A separate workflow trigger (F) would
-have added a second lint path for a job due for removal.
-[Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#4-alternatives-considered).
+The owner accepted the temporary delay (A). Removing the marker (B) or also adding an
+author condition (D) would have left lint coverage unchanged. Failing verification on
+drift (C) would have prevented the proposed writer from publishing regenerated artifacts.
+Only E and F could have closed the lag. E would have run both Markdown lint phases before
+the writer committed. A candidate validator was outside the scope of
+[TerraformStyleGuide PR #26](https://github.com/franklesniak/TerraformStyleGuide/pull/26). F would have linted the new commit through
+a second workflow trigger. The owner rejected both structural changes because issue #22
+was then expected to remove the job and the review environment could not run or test either change.
+[Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#4-alternatives-considered) · [Original selection](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#7-decision).
 
 ## When this decision must be revisited
 
-The original decision identified a change to the writer's push credential as its leading
-reconsideration trigger. It also called for reconsideration if the temporary writer became
+The original decision named a change from `GITHUB_TOKEN` to a personal access token or a
+GitHub App installation token as its leading reconsideration trigger. It also called for reconsideration if the temporary writer became
 permanent or if [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
 closed without a replacement writer. T1 removed the temporary writer and superseded the
 acceptance on 2026-08-02. On 2026-10-01, PR #63 retired the unused framework and issue #22
 closed without a replacement writer.
 [Merged retirement](https://github.com/franklesniak/TerraformStyleGuide/pull/63) · [Issue #22 disposition](https://github.com/franklesniak/TerraformStyleGuide/issues/22#issuecomment-5936953697).
 
-Reconsider the historical assumptions if automatic artifact publication returns or if artifact
-determinism, contributor impact, or the way publication triggers checks changes. Reconsider
-if the original [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) restriction on skip-commit conventions changes or if delayed
-lint could let malformed generated Markdown harm a consumer.
+The other original triggers were relaxation or removal of the prohibition on skip-commit
+conventions in [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22), a consumer that could be harmed if
+malformed generated Markdown reached `main` before the next contributor push, loss of
+byte-deterministic generation, and contributors other than the owner joining the repository.
 [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#9-when-this-decision-must-be-revisited).
 
 ## Canonical guides
