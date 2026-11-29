@@ -28,10 +28,12 @@ the temporary writer on 2026-08-02 and superseded this acceptance.
 Frank Lesniak accepted the short-lived lint delay and documented the available checks.
 Removing the writer retired that delay.
 
-The original decision required the writer planned for [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) to use a workflow without
-workflow-level path filters or skip-commit conventions. When its normal publication trigger
-would start no run, lint coverage had to reach the promoted bytes independently of that
-trigger. [Original successor requirements](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#8-what-to-do-about-it-step-by-step).
+TerraformStyleGuide issue #22 already prohibited workflow-level path filters and skip-commit
+conventions. The original decision called for confirming that the restriction stayed in
+place, checking that the planned writer's promotion commits used no skip-commit marker
+or equivalent, and verifying that lint covered the exact bytes promoted. If the writer's
+push started no workflow run, lint had to cover those bytes independently of that trigger.
+[Issue #22's existing restriction](https://github.com/franklesniak/TerraformStyleGuide/issues/22#issuecomment-5153037534) · [Original verification checks](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#8-what-to-do-about-it-step-by-step).
 
 [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) later retired the unused writer framework. Contributors commit generated artifacts
 with source changes. The contributor workflow checks those artifacts for generator drift and
@@ -64,9 +66,10 @@ have added a second lint path for a job due for removal.
 The original decision identified a change to the writer's push credential as its leading
 reconsideration trigger. It also called for reconsideration if the temporary writer became
 permanent or if [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
-closed without a replacement writer. The closure condition was met on 2026-10-01.
-[TerraformStyleGuide PR #63](https://github.com/franklesniak/TerraformStyleGuide/pull/63) retired
-the unused framework, and issue #22 closed.
+closed without a replacement writer. T1 removed the temporary writer and superseded the
+acceptance on 2026-08-02. On 2026-10-01, PR #63 retired the unused framework and issue #22
+closed without a replacement writer.
+[Merged retirement](https://github.com/franklesniak/TerraformStyleGuide/pull/63) · [Issue #22 disposition](https://github.com/franklesniak/TerraformStyleGuide/issues/22#issuecomment-5936953697).
 
 Reconsider the historical assumptions if automatic artifact publication returns or if artifact
 determinism, contributor impact, or the way publication triggers checks changes. Reconsider

@@ -25,8 +25,8 @@ The T1 work removed the temporary writer on 2026-08-02 and superseded this accep
 ## Decision
 
 Frank Lesniak accepted the temporary residual and recorded a requirement for [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22).
-Removing the temporary job left that requirement in force for the proposed successor.
-The original criterion required the successor to isolate
+The requirement still applied to the then-planned successor after T1 removed the
+temporary job on 2026-08-02. Section 7 of the original decision required the successor to isolate
 repository-controlled execution from the job holding write authority, or independently prove
 that the privileged job starts from state that earlier repository-controlled execution
 could not influence. [Original successor criterion](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#7-what-to-do-about-it-step-by-step).
@@ -35,14 +35,12 @@ could not influence. [Original successor criterion](https://github.com/franklesn
 
 ### Positive
 
-Removal retired the risk associated with the temporary job. On 2026-10-01, [TerraformStyleGuide PR #63](https://github.com/franklesniak/TerraformStyleGuide/pull/63)
-completed [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) by retiring the unused writer framework. Contributors commit generated
-artifacts with their source changes.
+Removal retired the risk associated with the temporary job. Contributors commit generated
+artifacts with their source changes under the approach that replaced the proposed writer.
 
 ### Negative
 
-A future writer would need an independent review of its authority and execution design
-against the original isolation criterion.
+The then-planned writer needed a design that met the original isolation criterion.
 
 ## Alternatives Considered
 
@@ -56,23 +54,33 @@ independent state for the privileged job. Option F would have widened credential
 
 ## When this decision must be revisited
 
-The original criterion required reconsideration if [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
-closed, deferred, or changed scope without fulfilling the isolation criterion. The issue changed
-scope on 2026-09-30. [TerraformStyleGuide PR #63](https://github.com/franklesniak/TerraformStyleGuide/pull/63)
-retired the writer framework on 2026-10-01. The criterion remains relevant to a future writer.
+Section 8 of the original decision called for reconsideration if issue #22 closed, was
+deferred, or changed scope without satisfying the section 7 isolation criterion.
+Issue #22 changed scope on 2026-09-30 to publish artifacts with source changes and retire the
+unused writer framework. PR #63 retired the framework on 2026-10-01, and the issue closed
+without a successor writer. The scope change and closure met the section 8 condition.
+[Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited) · [Merged retirement](https://github.com/franklesniak/TerraformStyleGuide/pull/63) · [Issue #22 disposition](https://github.com/franklesniak/TerraformStyleGuide/issues/22#issuecomment-5936953697).
 
 During review, further ways for repository code to affect the privileged job met the original
 reconsideration condition. The analysis reconsidered the job split (C) and selected removal.
 T1 removed the temporary writer on 2026-08-02.
 [Original reconsideration and outcome](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#1-context).
 
-The remaining historical triggers cover a writer becoming permanent, new repository-controlled
-execution, an event other than a main push, changed secret or credential scope, additional
-contributors, and adoption or relaxation of a branch rule requiring reviewed pull requests.
-The 2026-08-10 ruleset required pull requests with zero general approving reviews. That rule alone
-did not establish the original reviewed-pull-request condition.
-[Branch controls at acceptance](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#2-controls-that-are-in-force).
-[Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited).
+The original decision separately called for reconsideration if the repository adopted
+or later relaxed a branch ruleset requiring reviewed pull requests to `main`. At acceptance,
+the repository relied on the sole maintainer's discipline pending the separately
+authorized branch-ruleset task scheduled ahead of the proposed successor.
+[Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited) · [Compensating controls at acceptance](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#6-decision).
+
+After the 2026-08-02 supersession, TerraformStyleGuide decision 0003 recorded on 2026-08-10
+that ruleset `20623677` completed issue #28, the branch-settings prerequisite for the
+then-planned writer.
+The ruleset required pull requests with zero required approvals.
+[TerraformStyleGuide issue #28](https://github.com/franklesniak/TerraformStyleGuide/issues/28) · [Ruleset decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#5-decision) · [Ruleset controls at adoption](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#2-controls-that-are-in-force).
+
+The remaining historical triggers covered a writer becoming permanent, new repository-controlled
+execution, an event other than a push to `main`, changed secret or credential scope, and
+additional contributors.
 
 ## Canonical guides
 

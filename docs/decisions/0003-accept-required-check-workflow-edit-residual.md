@@ -53,6 +53,11 @@ the in-repository workflow definitions that determine whether a job runs. A pass
 `policy`, `markdownlint`, or `verify` result alone does not prove that its validation ran.
 [GitHub job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
 
+On 2026-08-10, the owner accepted that changing the default branch would move the
+ruleset's protection away from `main` and that an emergency direct fix had no
+administrator bypass under the ruleset.
+[Original accepted consequences](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#7-consequences).
+
 An authenticated ruleset-detail read on 2026-11-29 at 11:10 UTC returned an explicit empty
 bypass list for ruleset `20623677`.
 [Earlier authenticated observation](https://github.com/franklesniak/TerraformStyleGuide/pull/98#issuecomment-7254924931).
@@ -62,7 +67,6 @@ the default branch, `main`. It required a pull request, review-thread resolution
 branch that passed `policy`, `markdownlint`, and `verify` from GitHub Actions integration `15368`.
 It required zero general approving reviews. It also required extra approval for unattributed changes.
 It restricted branch deletion and non-fast-forward updates, and the bypass list was empty.
-The ruleset follows any change of default branch. Emergency direct updates are subject to the same rules.
 [Dated authenticated configuration](https://github.com/franklesniak/TerraformStyleGuide/pull/98#issuecomment-7255648371) · [GitHub ruleset-detail API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset).
 [TerraformStyleGuide ruleset](https://github.com/franklesniak/TerraformStyleGuide/rules/20623677).
 

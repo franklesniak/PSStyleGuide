@@ -23,19 +23,28 @@ digests. Review of [PSStyleGuide PR #150](https://github.com/franklesniak/PSStyl
 found that the recorded lockfile values matched CRLF-converted bytes. The named Git blob
 used LF. The accepted record corrected the length and digest to those of the Git blob.
 [Original defect and correction](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#the-defect-that-prompted-this-and-its-correction).
-The offline validator lacked the Git objects needed to prove consistency. [PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158)
-added separate historical Git verification. The September 30 cleanup moved the historical
-assertions to a dedicated profile and removed historical equality from active workflow and
-ordinary dependency-update requirements.
+The offline validator lacked the Git objects needed to prove consistency.
 
 ## Decision
 
-Frank Lesniak accepted the original separation. Keep the offline validator Git-free. Use the
-[maintained PSStyleGuide P1 procedure](https://github.com/franklesniak/PSStyleGuide/blob/main/docs/P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately)
-to verify historical commit and path membership and compare raw Git bytes when that evidence
-is needed. It refuses missing or mismatched evidence. It uses the
-[maintained PSStyleGuide historical supply profile](https://github.com/franklesniak/PSStyleGuide/blob/main/.github/workflows/historical-supply-profile.json).
-The current installer relies on its reviewed lockfiles and authenticated runtime and parser.
+On 2026-08-01, Frank Lesniak accepted that the Git-free offline validator would check the
+shape of the historical baseline fields and leave verification of their consistency
+outside the validator.
+[Original acceptance](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#3-what-is-accepted).
+
+The 2026-09-20 amendment under issue #158 added separate manual Git verification. It checks
+historical commit and path membership and compares raw Git bytes against the recorded
+blob identities, byte lengths, and digests. It refuses missing objects or mismatched evidence.
+[PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158) · [September 20 amendment](https://github.com/franklesniak/PSStyleGuide/blob/0755c898739af49d75ded35ecf9e32600795a642/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#decision).
+
+The 2026-09-30 cleanup moved the unchanged historical assertions to a dedicated profile and
+removed historical equality from active workflow and ordinary dependency-update requirements.
+The cleanup recorded that the installer used reviewed lockfiles and authenticated its runtime
+and parser before execution.
+[September 30 cleanup](https://github.com/franklesniak/PSStyleGuide/blob/63819fd39142a946272293801bc592cb9a00e114/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#current-application).
+
+For historical verification, use the maintained procedure and supply profile.
+[Maintained PSStyleGuide P1 procedure](https://github.com/franklesniak/PSStyleGuide/blob/main/docs/P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately) · [Maintained PSStyleGuide historical supply profile](https://github.com/franklesniak/PSStyleGuide/blob/main/.github/workflows/historical-supply-profile.json).
 
 ## Consequences
 
@@ -55,7 +64,6 @@ The original decision retained the baseline fields as documented provenance. Add
 verification to the offline validator would have expanded its execution boundary and
 required historical objects. Removing the fields would have discarded audit evidence
 that [PSStyleGuide issue #145](https://github.com/franklesniak/PSStyleGuide/issues/145) required in the frozen supply tuple.
-[PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158) later added separate manual verification.
 [Original alternatives](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#alternatives-considered).
 
 ## When this decision must be revisited
