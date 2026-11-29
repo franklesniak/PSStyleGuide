@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.32.20261129.0
+**Version:** 2.32.20261129.1
 
 ## Metadata
 
@@ -105,7 +105,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Version build component **MUST** be current date in YYYYMMDD format → [Function and Script Versioning](#function-and-script-versioning)
 - **[All]** `.NOTES` `Revision` **MUST** reset to `0` when `Major`, `Minor`, or `Build` changes; otherwise increment (`N + 1`) for same-day updates → [Function and Script Versioning](#function-and-script-versioning)
 - **[All]** Inline comments **SHOULD** focus on "why" not "what" → [Inline Comments: Purpose and Placement](#inline-comments-purpose-and-placement)
-- **[All]** Code **SHOULD** use #region / #endregion for logical code folding → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
+- **[All]** Code **SHOULD** use `#region` / `#endregion` where logical folding improves navigation in larger files, for example for license blocks or cohesive helper sections → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
 - **[All]** The param() block **MUST** be placed before license region (if applicable) → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
 - **[All]** Distributable helpers **SHOULD** use per-function licensing (#region License after param block) → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
 - **[All]** Parameter documentation **SHOULD** be centralized in help block, not above individual parameters → [Parameter Documentation Placement: Strategic Choice](#parameter-documentation-placement-strategic-choice)
@@ -784,7 +784,7 @@ Aliases **MAY** only be exported in a Module Manifest if they provide genuine sh
 Examples of descriptive parameter names:
 
 - `$ReferenceToResultObject` — clearly indicates a `[ref]` parameter for result storage
-- `$ReferenceArrayOfExtraStrings` — describes both the reference mechanism and content type
+- `$ReferenceToExtraStrings` — describes both the reference mechanism and content type
 - `$StringToProcess` — specifies both the type and purpose
 - `$PSVersion` — follows the established PowerShell naming convention
 
@@ -1381,13 +1381,11 @@ Inline comments **SHOULD** focus on **"why"** rather than **"what"**, be used on
 
 ### Structural Documentation: Regions and Licensing
 
-The structural documentation using `#region` enables:
+In an editor that supports region folding, separate folds let readers hide a long license or a cohesive group of helpers while keeping the main body visible. In a short file, region delimiters add visual clutter when readers can already scan the whole body.
 
-- **Rapid navigation** in any editor
-- **Isolation of concerns** (license, helpers, core logic)
-- **Clear understanding** of design intent
+A per-function license block records provenance for a distributable helper. The required placement keeps the declaration and parameters easy to find even in a short helper.
 
-The script uses **`#region` / `#endregion`** blocks to create **logical code folding**:
+Use `#region` and `#endregion` where logical folding helps readers navigate. In a larger script, the license and a cohesive group of error-handling helpers can fold independently.
 
 ```powershell
 #region License ########################################################
@@ -1398,6 +1396,12 @@ The script uses **`#region` / `#endregion`** blocks to create **logical code fol
 # Get-ReferenceToLastError
 # Test-ErrorOccurred
 #endregion FunctionsToSupportErrorHandling ############################
+```
+
+A short, single-purpose script can stay unfolded when its whole body is easy to scan.
+
+```powershell
+Get-Date -Format 'yyyy-MM-dd'
 ```
 
 For distributable helper functions, the structure **MUST** be: function declaration, comment-based help, `param()` block, then `#region License` block.
@@ -1492,7 +1496,7 @@ param (
     # Reference to store the result object
     [ref]$ReferenceToResultObject,
     # Array to store extra strings
-    [ref]$ReferenceArrayOfExtraStrings
+    [ref]$ReferenceToExtraStrings
 )
 ```
 
@@ -1662,10 +1666,7 @@ This ensures the function can be called with minimal arguments while maintaining
 3. **v1.0 compatibility** — `return` works identically in all versions
 4. **Caller control** — status code can be stored, tested, or ignored
 
-```powershell
-$status = Process-String ([ref]$result) ([ref]$extras) $input
-if ($status -eq 0) { ... }  # Full success
-```
+The caller stores the returned integer in `$status` and checks for `0` to identify full success. The caller reads the result and extras from `$result` and `$extras`, which it passed by reference.
 
 This pattern creates a **C-style error code contract** that is immediately familiar to systems programmers.
 
@@ -1738,13 +1739,7 @@ For `Test-*` functions that might encounter meaningful errors (e.g., access deni
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** With `sample|first|second|third|leftover` and the version omitted, `$status` is `4`. `$result.Text` is `sample`, and `$result.PSVersion` is version `0.0`. `$extras` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 Functions **MUST** use **`[ref]` parameters** to return complex data only when write-back is required:
 
@@ -3640,13 +3635,7 @@ When structured data must be written back to the caller, `[ref]` parameters prov
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** With `sample|first|second|third|leftover` and the version omitted, `$status` is `4`. `$result.Text` is `sample`, and `$result.PSVersion` is version `0.0`. `$extras` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 All **structured data** is returned via **`[ref]` parameters** only when write-back to the caller is required.
 
@@ -3689,10 +3678,7 @@ The function **never emits mixed object types**. The only object that can leave 
 
 **Guarantee**:
 
-```powershell
-$result = Process-String ...
-$result.GetType().FullName  # Always "System.Int32"
-```
+When the function returns normally, the success stream contains exactly one `System.Int32` status code. The function writes the result object and the extras array through the two references without writing either to the success stream.
 
 This enables:
 

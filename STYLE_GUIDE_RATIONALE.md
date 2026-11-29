@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainer (@franklesniak)
-- **Last Updated:** 2026-11-28
+- **Last Updated:** 2026-11-29
 - **Scope:** Explains the rationale, design philosophy, and historical context behind the normative rules in `STYLE_GUIDE.md`. It does not define normative rules.
 - **Related:** [PowerShell Writing Style](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -311,7 +311,7 @@ param (
     # Reference to store the result object
     [ref]$ReferenceToResultObject,
     # Array to store extra strings
-    [ref]$ReferenceArrayOfExtraStrings
+    [ref]$ReferenceToExtraStrings
 )
 ```
 
@@ -1197,7 +1197,7 @@ Using full command names ensures:
 Examples of descriptive parameter names:
 
 - `$ReferenceToResultObject` — clearly indicates a `[ref]` parameter for result storage
-- `$ReferenceArrayOfExtraStrings` — describes both the reference mechanism and content type
+- `$ReferenceToExtraStrings` — describes both the reference mechanism and content type
 - `$StringToProcess` — specifies both the type and purpose
 - `$PSVersion` — follows the established PowerShell naming convention
 
@@ -1270,11 +1270,9 @@ No redundant comments (e.g., `# Increment i by 1`) appear—code is considered s
 
 ### Structural Documentation: Regions and Licensing
 
-The structural documentation using `#region` enables:
+In an editor that supports region folding, separate folds let readers hide a long license or a cohesive group of helpers while keeping the main body visible. In a short file, region delimiters add visual clutter when readers can already scan the whole body.
 
-- **Rapid navigation** in any editor
-- **Isolation of concerns** (license, helpers, core logic)
-- **Clear understanding** of design intent
+A per-function license block records provenance for a distributable helper. The required placement keeps the declaration and parameters easy to find even in a short helper.
 
 ### Return Semantics: Explicit Status Codes
 
@@ -1285,10 +1283,7 @@ The structural documentation using `#region` enables:
 3. **v1.0 compatibility** — `return` works identically in all versions
 4. **Caller control** — status code can be stored, tested, or ignored
 
-```powershell
-$status = Process-String ([ref]$result) ([ref]$extras) $input
-if ($status -eq 0) { ... }  # Full success
-```
+The caller stores the returned integer in `$status` and checks for `0` to identify full success. The caller reads the result and extras from `$result` and `$extras`, which it passed by reference.
 
 This pattern creates a **C-style error code contract** that is immediately familiar to systems programmers.
 
@@ -1301,13 +1296,7 @@ This pattern creates a **C-style error code contract** that is immediately famil
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** With `sample|first|second|third|leftover` and the version omitted, `$status` is `4`. `$result.Text` is `sample`, and `$result.PSVersion` is version `0.0`. `$extras` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 ### Pipeline Behavior: Deliberately Disabled
 
@@ -1747,13 +1736,7 @@ When structured data must be written back to the caller, `[ref]` parameters prov
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** With `sample|first|second|third|leftover` and the version omitted, `$status` is `4`. `$result.Text` is `sample`, and `$result.PSVersion` is version `0.0`. `$extras` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 ### Stream Usage: Clear Mapping
 
@@ -1792,10 +1775,7 @@ The function **never emits mixed object types**. The only object that can leave 
 
 **Guarantee**:
 
-```powershell
-$result = Process-String ...
-$result.GetType().FullName  # Always "System.Int32"
-```
+When the function returns normally, the success stream contains exactly one `System.Int32` status code. The function writes the result object and the extras array through the two references without writing either to the success stream.
 
 This enables:
 
