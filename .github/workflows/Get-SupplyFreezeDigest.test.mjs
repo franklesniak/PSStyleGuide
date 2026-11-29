@@ -1864,10 +1864,14 @@ process.exit(result.status ?? 74);
       assert.equal(objPreflightFailure.result.status, 72, objPreflightFailure.result.stderr);
       assert.equal(objPreflightFailure.result.stdout, '');
       assert.deepEqual(objPreflightFailure.calls.map((args) => args[0]), ['ls-remote']);
-      const objLateFailure = run('late-verification-fails', 'absent', 0, acquisition.shell, true);
-      assert.notEqual(objLateFailure.result.status, 0);
-      assert.equal(objLateFailure.result.stdout, '');
-      assert.equal(objLateFailure.calls.length, 7);
+      const objPackageLockFailure = run('baseline-package-lock-digest-mismatch', 'absent', 0, acquisition.shell, true);
+      assert.notEqual(objPackageLockFailure.result.status, 0);
+      assert.equal(objPackageLockFailure.result.stdout, '');
+      const expectedCallsThroughBaselineLockRead = 7;
+      assert.equal(objPackageLockFailure.calls.length, expectedCallsThroughBaselineLockRead);
+      assert.deepEqual(objPackageLockFailure.calls.at(-1), [
+        '--no-replace-objects', 'cat-file', 'blob', historicalProfile.supplyFreeze.baseline.packageLockJson.blob,
+      ]);
       const objOffline = run('offline-complete', 'complete', 73, offline.shell);
       assert.equal(objOffline.result.status, 0, objOffline.result.stderr);
       assert.equal(objOffline.result.stdout, strSuccess);
