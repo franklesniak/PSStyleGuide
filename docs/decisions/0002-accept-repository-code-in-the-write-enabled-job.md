@@ -25,7 +25,8 @@ The T1 work removed the temporary writer on 2026-08-02 and superseded this accep
 ## Decision
 
 Frank Lesniak accepted the temporary residual and recorded a requirement for [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22).
-The later decision removed the writer. The original criterion required the proposed successor to isolate
+Removing the temporary job left that requirement in force for the proposed successor.
+The original criterion required the successor to isolate
 repository-controlled execution from the job holding write authority, or independently prove
 that the privileged job starts from state that earlier repository-controlled execution
 could not influence. [Original successor criterion](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#7-what-to-do-about-it-step-by-step).
@@ -34,28 +35,34 @@ could not influence. [Original successor criterion](https://github.com/franklesn
 
 ### Positive
 
-Removal retired the risk associated with the old write-enabled job. The successor requirement remains recorded.
+Removal retired the risk associated with the temporary job. On 2026-10-01, [TerraformStyleGuide PR #63](https://github.com/franklesniak/TerraformStyleGuide/pull/63)
+completed [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) by retiring the unused writer framework. Contributors commit generated
+artifacts with their source changes.
 
 ### Negative
 
-A future artifact writer would require an independently reviewed authority and execution design.
+A future writer would need an independent review of its authority and execution design
+against the original isolation criterion.
 
 ## Alternatives Considered
 
-The original analysis compared keeping or hardening the temporary writer and changing its
-isolation boundary. Later review prompted a new decision to remove the job. The original
-record preserves the scoring and the later removal decision.
+Documenting the risk alone (A) left the successor design unrestricted. The owner also
+required an isolation criterion for the successor (B). The original analysis considered
+separating the jobs (C). When the owner reconsidered C, removal was preferable to
+rebuilding the temporary writer. The narrower safeguards (D and E) did not establish
+independent state for the privileged job. Option F would have widened credential exposure.
+[Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#3-alternatives-considered).
 
 ## When this decision must be revisited
 
 Reconsider if the writer returns, [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) changes scope, repository control or credentials
 change, or the evaluation identifies a new way repository-controlled execution can influence a
-privileged job. The original record retains all its dated review triggers and evidence.
+privileged job. [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited).
 
 ## Canonical guides
 
-- [Style guide](../../STYLE_GUIDE.md)
-- [Style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
+- [Host repository style guide](../../STYLE_GUIDE.md)
+- [Host repository style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
 
 ## References
 

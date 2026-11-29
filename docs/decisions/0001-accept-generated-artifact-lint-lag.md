@@ -40,7 +40,8 @@ lints the committed bytes. [Merged implementation of issue #22](https://github.c
 
 ### Positive
 
-Maintainers can check committed artifacts and detect drift between the source and generated outputs.
+At acceptance, the generator produced the same bytes from the same inputs. The next human
+push or pull request linted the generated artifacts.
 
 ### Negative
 
@@ -50,20 +51,25 @@ later change.
 
 ## Alternatives Considered
 
-The original analysis compared accepting the temporary delay with linting the regenerated
-output earlier or restructuring its publication. The later removal of the writer superseded
-those options.
+The owner accepted the temporary delay (A). Changing the commit marker (B) or adding an
+author condition (D) would have left lint coverage unchanged. Rejecting drift (C) would
+have stopped the former writer from publishing. Linting inside the writer (E) fell
+outside the scope of [TerraformStyleGuide PR #26](https://github.com/franklesniak/TerraformStyleGuide/pull/26). A separate workflow trigger (F) would
+have added a second lint path for a job due for removal.
+[Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#4-alternatives-considered).
 
 ## When this decision must be revisited
 
 Reconsider the historical assumptions if automatic artifact publication returns or if artifact
 determinism, contributor impact, or the way publication triggers checks changes. Reconsider
-as well if delayed lint could let malformed generated Markdown harm a consumer.
+if the original [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) restriction on skip-commit conventions changes or if delayed
+lint could let malformed generated Markdown harm a consumer.
+[Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#9-when-this-decision-must-be-revisited).
 
 ## Canonical guides
 
-- [Style guide](../../STYLE_GUIDE.md)
-- [Style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
+- [Host repository style guide](../../STYLE_GUIDE.md)
+- [Host repository style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
 
 ## References
 

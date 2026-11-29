@@ -45,9 +45,12 @@ Historical provenance requires separate Git evidence. A recorder observation alo
 
 ## Alternatives Considered
 
-The decision considered making the automatic validator Git-aware, removing the historical
-claims, and retaining them with separate verification. The last option keeps the original
-evidence available without adding Git object access to the offline validator.
+The original decision retained the baseline fields as documented provenance. Adding Git
+verification to the offline validator would have expanded its execution boundary and
+required historical objects. Removing the fields would have discarded audit evidence
+that [PSStyleGuide issue #145](https://github.com/franklesniak/PSStyleGuide/issues/145) required in the frozen supply tuple.
+[PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158) later added separate manual verification.
+[Original alternatives](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#alternatives-considered).
 
 ## When this decision must be revisited
 
@@ -61,8 +64,8 @@ evidence available without adding Git object access to the offline validator.
 
 ## Canonical guides
 
-- [Style guide](../../STYLE_GUIDE.md)
-- [Style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
+- [Host repository style guide](../../STYLE_GUIDE.md)
+- [Host repository style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
 
 ## References
 

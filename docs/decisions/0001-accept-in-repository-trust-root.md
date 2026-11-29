@@ -27,7 +27,8 @@ made at the time. See the original decision for the complete analysis.
 Frank Lesniak accepted the residual and required approval for workflow runs from all
 outside contributors. The original acceptance relied on the owner's review of each
 pull-request diff, workflows with read access and without write authority, secrets or
-deployment credentials, and the branch ruleset proposed in [PSStyleGuide issue #152](https://github.com/franklesniak/PSStyleGuide/issues/152).
+deployment credentials, and the ruleset proposed in [PSStyleGuide issue #152](https://github.com/franklesniak/PSStyleGuide/issues/152).
+That proposal required a pull request and resolution of its review conversations before merge.
 
 ## Consequences
 
@@ -53,10 +54,13 @@ The original decision compared six options:
 - E. Move enforcement to a `pull_request_target` workflow.
 - F. Require code-owner review of changes under `.github/workflows/`.
 
-Frank Lesniak selected option B. The original analysis rejected option E because the
-proposed enforcement workflow would run with a write-capable token. The potential
+Frank Lesniak selected option B. The owner judged an organization transfer (C)
+disproportionate for this repository. Environment approval (D) would have paused the job
+for a decision by the same sole reviewer. Code-owner review (F) would have formalized
+workflow review by that same maintainer. The original analysis rejected option E because
+the proposed enforcement workflow would run with a write-capable token. The potential
 impact of a mistake in that workflow outweighed the integrity benefit.
-[Original alternatives and evaluation](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#3-options-considered).
+[Original alternatives](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#3-options-considered) and [original decision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#6-decision).
 
 ## When this decision must be revisited
 
@@ -67,8 +71,8 @@ trigger for a new write-enabled publication job. [Original reconsideration trigg
 
 ## Canonical guides
 
-- [Style guide](../../STYLE_GUIDE.md)
-- [Style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
+- [Host repository style guide](../../STYLE_GUIDE.md)
+- [Host repository style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
 
 ## References
 
