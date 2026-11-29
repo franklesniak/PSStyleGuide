@@ -5,11 +5,19 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-10-15
+- **Last Updated:** 2026-11-29
 - **Scope:** Describes repository-owned workflow scripts, supported local entry points, setup, and Markdown lint behavior. It does not define repository-wide documentation policy.
 - **Related:** [Nested Markdown Linting Implementation Summary](MARKDOWN-LINTING-IMPLEMENTATION.md), [Documentation Writing Style](../instructions/docs.instructions.md)
 
 This directory contains utility scripts for the repository.
+
+## Private npm projects
+
+The root npm project runs agent-governance validation. The npm project in this directory provides the Markdown toolchain. Both are private.
+
+| Repository | Workflow npm project credits | Project links |
+| --- | --- | --- |
+| [PSStyleGuide](https://github.com/franklesniak/PSStyleGuide/) | Frank Lesniak | [Readme](../../README.md) · [Issues](https://github.com/franklesniak/PSStyleGuide/issues) |
 
 ## Workflow tools and helpers
 

@@ -1,8 +1,8 @@
 {
-  "name": "psstyleguide-agent-governance",
+  "name": "style-guide-agent-governance",
   "version": "1.0.0",
   "private": true,
-  "description": "Locked agent-governance validation for PSStyleGuide.",
+  "description": "Locked agent-governance validation for the style guide.",
   "license": "MIT",
   "engines": {
     "node": "24.18.1",
@@ -14,10 +14,6 @@
     "lint:md": "npm --prefix .github/workflows run lint:md",
     "lint:md:nested": "npm --prefix .github/workflows run lint:md:nested",
     "test:agent-instructions": "pwsh -NoLogo -NoProfile -NonInteractive -File .github/workflows/Test-AgentInstructions.ps1 -SelfTest"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/franklesniak/PSStyleGuide.git"
   },
   "devDependencies": {
     "markdown-it": "14.3.3"
