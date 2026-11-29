@@ -43,6 +43,9 @@ could mislead a reviewer about whether the stated checks ran. Read-only access a
 credential limits confined the exposure to the CI merge signal. Reviewers needed to confirm that
 the stated validation ran. [Original impact](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#2-what-an-attacker-actually-gains-and-what-they-do-not).
 
+The significance of an in-repository required check depends on the workflow definition used
+for its run. When reviewing workflow changes, confirm that the applicable validation ran.
+
 Option B required one manual workflow-run approval per outside-fork pull request. The owner's
 own branches and pull requests kept their existing workflow.
 [Original operating cost](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#7-what-to-do-about-it-step-by-step).
