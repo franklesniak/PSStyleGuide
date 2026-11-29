@@ -19,7 +19,11 @@ complete analysis, review triggers, and evidence.
 ## Context
 
 The original supply-freeze manifest recorded a Git commit, blob identities, byte lengths, and
-digests. The offline validator lacked the Git objects needed to prove consistency. [PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158)
+digests. Review of [PSStyleGuide PR #150](https://github.com/franklesniak/PSStyleGuide/pull/150)
+found that the recorded lockfile values matched CRLF-converted bytes. The named Git blob
+used LF. The accepted record corrected the length and digest to those of the Git blob.
+[Original defect and correction](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#the-defect-that-prompted-this-and-its-correction).
+The offline validator lacked the Git objects needed to prove consistency. [PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158)
 added separate historical Git verification. The September 30 cleanup moved the historical
 assertions to a dedicated profile and removed historical equality from active workflow and
 ordinary dependency-update requirements.
@@ -41,7 +45,9 @@ The offline validator and ordinary dependency updates can use the current review
 
 ### Negative
 
-Historical provenance requires separate Git evidence. A recorder observation alone does not establish it.
+Historical provenance requires separate manual Git verification and retained evidence. That
+verification does not reconstruct historical producer signatures, original audit bytes, or
+unknown canonical installed-tree recipes.
 
 ## Alternatives Considered
 

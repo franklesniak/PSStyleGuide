@@ -42,7 +42,8 @@ source-change PRs. [Merged implementation of issue #22](https://github.com/frank
 At acceptance, the required pull request made the workflow diff visible. The rules required
 all review conversations to be resolved and the branch to be up to date with the three
 required checks. Failed jobs and missing required check names blocked merging.
-The configured required approving-review count was zero.
+The configured required approving-review count was zero. The owner confirmed an empty
+bypass list in GitHub's settings UI at acceptance.
 [Controls at acceptance](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#2-controls-that-are-in-force).
 
 ### Negative
@@ -53,7 +54,9 @@ the in-repository workflow definitions that determine whether a job runs. A pass
 [GitHub job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
 
 On 2026-11-29, the active TerraformStyleGuide ruleset followed the default branch
-(`main`) and listed no bypass actors. It required a pull request, resolution of all
+(`main`). An authenticated ruleset-detail read on that date returned an explicit empty bypass
+list. [Dated authenticated observation](https://github.com/franklesniak/TerraformStyleGuide/pull/98#issuecomment-7254924931) · [GitHub ruleset-detail API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset).
+The active rule required a pull request, resolution of all
 review threads, and an up-to-date branch with the GitHub Actions checks `policy`,
 `markdownlint`, and `verify`. Its required approving-review count was zero. It restricted
 branch deletion and non-fast-forward updates. Emergency direct updates are subject to

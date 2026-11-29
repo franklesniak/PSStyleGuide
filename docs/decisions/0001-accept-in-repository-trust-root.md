@@ -40,8 +40,12 @@ The owner could keep the existing integrity checks and review workflow changes i
 
 The significance of an in-repository required check depends on the workflow definition used
 for its run. When reviewing workflow changes, confirm that the applicable validation ran.
-The separate accepted-base instruction check classifies changes independently of the PR
-workflow.
+
+## Later PowerShell context
+
+On 2026-09-30, PowerShell added an accepted-base job that classifies instruction-maintenance
+changes. The August 1 decision relied on the four original controls above. The later classifier
+covers instruction maintenance. [Introducing PowerShell revision](https://github.com/franklesniak/PSStyleGuide/commit/63819fd39142a946272293801bc592cb9a00e114).
 
 ## Alternatives Considered
 
@@ -56,8 +60,9 @@ The original decision compared six options:
 
 Frank Lesniak selected option B. The owner judged an organization transfer (C)
 disproportionate for this repository. Environment approval (D) would have paused the job
-for a decision by the same sole reviewer. Code-owner review (F) would have formalized
-workflow review by that same maintainer. The original analysis rejected option E because
+for a decision by the same sole reviewer. The original scored enforced code-owner approval (F)
+20.25 and selected option B with 26.00. It gave no separate prose reason for rejecting F.
+The original analysis rejected option E because
 the proposed enforcement workflow would run with a write-capable token. The potential
 impact of a mistake in that workflow outweighed the integrity benefit.
 [Original alternatives](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#3-options-considered) and [original decision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#6-decision).

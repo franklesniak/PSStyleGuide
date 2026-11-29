@@ -48,16 +48,23 @@ against the original isolation criterion.
 
 Documenting the risk alone (A) left the successor design unrestricted. The owner also
 required an isolation criterion for the successor (B). The original analysis considered
-separating the jobs (C). When the owner reconsidered C, removal was preferable to
-rebuilding the temporary writer. The narrower safeguards (D and E) did not establish
+separating the jobs (C). The review environment could not verify the split before merge.
+Splitting the temporary writer would not constrain the successor design. Later analysis
+reconsidered C and selected retirement instead of reconstruction. The narrower safeguards (D and E) did not establish
 independent state for the privileged job. Option F would have widened credential exposure.
 [Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#3-alternatives-considered).
 
 ## When this decision must be revisited
 
-Reconsider if the writer returns, [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) changes scope, repository control or credentials
-change, or the evaluation identifies a new way repository-controlled execution can influence a
-privileged job. [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited).
+The original criterion required reconsideration if [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
+closed, deferred, or changed scope without fulfilling the isolation criterion. The issue changed
+scope on 2026-09-30. [TerraformStyleGuide PR #63](https://github.com/franklesniak/TerraformStyleGuide/pull/63)
+retired the writer framework on 2026-10-01. The criterion remains relevant to a future writer.
+
+The other historical triggers cover a writer becoming permanent, new repository-controlled
+execution, an event other than a main push, changed secret or credential scope, additional
+contributors, adoption or relaxation of a branch rule requiring reviewed pull requests, and a
+new class of repo-controlled influence on the privileged job. [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited).
 
 ## Canonical guides
 
