@@ -2,13 +2,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.31.20261128.0
+**Version:** 2.32.20261129.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-11-28
+- **Last Updated:** 2026-11-29
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -140,6 +140,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Polymorphic parameters (multiple incompatible types) **SHOULD** be left un-typed or [object] → [Parameter Block Design: Detailed Analysis](#parameter-block-design-detailed-analysis)
 - **[All]** [ref] **MUST** be used exclusively for output requiring write-back to caller scope → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
 - **[All]** [ref] **MUST NOT** be used for complex objects that don't need modification → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
+- **[Modern]** Long-lived closures **SHOULD** capture only the local state they need. Create them in a narrow child scope and avoid unnecessary per-item closure creation → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
 
 ### Error Handling (Quick Reference)
 
@@ -4945,6 +4946,41 @@ The **Performance, Security, and Other** aspects reveal a **mature, constrained 
 The function is a **minimal, maximalist** design: it does **exactly one thing**, does it **perfectly**, and **refuses to do anything else**. This is the hallmark of **industrial-grade PowerShell tooling** — code that can be deployed in 2006 or 2026 with identical behavior when compatible.
 
 **Final Assessment**: **"Fit for purpose across 18 years of PowerShell evolution."**
+
+### Captured State in Long-Lived Closures
+
+`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
+
+The broad getter example retains the original unrelated array through its module. The narrow getter copies the required names and leaves that array out of its module. Comparing the named variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
+
+**[Modern]** When a scriptblock created with `GetNewClosure()` can outlive its creator, code **SHOULD** create it in a narrow child scope containing only the application state the scriptblock needs. This applies to returned scriptblocks, `ScriptProperty` getters, and retained event callbacks. Code **SHOULD** copy the required values into local variables in that child scope or pass them as child-scope parameters.
+
+Code **SHOULD** avoid creating a closure for every item in a large collection when a parameterized operation or shared immutable capture preserves the behavior and lifetime contract. Give each item independent state when its value can change.
+
+The following PowerShell 2 or later fragments belong inside a function that receives `$PropertyNames`. When `$objGetter` is installed as a `ScriptProperty` getter, `$this` is the object that owns the property. Both fragments read the selected properties in order.
+
+**Compliant** (the child scope contains the needed application values):
+
+```powershell
+$arrLargeInput = 1..100000
+$objGetter = & {
+    $arrPropertyNames = $PropertyNames
+    { foreach ($strPropertyName in $arrPropertyNames) { $this.$strPropertyName } }.GetNewClosure()
+}
+```
+
+**Non-Compliant** (the closure also captures the unrelated local array):
+
+```powershell
+$arrLargeInput = 1..100000
+$objGetter = { foreach ($strPropertyName in $PropertyNames) { $this.$strPropertyName } }.GetNewClosure()
+```
+
+Capturing a reference preserves the same object. Automatic variables, bound arguments, nested references, and other roots can also keep objects reachable. The examples compare capture of the named array.
+
+`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
+
+The broad getter example retains the original unrelated array through its module. The narrow getter copies the required names and leaves that array out of its module. Comparing the named variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
 
 ### Prefer `-LiteralPath` Over `-Path` for Concrete Paths
 

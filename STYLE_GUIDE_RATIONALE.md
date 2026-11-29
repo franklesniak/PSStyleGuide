@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainer (@franklesniak)
-- **Last Updated:** 2026-11-28
+- **Last Updated:** 2026-11-29
 - **Scope:** Explains the rationale, design philosophy, and historical context behind the normative rules in `STYLE_GUIDE.md`. It does not define normative rules.
 - **Related:** [PowerShell Writing Style](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -65,6 +65,7 @@ This companion document preserves the extended rationale, design philosophy, and
 - [Performance, Security, and Holistic Design Rationale](#performance-security-and-holistic-design-rationale)
   - [Executive Summary: Holistic Design Constraints](#executive-summary-holistic-design-constraints)
   - [Performance: Measured Pragmatism](#performance-measured-pragmatism)
+  - [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
   - [Security: Defense-in-Depth by Design](#security-defense-in-depth-by-design)
   - [Other: Maintainability, Extensibility, and Modernization](#other-maintainability-extensibility-and-modernization)
   - [Summary: Performance, Security, and Holistic Design](#summary-performance-security-and-holistic-design)
@@ -873,6 +874,14 @@ The author adopts a **"measure, then optimize"** philosophy, but within v1.0 con
 **Conclusion**: Performance is **bounded, predictable, and appropriate** for typical use cases. No premature optimization occurs.
 
 ---
+
+### Captured State in Long-Lived Closures
+
+> For the normative rules, see [Captured State in Long-Lived Closures](STYLE_GUIDE.md#captured-state-in-long-lived-closures) in the main guide.
+
+`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
+
+The broad getter example retains the original unrelated array through its module. The narrow getter copies the required names and leaves that array out of its module. Comparing the named variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
 
 ### Security: Defense-in-Depth by Design
 
