@@ -38,9 +38,19 @@ Passing checks still depended on the integrity of the reviewed workflow definiti
 
 ## Alternatives Considered
 
-The original analysis compared acceptance with moving the trust root outside the repository,
-adding workflow approval, and adding an owner approval through a GitHub Environment. It was
-the combined acceptance and outside-run approval option that Frank selected.
+The original decision compared six options:
+
+- A. Accept and document the limitation.
+- B. Accept and document it, and require approval for workflow runs from all outside contributors.
+- C. Move the repository to a GitHub organization and require a workflow maintained outside the repository.
+- D. Require a reviewer to approve the check through a GitHub Environment.
+- E. Move enforcement to a `pull_request_target` workflow.
+- F. Require code-owner review of changes under `.github/workflows/`.
+
+Frank Lesniak selected option B. The original analysis rejected option E because the
+proposed enforcement workflow would run with a write-capable token. The potential
+impact of a mistake in that workflow outweighed the integrity benefit.
+[Original alternatives and evaluation](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#3-options-considered).
 
 ## When this decision must be revisited
 
