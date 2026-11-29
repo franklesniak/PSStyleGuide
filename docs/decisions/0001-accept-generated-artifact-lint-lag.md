@@ -44,7 +44,9 @@ Maintainers can check committed artifacts and detect drift between the source an
 
 ### Negative
 
-A check that runs after a direct write can report a bad commit that has already reached the branch.
+At the time, `main` could carry unlinted generated artifacts until the next human push or
+pull request. The next lint run could report a defect introduced by the writer against that
+later change.
 
 ## Alternatives Considered
 

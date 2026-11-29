@@ -40,10 +40,20 @@ source-change PRs. [Merged implementation of issue #22](https://github.com/frank
 ### Positive
 
 At acceptance, the required contexts protected against failed jobs and absent required check names.
+Pull-request review made workflow changes visible.
 
 ### Negative
 
-The acceptance relied in part on visibility into workflow changes during pull-request review.
+GitHub counts a skipped job as successful for required checks. A pull request can change
+the in-repository workflow definitions that determine whether a job runs. A passing
+`policy`, `markdownlint`, or `verify` result alone does not prove that its validation ran.
+[GitHub job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
+
+TerraformStyleGuide also accepted these conditions when it made this decision.
+
+- An emergency direct update required a ruleset change because the bypass list was empty.
+- The ruleset protected the default branch. Moving the default branch would move its protection away from `main`.
+- The planned direct writer required a separate authority decision and successful test before introduction or activation.
 
 ## Alternatives Considered
 
