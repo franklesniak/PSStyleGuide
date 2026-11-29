@@ -5,9 +5,11 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-10-15
+- **Last Updated:** 2026-11-29
 - **Scope:** Manual, read-only supply observation and separate historical provenance verification for issue 158. This method does not change the P1 schema or integrate a workflow gate.
-- **Related:** [Issue 158](https://github.com/franklesniak/PSStyleGuide/issues/158), [historical profile](../.github/workflows/historical-supply-profile.json), [recorder](../.github/workflows/Get-SupplyFreezeDigest.mjs), [focused tests](../.github/workflows/Get-SupplyFreezeDigest.test.mjs), [baseline decision](decisions/0002-accept-unverifiable-baseline-provenance.md)
+- **Related:** [Issue 158](https://github.com/franklesniak/PSStyleGuide/issues/158), [historical profile](https://github.com/franklesniak/PSStyleGuide/blob/main/.github/workflows/historical-supply-profile.json), [recorder](https://github.com/franklesniak/PSStyleGuide/blob/main/.github/workflows/Get-SupplyFreezeDigest.mjs), [focused tests](https://github.com/franklesniak/PSStyleGuide/blob/main/.github/workflows/Get-SupplyFreezeDigest.test.mjs), [baseline decision](https://github.com/franklesniak/PSStyleGuide/blob/main/docs/decisions/0002-accept-unverifiable-baseline-provenance.md)
+
+This document records the PowerShell supply provenance procedure. Use a checkout of the originating PowerShell repository for its steps. The source copy was last updated on 2026-10-15. [Immutable source](https://github.com/franklesniak/PSStyleGuide/blob/acaef3d18ea5df4be8add8cbbee42c6d9bf23232/docs/P1-SUPPLY-FREEZE-v1.md) [Originating repository](https://github.com/franklesniak/PSStyleGuide/tree/main)
 
 ## Meaning of a current run
 
@@ -317,7 +319,7 @@ console.log('Historical packageJson and packageLockJson blob, path, length, and 
 NODE
 ```
 
-This verifies baseline consistency and commit/path membership. It does not verify producer signatures, historical installed-tree recipes, original audit bytes, or policy authorization. [Decision 0002](decisions/0002-accept-unverifiable-baseline-provenance.md) retains the offline validator's Git-free scope; this manual procedure changes the former blanket statement that no verification is available.
+This verifies baseline consistency and commit/path membership. It does not verify producer signatures, historical installed-tree recipes, original audit bytes, or policy authorization. [Decision 0002](https://github.com/franklesniak/PSStyleGuide/blob/main/docs/decisions/0002-accept-unverifiable-baseline-provenance.md) retains the offline validator's Git-free scope; this manual procedure changes the former blanket statement that no verification is available.
 
 ## Invocation and refusal contract
 
