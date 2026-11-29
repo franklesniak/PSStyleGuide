@@ -796,12 +796,15 @@ All functions **MUST** include **full comment-based help** using **single-line c
 # The result object and extras array are written through their references.
 #
 # .NOTES
-# Supports positional parameters:
+# This function/script supports positional parameters:
+#
 #   Position 0: ReferenceToResultObject
 #   Position 1: ReferenceToExtraStrings
 #   Position 2: StringToProcess
 #   Position 3: PSVersion
+#
 # Requires PowerShell 3.0 or later.
+#
 # Version: 1.0.20250218.0
 ```
 
@@ -1423,12 +1426,15 @@ function ConvertFrom-ExampleText {
     # The result object and extras array are written through their references.
     #
     # .NOTES
-    # Supports positional parameters:
+    # This function/script supports positional parameters:
+    #
     #   Position 0: ReferenceToResultObject
     #   Position 1: ReferenceToExtraStrings
     #   Position 2: StringToProcess
     #   Position 3: PSVersion
+    #
     # Requires PowerShell 3.0 or later.
+    #
     # Version: 1.0.20250218.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([int])]
