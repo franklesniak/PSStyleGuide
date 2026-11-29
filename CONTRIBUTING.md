@@ -93,8 +93,28 @@ $strFinalHead = $strFinalHead.Trim()
 $strPolicyBase = [string](git rev-parse --verify 'origin/main^{commit}')
 if ($LASTEXITCODE -ne 0) { throw 'Accepted base is unavailable.' }
 $strPolicyBase = $strPolicyBase.Trim()
-$strCheckoutPath = [string](git rev-parse --show-toplevel)
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($strCheckoutPath)) { throw 'Candidate checkout root is unavailable.' }
+# Decode Git's worktree path as UTF-8 within its child process.
+$objGitCommand = Get-Command -Name git -CommandType Application -ErrorAction Stop | Select-Object -First 1
+$objGitRootStartInfo = [System.Diagnostics.ProcessStartInfo]::new($objGitCommand.Path, 'rev-parse --show-toplevel')
+$objGitRootStartInfo.WorkingDirectory = (Get-Location).ProviderPath
+$objGitRootStartInfo.UseShellExecute = $false
+$objGitRootStartInfo.RedirectStandardOutput = $true
+$objGitRootStartInfo.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false, $true)
+$objGitRootProcess = [System.Diagnostics.Process]::Start($objGitRootStartInfo)
+try {
+    $strCheckoutPath = $objGitRootProcess.StandardOutput.ReadToEnd()
+    $objGitRootProcess.WaitForExit()
+    if ($objGitRootProcess.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($strCheckoutPath) -or
+        -not $strCheckoutPath.EndsWith("`n", [System.StringComparison]::Ordinal)) {
+        throw 'Candidate checkout root is unavailable.'
+    }
+    $strCheckoutPath = $strCheckoutPath.Substring(0, $strCheckoutPath.Length - 1)
+    if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+        $strCheckoutPath = $strCheckoutPath.TrimEnd([char]13)
+    }
+} finally {
+    $objGitRootProcess.Dispose()
+}
 $strParentPath = Split-Path -Path $strCheckoutPath -Parent
 $strCheckoutDirectoryName = Split-Path -Path $strCheckoutPath -Leaf
 $strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirectoryName}-finalization-policy"
