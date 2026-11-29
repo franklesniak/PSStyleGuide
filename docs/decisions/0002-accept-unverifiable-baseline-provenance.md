@@ -50,20 +50,27 @@ For historical verification, use the maintained procedure and supply profile.
 
 ### Positive
 
-The offline validator and ordinary dependency updates can use the current reviewed inputs.
+The 2026-08-01 decision kept the offline validator Git-free. The 2026-09-20 procedure made baseline
+consistency reproducible, kept the P1 schema unchanged, and refused verification when historical Git
+objects were missing. After the 2026-09-30 cleanup, ordinary dependency updates no longer required
+historical equality.
 
 ### Negative
 
-Historical provenance requires separate manual Git verification and retained evidence. That
-verification does not reconstruct historical producer signatures, original audit bytes, or
-unknown canonical installed-tree recipes.
+Under the 2026-09-20 amendment, historical verification required a separate manual step and
+retained evidence. That verification could not reconstruct historical producer signatures,
+original audit bytes, or unknown canonical installed-tree recipes.
 
 ## Alternatives Considered
 
 The original decision retained the baseline fields as documented provenance. Adding Git
 verification to the offline validator would have expanded its execution boundary and
-required historical objects. Removing the fields would have discarded audit evidence
-that [PSStyleGuide issue #145](https://github.com/franklesniak/PSStyleGuide/issues/145) required in the frozen supply tuple.
+required historical objects. On 2026-08-01, the owner also considered a separate Git-aware
+script to run manually before merge and rejected it at the time. The 2026-09-20 amendment
+for issue #158 selected a documented manual procedure. It refuses missing Git objects
+and runs outside CI. Removing the fields would have discarded audit evidence that
+[PSStyleGuide issue #145](https://github.com/franklesniak/PSStyleGuide/issues/145) required in the frozen supply tuple.
+[August options](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#5-options-considered).
 [Original alternatives](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#alternatives-considered).
 
 ## When this decision must be revisited

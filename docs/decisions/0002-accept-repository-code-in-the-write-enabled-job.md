@@ -56,9 +56,11 @@ independent state for the privileged job. Option F would have widened credential
 
 Section 8 of the original decision called for reconsideration if issue #22 closed, was
 deferred, or changed scope without satisfying the section 7 isolation criterion.
-Issue #22 changed scope on 2026-09-30 to publish artifacts with source changes and retire the
-unused writer framework. PR #63 retired the framework on 2026-10-01, and the issue closed
-without a successor writer. The scope change and closure met the section 8 condition.
+T1 removed the temporary writer and superseded this acceptance on 2026-08-02. On 2026-09-30,
+issue #22 changed scope to committing generated artifacts with source changes and retiring the
+unused writer framework. On 2026-10-01, PR #63 retired the framework and issue #22 closed
+without a successor writer. Frank Lesniak recorded in the issue that the retirement superseded
+the former automatic-writer requirements without implementing them.
 [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited) · [Merged retirement](https://github.com/franklesniak/TerraformStyleGuide/pull/63) · [Issue #22 disposition](https://github.com/franklesniak/TerraformStyleGuide/issues/22#issuecomment-5936953697).
 
 During review, further ways for repository code to affect the privileged job met the original
