@@ -79,6 +79,40 @@ export function readNativeToolBounded(file, maximum = 1048576) {
   return readFileBounded(file, maximum, ordinaryNativeTool);
 }
 
+const descriptorByteLimit = 1048576;
+const fixtureLanguages = [
+  { role: 'PowerShellExamples', id: 'powershell-instructions', path: 'powershell.instructions.md', slug: 'franklesniak/PSStyleGuide' },
+  { role: 'TerraformRecovery', id: 'terraform-instructions', path: 'terraform.instructions.md', slug: 'franklesniak/TerraformStyleGuide' },
+];
+
+export function parseFixtureIdentity(bytes) {
+  assert.ok(bytes instanceof Uint8Array && bytes.byteLength <= descriptorByteLimit, 'Expected descriptor bytes within the size limit.');
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  assert.ok(!text.startsWith('\uFEFF'), 'Unexpected descriptor BOM.');
+  const lines = text.split(/\r?\n/u);
+  const beginMarker = '# BEGIN LANGUAGE DESCRIPTOR', endMarker = '# END LANGUAGE DESCRIPTOR';
+  const begin = lines.indexOf(beginMarker), end = lines.indexOf(endMarker);
+  assert.ok(begin >= 0 && begin === lines.lastIndexOf(beginMarker) && end === lines.lastIndexOf(endMarker) &&
+    end === begin + 6, 'Expected one delimited language descriptor with three fields.');
+  assert.match(lines[begin + 1], /^\$script:hashtableArtifactLanguage[ \t]*=[ \t]*@\{$/u);
+  assert.equal(lines[end - 1], '}', 'Expected the end of the language assignment.');
+  const fields = new Map();
+  for (const line of lines.slice(begin + 2, end - 1)) {
+    const field = /^[ \t]+(ScopedId|ScopedPath|SemanticRole)[ \t]*=[ \t]*'([A-Za-z.-]+)'[ \t]*$/u.exec(line);
+    assert.ok(field, 'Unsupported language descriptor field.');
+    assert.ok(!fields.has(field[1]), 'Duplicate language descriptor field.');
+    fields.set(field[1], field[2]);
+  }
+  const language = fixtureLanguages.find(item => item.role === fields.get('SemanticRole') &&
+    item.id === fields.get('ScopedId') && item.path === fields.get('ScopedPath'));
+  assert.ok(language, 'Unsupported language descriptor tuple.');
+  return { role: language.role, slug: language.slug, origin: `https://github.com/${language.slug}` };
+}
+
+export function readFixtureIdentity(workflowDirectory) {
+  return parseFixtureIdentity(readBounded(path.join(workflowDirectory, 'Test-StyleGuideArtifacts.ps1'), descriptorByteLimit));
+}
+
 export function declarations(root) {
   const packageBytes = readBounded(path.join(root, 'package.json'));
   const pinBytes = readBounded(path.join(root, '.github/workflows/ci-toolchain.json'), 16384);

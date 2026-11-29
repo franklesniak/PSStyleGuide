@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import test from 'node:test';
-import { foundationTar } from './CiToolchainDownloadFixtures.mjs';
+import { foundationTar, readFixtureIdentity } from './CiToolchainDownloadFixtures.mjs';
 import './Test-CiToolchainDownloads.test.mjs';
 import { readContract } from './Validate-WorkflowPolicy.mjs';
 
@@ -344,11 +344,11 @@ if ($args -contains 'rev-parse') {
 if ($args -contains 'get-url') {
     if ($strMode -eq 'origin-failure') { $global:LASTEXITCODE = 6 }
     if ($strMode -ne 'origin-empty') {
-        if ($strMode -eq 'origin-credentials') { 'https://fixture-secret@github.com/franklesniak/PSStyleGuide' }
+        if ($strMode -eq 'origin-credentials') { 'https://fixture-secret@github.com/${fixtureIdentity.slug}' }
         elseif ($strMode -eq 'origin-wrong') { 'https://github.com/other/repository' }
-        else { 'https://github.com/franklesniak/PSStyleGuide' }
+        else { '${fixtureIdentity.origin}' }
     }
-    if ($strMode -eq 'origin-multiple') { 'https://github.com/franklesniak/PSStyleGuide' }
+    if ($strMode -eq 'origin-multiple') { '${fixtureIdentity.origin}' }
 }
 if ($args -contains '--get-regexp') {
     $global:LASTEXITCODE = 1
@@ -381,7 +381,7 @@ if ($args -contains '--list') {
     const workspace = path.join(root, `workspace-${index}`); fs.mkdirSync(workspace);
     const log = path.join(root, `calls-${index}.jsonl`);
     const env = { ...process.env, GENERATOR_GIT_MODE: mode, GENERATOR_GIT_LOG: log, RUNNER_TEMP: root,
-      GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'franklesniak/PSStyleGuide', GITHUB_SHA: head };
+      GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: fixtureIdentity.slug, GITHUB_SHA: head };
     for (const name of Object.keys(env)) if (/^(?:GH_TOKEN|GITHUB_TOKEN|ACTIONS_RUNTIME_TOKEN|GIT_CONFIG_|GIT_DIR$|GIT_WORK_TREE$|GIT_INDEX_FILE$|GIT_OBJECT_DIRECTORY$|GIT_ALTERNATE_OBJECT_DIRECTORIES$)/u.test(name)) delete env[name];
     if (mode === 'pre-token') env.GH_TOKEN = 'fixture-secret';
     fs.writeFileSync(script, source.replace("'C:\\Program Files\\Git\\bin\\git.exe'",
@@ -431,7 +431,7 @@ if ($args -contains 'rev-parse') { $env:GITHUB_SHA }
       const workspace = path.join(root, `${id}-${index}`); fs.mkdirSync(workspace);
       const log = path.join(root, `${id}-${index}.jsonl`);
       const env = { ...process.env, GENERATOR_GIT_MODE: mode, GENERATOR_GIT_LOG: log,
-        GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'franklesniak/PSStyleGuide', GITHUB_SHA: head };
+        GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: fixtureIdentity.slug, GITHUB_SHA: head };
       for (const name of ['GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', ...selectors]) delete env[name];
       if (selectors.includes(mode)) env[mode] = 'fixture-external-selector';
       const result = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script], {
@@ -599,7 +599,7 @@ if (args.includes('rev-parse')) {
   if (mode === 'identity-multiline') console.log(process.env.TEST_REVISION);
   console.log(mode === 'wrong-head' || (mode === 'wrong-checkout' && args.includes('HEAD^{commit}')) ? 'c'.repeat(40) : process.env.TEST_REVISION);
 }
-if (args.includes('remote') && args.includes('get-url')) console.log('https://github.com/franklesniak/PSStyleGuide');
+if (args.includes('remote') && args.includes('get-url')) console.log('${fixtureIdentity.origin}');
 if (args.includes('config') && (args.includes('--get-all') || args.includes('--get-regexp'))) process.exit(1);
 if (args.includes('config') && args.includes('--null') && args.includes('--list')) process.stdout.write('local\\0core.repositoryformatversion\\0');
 `, { mode: 0o700 });
@@ -608,7 +608,7 @@ if (args.includes('config') && args.includes('--null') && args.includes('--list'
     // Only the fixed Git executable changes; all argument and status handling stays.
     fs.writeFileSync(script, "$ErrorActionPreference = 'Stop'\n" + source.replaceAll('/usr/bin/git', git).replaceAll("'/bin/git'", quote(git)));
     const environment = { ...process.env, GITHUB_SERVER_URL: 'https://github.com',
-      GITHUB_REPOSITORY: 'franklesniak/PSStyleGuide', GITHUB_SHA: head,
+      GITHUB_REPOSITORY: fixtureIdentity.slug, GITHUB_SHA: head,
       TEST_REVISION: head, TEST_LOG: log, TEST_MODE: '', RUNNER_TEMP: root,
       GITHUB_PATH: channels.path, GITHUB_ENV: channels.env, ...env };
     // Explicit undefined overrides delete only named keys from this private child map.
@@ -1278,10 +1278,9 @@ $script:hashtableArtifactLanguage = @{
 }
 
 // The PS and TF artifact roles have different real semantic children.
-const artifactSemanticRoles = [...read('Test-StyleGuideArtifacts.ps1').matchAll(
-  /^\s+SemanticRole = '(PowerShellExamples|TerraformRecovery)'$/gmu)];
-assert.equal(artifactSemanticRoles.length, 1, 'The artifact gate needs one fixed supported semantic role.');
-const powerShellArtifactRole = artifactSemanticRoles[0][1] === 'PowerShellExamples';
+const fixtureIdentity = readFixtureIdentity(directory);
+const powerShellArtifactRole = fixtureIdentity.role === 'PowerShellExamples';
+const siblingSlug = powerShellArtifactRole ? 'franklesniak/TerraformStyleGuide' : 'franklesniak/PSStyleGuide';
 
 function powerShellCapacityGuide(bytes, malformed = false) {
   let guide = fs.readFileSync(path.join(directory, '../../STYLE_GUIDE.md'), 'utf8');
@@ -2173,7 +2172,7 @@ if(${JSON.stringify(mode)}==='wrong-head'&&a[0]==='rev-parse'&&a[1]==='HEAD'&&fs
 const r=spawnSync('/usr/bin/git',a,{stdio:'inherit'});process.exit(r.status??99);
 `, { mode: 0o700 });
     const replace = source => source.replaceAll("'/usr/bin/git'", quote(adapter)).replaceAll("'/bin/git'", quote(adapter));
-    const env = { GITHUB_SHA: event, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'franklesniak/PSStyleGuide' };
+    const env = { GITHUB_SHA: event, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: fixtureIdentity.slug };
     const acquired = f.run('Acquire triggering revision without an action', env, replace);
     assert.equal(acquired.status, 0, acquired.stderr);
     assert.equal(f.git('rev-list', '--count', 'HEAD'), '2', 'Event history must not be shallow.');
@@ -3594,7 +3593,7 @@ if ($IsWindows) {
         throw 'R3 fixture requires the ordinary private empty config after version'
     }
 }
-if ($args -contains 'get-url') { 'https://github.com/franklesniak/PSStyleGuide' }
+if ($args -contains 'get-url') { '${fixtureIdentity.origin}' }
 elseif ($args -contains '--list' -and $args -contains '--null' -and $args -contains '--includes') {
     if (Test-Path Env:FQ47_QUERY_FILE) { [IO.File]::ReadAllText($env:FQ47_QUERY_FILE) }
     else { 'local' + [char]0 + 'core.repositoryformatversion' + [char]0 }
@@ -3699,12 +3698,12 @@ test('R3 credential selectors: each guard-name removal reaches Git', { skip: !li
   }
 });
 
-function r3NativeCredentialRepository(t) {
+function r3NativeCredentialRepository(t, origin = fixtureIdentity.origin) {
   const f = r3CredentialFixture(t, true), metadata = path.join(f.work, '.git');
   // Authored ordinary Git metadata: no commits, hooks, network or Git setup command.
   for (const entry of ['objects', 'refs/heads']) fs.mkdirSync(path.join(metadata, entry), { recursive: true });
   fs.writeFileSync(path.join(metadata, 'HEAD'), 'ref: refs/heads/fixture\n');
-  const baseConfig = '[core]\nrepositoryformatversion = 0\nbare = false\n[remote "origin"]\nurl = https://github.com/franklesniak/PSStyleGuide\n';
+  const baseConfig = `[core]\nrepositoryformatversion = 0\nbare = false\n[remote "origin"]\nurl = ${origin}\n`;
   fs.writeFileSync(path.join(metadata, 'config'), baseConfig);
   const linked = path.join(f.root, 'linked'), admin = path.join(metadata, 'worktrees/linked');
   fs.mkdirSync(linked); fs.mkdirSync(admin, { recursive: true });
@@ -3714,6 +3713,22 @@ function r3NativeCredentialRepository(t) {
   fs.writeFileSync(path.join(linked, '.git'), 'gitdir: ' + admin + '\n');
   return { ...f, metadata, linked, admin, baseConfig };
 }
+
+test('fixture identity: workflow acquisition refuses the sibling repository before Git', t => {
+  const source = parse(read('build.yml')).jobs.generator_linux_7.steps.find(step => step.id === 'acquire').run;
+  const f = fixture(t), result = f.run(source, { GITHUB_REPOSITORY: siblingSlug });
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+  assert.match(stripVTControlCharacters(result.stderr), /Unexpected acquisition repository\./u);
+  assert.deepEqual(f.calls(), []);
+});
+
+test('fixture identity: checkout credentials refuse the sibling bare HTTPS origin', { skip: !linux && process.platform !== 'win32' }, t => {
+  const f = r3NativeCredentialRepository(t, `https://github.com/${siblingSlug}`);
+  const result = f.run();
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+  const diagnostic = stripVTControlCharacters(result.stderr).replace(/\r?\n[ \t]*\|[ \t]*/gu, ' ').replace(/\s+/gu, ' ');
+  assert.ok(diagnostic.includes('credential-policy: origin is not a credential-free GitHub HTTPS URL'), diagnostic);
+});
 
 test('R3 credential selectors: absent ordinary and linked-worktree real Git positives', { skip: !linux && process.platform !== 'win32' }, t => {
   const f = r3NativeCredentialRepository(t), linked = f.linked;
@@ -4082,7 +4097,7 @@ if ($objConfig -isnot [IO.FileInfo] -or ($objConfig.Attributes -band [IO.FileAtt
     throw 'private config must be an ordinary empty file'
 }
 if ($args -contains 'get-url') {
-    if ($env:B1_MODE -eq 'origin') { 'https://github.com/other/repository' } else { 'https://github.com/franklesniak/PSStyleGuide' }
+    if ($env:B1_MODE -eq 'origin') { 'https://github.com/other/repository' } else { '${fixtureIdentity.origin}' }
 } elseif ($args -contains '--list' -and $args -contains '--null' -and $args -contains '--includes') {
     if ($env:B1_MODE -eq 'global-scope') { 'global' + [char]0 + 'core.repositoryformatversion' + [char]0 }
     elseif ($env:B1_MODE -eq 'helper') { 'local' + [char]0 + 'credential.helper' + [char]0 }

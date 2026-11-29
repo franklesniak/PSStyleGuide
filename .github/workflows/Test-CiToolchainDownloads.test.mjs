@@ -3,16 +3,106 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { adaptedArguments, archiveInput, complete, declarations, digest, foundationTar,
   linuxCases, once, options, ordinary, ordinaryNativeTool, originalArguments, readBounded, readNativeToolBounded, verifySuite, windowsCases,
-  assertCurlWitness, assertRetryAfterRefusal, cancelOwnedChild, observeNativeChild, readCurlWitness } from './CiToolchainDownloadFixtures.mjs';
+  assertCurlWitness, assertRetryAfterRefusal, cancelOwnedChild, observeNativeChild, parseFixtureIdentity, readCurlWitness,
+  readFixtureIdentity } from './CiToolchainDownloadFixtures.mjs';
 import { endpoint, instrument, withDownloadEndpoint } from './Test-CiToolchainDownloads.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const pins = declarations(root);
+
+const psDescriptor = `# BEGIN LANGUAGE DESCRIPTOR
+$script:hashtableArtifactLanguage = @{
+    ScopedId = 'powershell-instructions'
+    ScopedPath = 'powershell.instructions.md'
+    SemanticRole = 'PowerShellExamples'
+}
+# END LANGUAGE DESCRIPTOR`;
+const tfDescriptor = `# BEGIN LANGUAGE DESCRIPTOR
+$script:hashtableArtifactLanguage\t=   @{
+\tSemanticRole   =\t'TerraformRecovery'
+\tScopedId='terraform-instructions'
+  ScopedPath  =  'terraform.instructions.md'
+}
+# END LANGUAGE DESCRIPTOR`;
+
+test('fixture identity: both exact tuples admit LF and CRLF independently of surrounding source', () => {
+  for (const [source, role, slug] of [
+    [psDescriptor, 'PowerShellExamples', 'franklesniak/PSStyleGuide'],
+    [tfDescriptor, 'TerraformRecovery', 'franklesniak/TerraformStyleGuide'],
+  ]) {
+    for (const ending of ['\n', '\r\n']) {
+      const bytes = Buffer.from(["    SemanticRole = 'UnknownRole'", source, '# unrelated source'].join('\n').replaceAll('\n', ending));
+      assert.deepEqual(parseFixtureIdentity(bytes), { role, slug, origin: `https://github.com/${slug}` });
+    }
+  }
+});
+
+test('fixture identity: malformed framing, fields, tuples and bytes refuse selection', () => {
+  const lines = psDescriptor.split('\n');
+  const [begin, assignment, id, scopedPath, role, closing, end] = lines;
+  for (const [label, source] of [
+    ['missing BEGIN', lines.slice(1)], ['missing END', lines.slice(0, -1)],
+    ['duplicate BEGIN', [begin, ...lines]], ['duplicate END', [...lines, end]],
+    ['two declarations', [...lines, ...lines]], ['reversed delimiters', [end, ...lines.slice(1, -1), begin]],
+    ['outside role only', [role]], ['wrong delimiter case', [begin.toLowerCase(), ...lines.slice(1)]],
+    ['wrong assignment', [begin, assignment.toLowerCase(), ...lines.slice(2)]],
+    ['missing brace', [begin, assignment, id, scopedPath, role, '', end]],
+    ['incomplete fields', [begin, assignment, id, scopedPath, closing, end]],
+    ['extra assignment', [begin, assignment, id, scopedPath, role, "    SemanticRole = 'UnknownRole'", closing, end]],
+    ['duplicate key', [begin, assignment, id, scopedPath, id, closing, end]],
+    ['unknown key', [begin, assignment, id, scopedPath, role.replace('SemanticRole', 'Unknown'), closing, end]],
+    ['wrong key case', [begin, assignment, id, scopedPath, role.replace('SemanticRole', 'semanticRole'), closing, end]],
+    ['wrong value case', [begin, assignment, id, scopedPath, "    SemanticRole = 'powershellexamples'", closing, end]],
+    ['unknown value', [begin, assignment, id, scopedPath, "    SemanticRole = 'OtherRole'", closing, end]],
+    ['mismatched tuple', [begin, assignment, id, scopedPath, "    SemanticRole = 'TerraformRecovery'", closing, end]],
+    ['double quotes', [begin, assignment, id.replaceAll("'", '"'), scopedPath, role, closing, end]],
+  ]) assert.throws(() => parseFixtureIdentity(Buffer.from(source.join('\n'))), assert.AssertionError, label);
+  assert.throws(() => parseFixtureIdentity(Buffer.from('\uFEFF' + psDescriptor)), /BOM/u);
+  assert.throws(() => parseFixtureIdentity(Buffer.concat([Buffer.from(psDescriptor + '\n'), Buffer.from([0xff])])), TypeError);
+});
+
+test('fixture identity: the source descriptor must be an ordinary single-link file within one MiB', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fixture-descriptor-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'Test-StyleGuideArtifacts.ps1');
+  assert.throws(() => readFixtureIdentity(directory), /ENOENT/u);
+  fs.mkdirSync(file);
+  assert.throws(() => readFixtureIdentity(directory), /single-link/u);
+  fs.rmdirSync(file);
+  const bytes = Buffer.from((psDescriptor + '\n#').padEnd(1048576, ' '));
+  fs.writeFileSync(file, bytes);
+  assert.equal(readFixtureIdentity(directory).slug, 'franklesniak/PSStyleGuide');
+  fs.appendFileSync(file, ' ');
+  assert.throws(() => readFixtureIdentity(directory), /exceeds 1048576 bytes/u);
+  fs.writeFileSync(file, tfDescriptor);
+  assert.equal(readFixtureIdentity(directory).slug, 'franklesniak/TerraformStyleGuide');
+  fs.linkSync(file, path.join(directory, 'descriptor-link'));
+  assert.throws(() => readFixtureIdentity(directory), /single-link/u);
+});
+
+test('fixture identity: lookup uses the explicit source even from a different checkout and environment', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fixture-source-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const staging = path.join(directory, 'private'), filename = 'Test-StyleGuideArtifacts.ps1';
+  fs.mkdirSync(staging);
+  fs.writeFileSync(path.join(staging, filename), tfDescriptor);
+  fs.writeFileSync(path.join(directory, filename), psDescriptor);
+  const moduleUrl = new URL('./CiToolchainDownloadFixtures.mjs', import.meta.url).href;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-', moduleUrl, directory], {
+    cwd: staging, env: { ...process.env, GITHUB_REPOSITORY: 'franklesniak/TerraformStyleGuide', GITHUB_WORKSPACE: staging },
+    input: 'const { readFixtureIdentity } = await import(process.argv[2]); console.log(readFixtureIdentity(process.argv[3]).slug);',
+    encoding: 'utf8', timeout: 10000, windowsHide: true,
+  });
+  assert.equal(result.error, undefined); assert.equal(result.signal, null);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'franklesniak/PSStyleGuide');
+});
 
 const changedStat = (value, changes) => Object.assign(Object.create(Object.getPrototypeOf(value)), value, changes);
 

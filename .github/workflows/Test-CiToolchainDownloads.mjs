@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import { stripVTControlCharacters } from 'node:util';
 import { adaptedArguments, archiveInput, complete, declarations, digest, foundationTar, linuxCases, native, once,
-  options, ordinary, ordinaryNativeTool, originalArguments, quote, readBounded, readCurlWitness,
+  options, ordinary, ordinaryNativeTool, originalArguments, quote, readBounded, readCurlWitness, readFixtureIdentity,
   readNativeToolBounded, resourceFailure, verifySuite, windowsCases, windowsRetryAfter, assertRetryAfterRefusal } from './CiToolchainDownloadFixtures.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -261,7 +261,7 @@ export async function withDownloadEndpoint(create, action) {
 }
 
 async function runCase(mode, context) {
-  const { parent, host, powershell: executable, declaration, archive, source, credential, env } = context;
+  const { parent, host, powershell: executable, declaration, fixtureIdentity, archive, source, credential, env } = context;
   const root = fs.mkdtempSync(path.join(parent, 'case-')), identity = ordinary(root, true);
   const work = path.join(root, 'repository'), scripts = path.join(work, '.github/workflows');
   const runner = path.join(root, 'runner'), commands = path.join(runner, '_runner_file_commands');
@@ -317,7 +317,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Private fixture Git init failed.'
     }
-    & ${quote(host.git)} -C ${quote(work)} remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+    & ${quote(host.git)} -C ${quote(work)} remote add origin ${quote(fixtureIdentity.origin)}
     if ($LASTEXITCODE -ne 0) {
         throw 'Private fixture origin failed.'
     }
@@ -427,6 +427,7 @@ export async function main(args = process.argv.slice(2)) {
   assert.ok(['linux', 'win32'].includes(process.platform) && process.arch === 'x64', 'Native Linux/Windows x64 required.');
   const declaration = declarations(repository);
   assert.equal(process.versions.node, declaration.pkg.engines.node, 'Use the declared preferred Node host.');
+  const fixtureIdentity = readFixtureIdentity(directory);
   const archive = archiveInput(selected.archiveDirectory, declaration, process.platform);
   ordinaryNativeTool(selected.powershell);
   const sourcePath = path.join(directory, 'Initialize-CiToolchain.ps1'), credentialPath = path.join(directory, 'Test-CheckoutCredentials.ps1');
@@ -438,7 +439,7 @@ export async function main(args = process.argv.slice(2)) {
     source: { initializer: digest(source), credential: digest(credential), ...declaration.identities },
     archive: { filename: archive.filename, sha256: archive.sha256, bytes: archive.bytes.length }, cases: [], passed: 0, failed: 0, skipped: 0 };
   for (const mode of windows ? windowsCases : linuxCases) result.cases.push(await runCase(mode,
-    { ...selected, declaration, archive, source, credential, parent, host, env }));
+    { ...selected, declaration, fixtureIdentity, archive, source, credential, parent, host, env }));
   result.passed = result.cases.length;
   assert.equal(digest(readBounded(sourcePath)), result.source.initializer);
   assert.equal(digest(readBounded(credentialPath)), result.source.credential);
