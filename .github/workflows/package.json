@@ -1,5 +1,5 @@
 {
-  "name": "psstyleguide",
+  "name": "style-guide-markdown-tooling",
   "version": "1.0.0",
   "description": "Repository Markdown tooling.",
   "private": true,
@@ -8,21 +8,11 @@
     "lint:md:nested": "node lint-nested-markdown.js",
     "prepare": "node install-husky.mjs"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/franklesniak/PSStyleGuide.git"
-  },
   "keywords": [
-    "powershell",
     "style-guide",
     "coding-standards"
   ],
-  "author": "Frank Lesniak",
   "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/franklesniak/PSStyleGuide/issues"
-  },
-  "homepage": "https://github.com/franklesniak/PSStyleGuide#readme",
   "devDependencies": {
     "glob": "14.0.2",
     "husky": "^9.1.7",
