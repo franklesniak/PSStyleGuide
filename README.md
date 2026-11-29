@@ -14,9 +14,9 @@ The complete style guide is available in [STYLE_GUIDE.md](STYLE_GUIDE.md). Exten
 
 For convenience, this repository provides four generated versions of the style guide:
 
-- **[copilot-instructions.md](copilot-instructions.md)** — Repository-wide instructions for GitHub Copilot. Use this file if the guide’s conventions apply to all code in your project. Copy it to `.github/copilot-instructions.md` in your project.
+- **[copilot-instructions.md](copilot-instructions.md)** — Repository-wide instructions for GitHub Copilot. Use this file if the guide's conventions apply to all code in your project. Copy it to `.github/copilot-instructions.md` in your project.
 
-- **[powershell.instructions.md](powershell.instructions.md)** — File-specific instructions for GitHub Copilot in a mixed-language project. Copy it to `.github/instructions/powershell.instructions.md` in your project. Its YAML front matter sets `applyTo: "**/*.ps1"` to match files at any directory depth.
+- **[powershell.instructions.md](powershell.instructions.md)** — File-specific instructions for GitHub Copilot in a mixed-language project. Copy it to `.github/instructions/powershell.instructions.md` in your project. Its YAML front matter sets `applyTo: "**/*.ps1"` to match only `.ps1` files at any directory depth.
 
 - **[STYLE_GUIDE_CHAT.md](STYLE_GUIDE_CHAT.md)** — Formatted for copy-pasting into interactive chat sessions with LLMs (ChatGPT, Claude, etc.). The content is wrapped in a markdown code fence for easy sharing.
 
