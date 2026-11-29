@@ -46,8 +46,13 @@ evidence available without adding Git object access to the offline validator.
 
 ## When this decision must be revisited
 
-Reopen if automation starts to rely on the historical baseline, a new supply freeze replaces
-the baseline, or new Git-aware verification changes the tradeoff.
+- A workflow or automatic gate starts relying on `supplyFreeze.baseline`. The new manual method does not authorize that integration.
+- The baseline is regenerated for a new supply freeze, at which point the values should be
+  produced from `git cat-file` output rather than from a working tree, so the platform
+  line-ending difference cannot recur.
+- A new Git-aware verification capability changes the tradeoff between a separate manual step and automatic enforcement.
+
+[Original reconsideration triggers](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#when-this-decision-must-be-revisited).
 
 ## Canonical guides
 
