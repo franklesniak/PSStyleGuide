@@ -14,9 +14,9 @@ The complete style guide is available in [STYLE_GUIDE.md](STYLE_GUIDE.md). Exten
 
 For convenience, this repository provides four generated versions of the style guide:
 
-- **[copilot-instructions.md](copilot-instructions.md)** gives GitHub Copilot repository-wide instructions for a project that uses only the language covered by this guide. Copy it to `.github/copilot-instructions.md` in your project.
+- **[copilot-instructions.md](copilot-instructions.md)** — Repository-wide instructions for GitHub Copilot. Use this file if the guide’s conventions apply to all code in your project. Copy it to `.github/copilot-instructions.md` in your project.
 
-- **[powershell.instructions.md](powershell.instructions.md)** gives GitHub Copilot file-specific instructions in a mixed-language project. Copy it to `.github/instructions/powershell.instructions.md` in your project. Its YAML front matter matches `*.ps1` files.
+- **[powershell.instructions.md](powershell.instructions.md)** — File-specific instructions for GitHub Copilot in a mixed-language project. Copy it to `.github/instructions/powershell.instructions.md` in your project. Its YAML front matter sets `applyTo: "**/*.ps1"` to match files at any directory depth.
 
 - **[STYLE_GUIDE_CHAT.md](STYLE_GUIDE_CHAT.md)** — Formatted for copy-pasting into interactive chat sessions with LLMs (ChatGPT, Claude, etc.). The content is wrapped in a markdown code fence for easy sharing.
 
@@ -41,7 +41,7 @@ The [STYLE_GUIDE.md](STYLE_GUIDE.md) document contains the following sections:
 
 ## Goals
 
-- **Consistency** encourages uniform coding patterns in projects that use this language.
+- **Consistency** helps you use the same coding patterns across projects.
 - **Readability**: Make code easier to understand and maintain
 - **Quality**: Promote best practices and professional standards
 - **Accessibility**: Useful for both humans and AI/LLM code generation
