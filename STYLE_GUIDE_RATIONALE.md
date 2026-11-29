@@ -1279,11 +1279,9 @@ No redundant comments (e.g., `# Increment i by 1`) appear—code is considered s
 
 ### Structural Documentation: Regions and Licensing
 
-The structural documentation using `#region` enables:
+In an editor that supports region folding, separate folds let readers hide a long license or a cohesive group of helpers while keeping the main body visible. In a short file, region delimiters add visual clutter when readers can already scan the whole body.
 
-- **Rapid navigation** in any editor
-- **Isolation of concerns** (license, helpers, core logic)
-- **Clear understanding** of design intent
+A per-function license block records provenance for a distributable helper. The required placement keeps the declaration and parameters easy to find even in a short helper.
 
 ### Return Semantics: Explicit Status Codes
 
