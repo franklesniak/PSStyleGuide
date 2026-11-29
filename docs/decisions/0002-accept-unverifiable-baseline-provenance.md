@@ -26,10 +26,12 @@ ordinary dependency-update requirements.
 
 ## Decision
 
-Frank Lesniak accepted the original separation. Keep the offline validator Git-free. Use the separate manual P1 procedure to verify historical
-commit and path membership and compare raw Git bytes when that evidence is needed. It refuses
-missing or mismatched evidence. The current installer relies on its reviewed lockfiles and
-authenticated runtime and parser.
+Frank Lesniak accepted the original separation. Keep the offline validator Git-free. Use the
+[maintained PSStyleGuide P1 procedure](https://github.com/franklesniak/PSStyleGuide/blob/main/docs/P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately)
+to verify historical commit and path membership and compare raw Git bytes when that evidence
+is needed. It refuses missing or mismatched evidence. It uses the
+[maintained PSStyleGuide historical supply profile](https://github.com/franklesniak/PSStyleGuide/blob/main/.github/workflows/historical-supply-profile.json).
+The current installer relies on its reviewed lockfiles and authenticated runtime and parser.
 
 ## Consequences
 
@@ -64,8 +66,8 @@ evidence available without adding Git object access to the offline validator.
 
 ## References
 
-- [P1 historical verification](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately)
-- [Original historical profile](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/.github/workflows/historical-supply-profile.json)
+- [P1 procedure at the archived revision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately)
+- [P1 profile at the archived revision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/.github/workflows/historical-supply-profile.json)
 - [PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158)
 - [Originating style guide](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/STYLE_GUIDE.md)
 - [Originating style guide rationale](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/STYLE_GUIDE_RATIONALE.md)
