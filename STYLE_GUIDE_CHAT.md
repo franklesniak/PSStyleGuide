@@ -767,9 +767,9 @@ All functions **MUST** include **full comment-based help** using **single-line c
 # }
 # $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
 #
-# $intReturnCode is 4, $objResult.Text is 'sample', and $objResult.PSVersion
-# is 0.0. $arrExtraStrings[3] is 'leftover'. The four extras account for
-# the partial-success code.
+# # $intReturnCode is 4, $objResult.Text is 'sample', and $objResult.PSVersion
+# # is 0.0. $arrExtraStrings[3] is 'leftover'. The four extras account for
+# # the partial-success code.
 #
 # .EXAMPLE
 # $objResult = $null
@@ -782,8 +782,8 @@ All functions **MUST** include **full comment-based help** using **single-line c
 # }
 # $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
 #
-# $intReturnCode is 0, $objResult.Text is 'sample', $objResult.PSVersion
-# is 5.1, and $arrExtraStrings is an empty string array.
+# # $intReturnCode is 0, $objResult.Text is 'sample', $objResult.PSVersion
+# # is 5.1, and $arrExtraStrings is an empty string array.
 #
 # .INPUTS
 # None. This function does not accept pipeline input.
@@ -1388,9 +1388,9 @@ function ConvertFrom-ExampleText {
     # }
     # $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
     #
-    # $intReturnCode is 4, $objResult.Text is 'sample', and $objResult.PSVersion
-    # is 0.0. $arrExtraStrings[3] is 'leftover'. The four extras account for
-    # the partial-success code.
+    # # $intReturnCode is 4, $objResult.Text is 'sample', and $objResult.PSVersion
+    # # is 0.0. $arrExtraStrings[3] is 'leftover'. The four extras account for
+    # # the partial-success code.
     #
     # .EXAMPLE
     # $objResult = $null
@@ -1403,8 +1403,8 @@ function ConvertFrom-ExampleText {
     # }
     # $intReturnCode = ConvertFrom-ExampleText @hashtableArguments
     #
-    # $intReturnCode is 0, $objResult.Text is 'sample', $objResult.PSVersion
-    # is 5.1, and $arrExtraStrings is an empty string array.
+    # # $intReturnCode is 0, $objResult.Text is 'sample', $objResult.PSVersion
+    # # is 5.1, and $arrExtraStrings is an empty string array.
     #
     # .INPUTS
     # None. This function does not accept pipeline input.
