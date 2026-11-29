@@ -1,8 +1,12 @@
 # Acknowledgments
 
-This PowerShell Style Guide was informed by multiple sources to ensure comprehensive coverage of PowerShell best practices and conventions. Where the author's own PowerShell code and experience did not provide sufficient evidence to inform a particular style guideline, this guide adopts recommendations from the sources listed below.
+## Creators
 
-## Primary Sources
+Created by Frank Lesniak
+
+## Sources and resources
+
+This PowerShell Style Guide was informed by multiple sources to ensure comprehensive coverage of PowerShell best practices and conventions. Where the author's own PowerShell code and experience did not provide sufficient evidence to inform a particular style guideline, this guide adopts recommendations from the sources listed below.
 
 ### The PowerShell Best Practices and Style Guide
 
@@ -26,7 +30,7 @@ This comprehensive community-driven guide provided valuable insights into PowerS
 
 Microsoft's official PowerShell development guidelines provide authoritative recommendations for cmdlet development and PowerShell coding practices. These guidelines informed many of the technical and structural recommendations in this style guide.
 
-## How These Sources Were Used
+### How These Sources Were Used
 
 These sources were consulted to:
 
@@ -35,7 +39,7 @@ These sources were consulted to:
 - Ensure consistency with Microsoft's official guidance
 - Provide well-researched recommendations for edge cases and less common scenarios
 
-## License Compatibility
+## License and Notices
 
 This style guide is released under the MIT License. The acknowledgment of CC BY-SA 4.0 licensed material from the PowerShell Best Practices and Style Guide is made in accordance with the attribution requirements of that license. Users of this guide should be aware of the different licenses governing the various sources and respect the terms of each.
 
