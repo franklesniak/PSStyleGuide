@@ -37,7 +37,10 @@ The owner could keep the existing integrity checks and review workflow changes i
 
 ### Negative
 
-Passing checks still depended on the integrity of the reviewed workflow definition.
+The significance of an in-repository required check depends on the workflow definition used
+for its run. When reviewing workflow changes, confirm that the applicable validation ran.
+The separate accepted-base instruction check classifies changes independently of the PR
+workflow.
 
 ## Alternatives Considered
 
@@ -46,7 +49,7 @@ The original decision compared six options:
 - A. Accept and document the limitation.
 - B. Accept and document it, and require approval for workflow runs from all outside contributors.
 - C. Move the repository to a GitHub organization and require a workflow maintained outside the repository.
-- D. Require a reviewer to approve the check through a GitHub Environment.
+- D. Gate the job behind a GitHub Environment that requires reviewer approval before the job runs.
 - E. Move enforcement to a `pull_request_target` workflow.
 - F. Require code-owner review of changes under `.github/workflows/`.
 

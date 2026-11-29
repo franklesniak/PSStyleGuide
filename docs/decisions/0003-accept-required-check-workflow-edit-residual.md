@@ -49,11 +49,12 @@ the in-repository workflow definitions that determine whether a job runs. A pass
 `policy`, `markdownlint`, or `verify` result alone does not prove that its validation ran.
 [GitHub job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
 
-TerraformStyleGuide also accepted these conditions when it made this decision.
+The active TerraformStyleGuide ruleset follows the default branch and lists no bypass actors.
+An emergency direct update is subject to the same rules. If the default branch changes, the
+ruleset follows that branch.
 
-- An emergency direct update required a ruleset change because the bypass list was empty.
-- The ruleset protected the default branch. Moving the default branch would move its protection away from `main`.
-- The planned direct writer required a separate authority decision and successful test before introduction or activation.
+The retired direct writer required a separate authority decision and successful test before
+its introduction or activation.
 
 ## Alternatives Considered
 

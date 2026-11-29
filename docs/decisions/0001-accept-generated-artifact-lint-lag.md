@@ -57,7 +57,8 @@ those options.
 ## When this decision must be revisited
 
 Reconsider the historical assumptions if automatic artifact publication returns or if artifact
-determinism, contributor impact, or the way publication triggers checks changes.
+determinism, contributor impact, or the way publication triggers checks changes. Reconsider
+as well if delayed lint could let malformed generated Markdown harm a consumer.
 
 ## Canonical guides
 
