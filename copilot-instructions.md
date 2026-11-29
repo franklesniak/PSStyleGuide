@@ -2,13 +2,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.31.20261128.0
+**Version:** 2.32.20261129.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-11-28
+- **Last Updated:** 2026-11-29
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -91,7 +91,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Version build component **MUST** be current date in YYYYMMDD format → [Function and Script Versioning](#function-and-script-versioning)
 - **[All]** `.NOTES` `Revision` **MUST** reset to `0` when `Major`, `Minor`, or `Build` changes; otherwise increment (`N + 1`) for same-day updates → [Function and Script Versioning](#function-and-script-versioning)
 - **[All]** Inline comments **SHOULD** focus on "why" not "what" → [Inline Comments: Purpose and Placement](#inline-comments-purpose-and-placement)
-- **[All]** Code **SHOULD** use #region / #endregion for logical code folding → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
+- **[All]** Code **SHOULD** use `#region` / `#endregion` where logical folding improves navigation in larger files, for example for license blocks or cohesive helper sections → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
 - **[All]** The param() block **MUST** be placed before license region (if applicable) → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
 - **[All]** Distributable helpers **SHOULD** use per-function licensing (#region License after param block) → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
 - **[All]** Parameter documentation **SHOULD** be centralized in help block, not above individual parameters → [Parameter Documentation Placement: Strategic Choice](#parameter-documentation-placement-strategic-choice)
@@ -1025,7 +1025,7 @@ Inline comments **SHOULD** focus on **"why"** rather than **"what"**, be used on
 
 ### Structural Documentation: Regions and Licensing
 
-The script uses **`#region` / `#endregion`** blocks to create **logical code folding**:
+Use `#region` and `#endregion` where logical folding helps readers navigate. In a larger script, the license and a cohesive group of error-handling helpers can fold independently.
 
 ```powershell
 #region License ########################################################
@@ -1036,6 +1036,12 @@ The script uses **`#region` / `#endregion`** blocks to create **logical code fol
 # Get-ReferenceToLastError
 # Test-ErrorOccurred
 #endregion FunctionsToSupportErrorHandling ############################
+```
+
+A short, single-purpose script can stay unfolded when its whole body is easy to scan.
+
+```powershell
+Get-Date -Format 'yyyy-MM-dd'
 ```
 
 For distributable helper functions, the structure **MUST** be: function declaration, comment-based help, `param()` block, then `#region License` block.
