@@ -336,6 +336,7 @@ After Prepare succeeds, install the locked prerequisites from the accepted workt
 
 ```powershell
 & {
+    $ErrorActionPreference = 'Stop'
     $strPreviousHusky = $env:HUSKY
     Push-Location -ErrorAction Stop
     try {
