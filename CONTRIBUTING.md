@@ -92,8 +92,17 @@ On Linux and macOS, to select a different checkout, check the original absolute 
 
 On Windows, select the candidate with `Set-Location -LiteralPath` before running the example.
 
+Run Prepare from the candidate. It creates a fresh detached sibling and returns a receipt. Keep the receipt and the procedure in the same PowerShell session through Check. Use the actual accepted PR or destination base if it differs from `origin/main`. Fetch that commit and change the base selector in the procedure before Prepare.
+
 ```powershell
-& {
+$sbFinalizeMetadata = {
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Prepare', 'Check')]
+        [string] $Stage,
+        [pscustomobject] $Receipt
+    )
+
     $ErrorActionPreference = 'Stop'
     $objCheckoutLocation = Get-Location
     if ($objCheckoutLocation.Provider.Name -cne 'FileSystem') {
@@ -138,49 +147,14 @@ On Windows, select the candidate with `Set-Location -LiteralPath` before running
     $strPolicyBase = [string](git rev-parse --verify 'origin/main^{commit}')
     if ($LASTEXITCODE -ne 0) { throw 'Accepted base is unavailable.' }
     $strPolicyBase = $strPolicyBase.Trim()
-    # PowerShell decodes Git's redirected worktree path as strict UTF-8.
     $objGitCommand = Get-Command -Name git -CommandType Application -ErrorAction Stop | Select-Object -First 1
-    $objGitRootStartInfo = [System.Diagnostics.ProcessStartInfo]::new($objGitCommand.Path, 'rev-parse --show-toplevel')
-    $objGitRootStartInfo.WorkingDirectory = $strCheckoutLocationPath
-    $objGitRootStartInfo.UseShellExecute = $false
-    $objGitRootStartInfo.RedirectStandardOutput = $true
-    $objGitRootStartInfo.StandardOutputEncoding = $objStrictUtf8
-    $objGitRootProcess = [System.Diagnostics.Process]::Start($objGitRootStartInfo)
-    try {
-        $strCheckoutPath = $objGitRootProcess.StandardOutput.ReadToEnd()
-        $objGitRootProcess.WaitForExit()
-        if ($objGitRootProcess.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($strCheckoutPath) -or
-            -not $strCheckoutPath.EndsWith("`n", [System.StringComparison]::Ordinal)) {
-            throw 'Candidate checkout root is unavailable.'
-        }
-        $strCheckoutPath = $strCheckoutPath.Substring(0, $strCheckoutPath.Length - 1)
-        if ($boolPosixFileSystem -and $strCheckoutPath.Contains('\')) {
-            throw "The Git checkout root '$strCheckoutPath' contains a literal backslash."
-        }
-        if (-not $boolPosixFileSystem) {
-            $strCheckoutPath = $strCheckoutPath.TrimEnd([char]13)
-        }
-    } finally {
-        $objGitRootProcess.Dispose()
-    }
-    $strParentPath = Split-Path -Path $strCheckoutPath -Parent
-    $strCheckoutDirectoryName = Split-Path -Path $strCheckoutPath -Leaf
-    if ([string]::IsNullOrEmpty($strParentPath) -or [string]::IsNullOrEmpty($strCheckoutDirectoryName)) {
-        throw 'The candidate checkout root must have a parent and a directory name.'
-    }
-    $strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirectoryName}-finalization-policy"
-    $strPolicyRoot = [System.IO.Path]::GetPathRoot($strPolicyPath)
-    if ([string]::IsNullOrEmpty($strPolicyRoot) -or $strPolicyPath.Length -le $strPolicyRoot.Length -or
-        (-not $boolPosixFileSystem -and ($strPolicyRoot.Length -eq 1 -or
-            $strPolicyRoot.EndsWith(':', [System.StringComparison]::Ordinal)))) {
-        throw 'The accepted-base policy worktree needs an absolute sibling path.'
-    }
     $sbRunPolicyCommand = {
         param(
             [string] $ApplicationPath,
             [string] $WorkingDirectory,
             [string[]] $Arguments,
-            [string] $FailureMessage
+            [string] $FailureMessage,
+            [switch] $ReadGitPath
         )
 
         $objStartInfo = [System.Diagnostics.ProcessStartInfo]::new($ApplicationPath)
@@ -188,6 +162,9 @@ On Windows, select the candidate with `Set-Location -LiteralPath` before running
         $objStartInfo.UseShellExecute = $false
         $objStartInfo.RedirectStandardOutput = $true
         $objStartInfo.RedirectStandardError = $true
+        if ($ReadGitPath) {
+            $objStartInfo.StandardOutputEncoding = $objStrictUtf8
+        }
         if ($PSVersionTable.PSEdition -eq 'Desktop') {
             # Windows PowerShell 5.1 uses the fixed Windows token form below.
             $arrQuotedArguments = @(
@@ -215,28 +192,128 @@ On Windows, select the candidate with `Set-Location -LiteralPath` before running
             $objPolicyProcess.WaitForExit()
             $strCommandOutput = $objOutputTask.GetAwaiter().GetResult()
             $strCommandDiagnostic = $objErrorTask.GetAwaiter().GetResult()
-            if ($strCommandOutput.Length -gt 0) {
-                Write-Output $strCommandOutput.TrimEnd([char]13, [char]10)
-            }
             if ($strCommandDiagnostic.Length -gt 0) {
-                Write-Host $strCommandDiagnostic.TrimEnd([char]13, [char]10)
+                Write-Information -MessageData ($strCommandDiagnostic.TrimEnd([char]13, [char]10)) -InformationAction Continue
             }
             if ($objPolicyProcess.ExitCode -ne 0) {
+                if ($strCommandOutput.Length -gt 0) {
+                    Write-Information -MessageData ($strCommandOutput.TrimEnd([char]13, [char]10)) -InformationAction Continue
+                }
                 throw $FailureMessage
+            }
+            if ($ReadGitPath) {
+                if (-not $strCommandOutput.EndsWith("`n", [System.StringComparison]::Ordinal)) {
+                    throw $FailureMessage
+                }
+                $strGitPath = $strCommandOutput.Substring(0, $strCommandOutput.Length - 1)
+                if (-not $boolPosixFileSystem) {
+                    $strGitPath = $strGitPath.TrimEnd([char]13)
+                }
+                if ([string]::IsNullOrEmpty($strGitPath)) { throw $FailureMessage }
+                return $strGitPath
+            }
+            if ($strCommandOutput.Length -gt 0) {
+                Write-Output -InputObject ($strCommandOutput.TrimEnd([char]13, [char]10))
             }
         } finally {
             $objPolicyProcess.Dispose()
         }
     }
 
-    # Use an absent path; reuse a suitable accepted-base worktree when available.
-    & $sbRunPolicyCommand -ApplicationPath $objGitCommand.Path -WorkingDirectory $strCheckoutLocationPath `
-        -Arguments @('worktree', 'add', '--detach', $strPolicyPath, $strPolicyBase) `
-        -FailureMessage 'Policy worktree creation failed.'
+    $sbReadGitPath = {
+        param([string] $Directory, [string] $Option)
+        $strGitPath = & $sbRunPolicyCommand -ApplicationPath $objGitCommand.Path -WorkingDirectory $Directory `
+            -Arguments @('rev-parse', $Option) -ReadGitPath -FailureMessage "Cannot read Git path $Option."
+        if ($Option -eq '--show-toplevel') {
+            if ($boolPosixFileSystem -and $strGitPath.Contains('\')) {
+                throw "The Git checkout root '$strGitPath' contains a literal backslash."
+            }
+            return $strGitPath.Replace([System.IO.Path]::AltDirectorySeparatorChar, [System.IO.Path]::DirectorySeparatorChar)
+        }
+        return [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($Directory, $strGitPath))
+    }
+    $strCheckoutPath = & $sbReadGitPath -Directory $strCheckoutLocationPath -Option '--show-toplevel'
+    $strParentPath = Split-Path -Path $strCheckoutPath -Parent
+    $strCheckoutDirectoryName = Split-Path -Path $strCheckoutPath -Leaf
+    if ([string]::IsNullOrEmpty($strParentPath) -or [string]::IsNullOrEmpty($strCheckoutDirectoryName)) {
+        throw 'The candidate checkout root must have a parent and a directory name.'
+    }
+    $strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirectoryName}-finalization-policy"
+    $strPolicyRoot = [System.IO.Path]::GetPathRoot($strPolicyPath)
+    if ([string]::IsNullOrEmpty($strPolicyRoot) -or $strPolicyPath.Length -le $strPolicyRoot.Length -or
+        (-not $boolPosixFileSystem -and ($strPolicyRoot.Length -eq 1 -or
+            $strPolicyRoot.EndsWith(':', [System.StringComparison]::Ordinal)))) {
+        throw 'The accepted-base policy worktree needs an absolute sibling path.'
+    }
+    $strCommonDir = & $sbReadGitPath -Directory $strCheckoutPath -Option '--git-common-dir'
+    if ($Stage -eq 'Prepare') {
+        if (Test-Path -LiteralPath $strPolicyPath) {
+            throw "Prepare requires an absent sibling: '$strPolicyPath'."
+        }
+        & $sbRunPolicyCommand -ApplicationPath $objGitCommand.Path -WorkingDirectory $strCheckoutPath `
+            -Arguments @('worktree', 'add', '--detach', $strPolicyPath, $strPolicyBase) `
+            -FailureMessage 'Policy worktree creation failed.' | ForEach-Object {
+                Write-Information -MessageData $_ -InformationAction Continue
+            }
+    } elseif ($null -eq $Receipt -or
+        -not [string]::Equals($Receipt.CheckoutPath, $strCheckoutPath, [System.StringComparison]::Ordinal) -or
+        -not [string]::Equals($Receipt.PolicyPath, $strPolicyPath, [System.StringComparison]::Ordinal) -or
+        -not [string]::Equals($Receipt.CommonDir, $strCommonDir, [System.StringComparison]::Ordinal) -or
+        $Receipt.Head -cne $strFinalHead -or $Receipt.Base -cne $strPolicyBase) {
+        throw 'Check requires the Prepare receipt for this candidate, head and base.'
+    }
+
+    $objPolicyDirectory = Get-Item -LiteralPath $strPolicyPath -Force -ErrorAction Stop
+    if (-not $objPolicyDirectory.PSIsContainer -or
+        ($objPolicyDirectory.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        throw 'The prepared worktree path must be a physical directory.'
+    }
     Push-Location -ErrorAction Stop
     try {
         Set-Location -LiteralPath $strPolicyPath -ErrorAction Stop
-        # Install this accepted worktree's locked prerequisites from docs/dependency-maintenance.md first.
+        $strPhysicalRoot = & $sbReadGitPath -Directory $strPolicyPath -Option '--show-toplevel'
+        $strPolicyCommonDir = & $sbReadGitPath -Directory $strPolicyPath -Option '--git-common-dir'
+        $strPolicyGitDir = & $sbReadGitPath -Directory $strPolicyPath -Option '--git-dir'
+        if (-not [string]::Equals($strPolicyPath, $strPhysicalRoot, [System.StringComparison]::Ordinal) -or
+            -not [string]::Equals($strCommonDir, $strPolicyCommonDir, [System.StringComparison]::Ordinal) -or
+            ($Stage -eq 'Check' -and
+                -not [string]::Equals($Receipt.GitDir, $strPolicyGitDir, [System.StringComparison]::Ordinal))) {
+            throw 'The policy worktree root or Git registration changed.'
+        }
+        # The private Git directory points back to the linked worktree's .git file.
+        $strBacklinkFile = [System.IO.Path]::Combine($strPolicyGitDir, 'gitdir')
+        $strBacklink = $objStrictUtf8.GetString([System.IO.File]::ReadAllBytes($strBacklinkFile))
+        if (-not $strBacklink.EndsWith("`n", [System.StringComparison]::Ordinal)) {
+            throw 'Invalid worktree registration.'
+        }
+        $strBacklink = $strBacklink.Substring(0, $strBacklink.Length - 1)
+        if (-not $boolPosixFileSystem) { $strBacklink = $strBacklink.TrimEnd([char]13) }
+        $strRegisteredPath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($strPolicyGitDir, $strBacklink))
+        if (-not [string]::Equals($strRegisteredPath, [System.IO.Path]::Combine($strPolicyPath, '.git'),
+                [System.StringComparison]::Ordinal)) {
+            throw 'Git registered a different worktree.'
+        }
+        $strPolicyHead = & $sbRunPolicyCommand -ApplicationPath $objGitCommand.Path -WorkingDirectory $strPolicyPath `
+            -Arguments @('rev-parse', '--verify', 'HEAD^{commit}') -FailureMessage 'Policy head is unavailable.'
+        $strPolicyRef = & $sbRunPolicyCommand -ApplicationPath $objGitCommand.Path -WorkingDirectory $strPolicyPath `
+            -Arguments @('rev-parse', '--symbolic-full-name', 'HEAD') -FailureMessage 'Policy reference is unavailable.'
+        if ($strPolicyHead -cne $strPolicyBase -or $strPolicyRef -cne 'HEAD') {
+            throw 'The policy worktree must have a detached HEAD at the accepted base.'
+        }
+        if ($Stage -eq 'Prepare') {
+            return [pscustomobject]@{
+                CheckoutPath = $strCheckoutPath
+                Head = $strFinalHead
+                Base = $strPolicyBase
+                PolicyPath = $strPolicyPath
+                CommonDir = $strCommonDir
+                GitDir = $strPolicyGitDir
+            }
+        }
+        $strStatus = & $sbRunPolicyCommand -ApplicationPath $objGitCommand.Path -WorkingDirectory $strPolicyPath `
+            -Arguments @('status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none') `
+            -FailureMessage 'Cannot verify the policy worktree status.'
+        if (-not [string]::IsNullOrEmpty($strStatus)) { throw 'The accepted policy worktree must be clean.' }
         $objPwshCommand = Get-Command -Name pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1
         $arrPolicyArguments = @(
             '-NoLogo', '-NoProfile', '-NonInteractive',
@@ -251,9 +328,35 @@ On Windows, select the candidate with `Set-Location -LiteralPath` before running
         Pop-Location
     }
 }
+$objPolicyReceipt = & $sbFinalizeMetadata -Stage Prepare
+Write-Information -MessageData ("Prepared worktree at '{0}'." -f $objPolicyReceipt.PolicyPath) -InformationAction Continue
 ```
 
-Use the actual accepted PR/destination base if it differs from `origin/main`; resolve and fetch that exact commit before creating the policy worktree. The worktree shares the candidate repository's Git objects, so the checker reads the committed candidate without running candidate code. Follow the [dependency setup and checks](docs/dependency-maintenance.md) in that accepted worktree; creating a worktree does not install its dependencies. An older accepted checker without this mode cannot run the command. Initial installation requires separate proposed-code validation and independent review; it is not an installed accepted-base pass.
+After Prepare succeeds, install the locked prerequisites from the accepted worktree. Select the exact Node and bundled npm versions in its root `package.json` and follow its [dependency setup and checks](docs/dependency-maintenance.md). For accepted revisions that document `NpmTools.mjs install` and the `HUSKY=0` option, run the following setup to avoid changing the shared Git hook configuration.
+
+```powershell
+& {
+    $strPreviousHusky = $env:HUSKY
+    Push-Location -ErrorAction Stop
+    try {
+        Set-Location -LiteralPath $objPolicyReceipt.PolicyPath -ErrorAction Stop
+        $env:HUSKY = '0'
+        node .github/workflows/NpmTools.mjs install
+        if ($LASTEXITCODE -ne 0) { throw 'Accepted-worktree dependency installation failed.' }
+    } finally {
+        $env:HUSKY = $strPreviousHusky
+        Pop-Location
+    }
+}
+```
+
+After setup succeeds and the candidate location is restored, run Check in the same session. It uses the prepared worktree's accepted checker to read the committed candidate from the shared Git object store. A checker that predates this mode requires separate proposed-code validation and independent review for initial installation.
+
+```powershell
+& $sbFinalizeMetadata -Stage Check -Receipt $objPolicyReceipt
+```
+
+If setup fails, correct the cause and retry setup in the prepared worktree. Retry Check with the same receipt while the candidate, base and prepared worktree still match. If the receipt is lost, an endpoint changes or the sibling already exists before Prepare, preserve that directory. Start Prepare from another candidate worktree at the intended head with an absent sibling.
 
 Keep the successful output's exact base, head and UTC date in the normal final-validation evidence. Correct failures, commit the correction and validate the new exact head. Another author-controlled update requires its applicable finalization check. Automatic target movement and delayed CI reruns follow the existing documentation policy; rerunning checks on identical finalized input does not create a new author finalization.
 
