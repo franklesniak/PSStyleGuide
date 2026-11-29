@@ -86,9 +86,11 @@ The following constraints apply:
 
 Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. After refreshing the destination by the normal fetch procedure, run the example from a FileSystem directory in the candidate Git worktree.
 
-On Linux and macOS, verify the original native path before selecting the candidate directory in PowerShell. Its bytes must decode as UTF-8 and contain no literal backslash. The FileSystem provider can change the spelling during selection. To verify and use the same checkout, enter the candidate physically in a native shell. Start `pwsh -NoProfile` there and run the example before changing location. Its `/bin/pwd -P` check covers the inherited physical directory.
+On Linux and macOS, verify the original native path before selecting the candidate directory in PowerShell. Its bytes must decode as UTF-8 and contain no literal backslash. The FileSystem provider can change the spelling during selection. To verify and use the same checkout, enter the candidate physically in a native shell. Start `pwsh -NoProfile` there and run the example before changing location. Its `/bin/pwd -P` check covers the inherited physical directory. The probe requires the system `/bin/pwd` utility and stops if that utility is unavailable.
 
-To select a different checkout, check the original absolute pathname from the native shell before selection. For example, pass the native pathname as a Python 3 argument. Use `os.fsencode` to obtain its original bytes, decode them as UTF-8 with strict error handling, and check for a backslash. Check a different physical spelling when a link changes the path. Select the verified candidate with `Set-Location -LiteralPath`. Git uses that selected FileSystem location. If the `/bin/pwd -P` check refuses the inherited directory, restart PowerShell from a verified native directory and select the verified candidate again.
+On Linux and macOS, to select a different checkout, check the original absolute pathname from the native shell before selection. For example, pass the native pathname as a Python 3 argument. Use `os.fsencode` to obtain its original bytes, decode them as UTF-8 with strict error handling, and check for a backslash. Check a different physical spelling when a link changes the path. Select the verified candidate with `Set-Location -LiteralPath`. Git uses that selected FileSystem location. If the `/bin/pwd -P` check refuses the inherited directory, restart PowerShell from a verified native directory and select the verified candidate again. If the utility is unavailable, use an environment that provides it.
+
+On Windows, select the candidate with `Set-Location -LiteralPath` before running the example.
 
 ```powershell
 & {
@@ -173,15 +175,78 @@ To select a different checkout, check the original absolute pathname from the na
             $strPolicyRoot.EndsWith(':', [System.StringComparison]::Ordinal)))) {
         throw 'The accepted-base policy worktree needs an absolute sibling path.'
     }
+    $sbRunPolicyCommand = {
+        param(
+            [string] $ApplicationPath,
+            [string] $WorkingDirectory,
+            [string[]] $Arguments,
+            [string] $FailureMessage
+        )
+
+        $objStartInfo = [System.Diagnostics.ProcessStartInfo]::new($ApplicationPath)
+        $objStartInfo.WorkingDirectory = $WorkingDirectory
+        $objStartInfo.UseShellExecute = $false
+        $objStartInfo.RedirectStandardOutput = $true
+        $objStartInfo.RedirectStandardError = $true
+        if ($PSVersionTable.PSEdition -eq 'Desktop') {
+            # Windows PowerShell 5.1 uses the fixed Windows token form below.
+            $arrQuotedArguments = @(
+                foreach ($strArgument in $Arguments) {
+                    if ($strArgument.Contains('"') -or $strArgument.EndsWith('\', [System.StringComparison]::Ordinal)) {
+                        throw 'The policy command has an unsupported Windows argument.'
+                    }
+                    '"' + $strArgument + '"'
+                }
+            )
+            $objStartInfo.Arguments = $arrQuotedArguments -join ' '
+        } else {
+            foreach ($strArgument in $Arguments) {
+                $objStartInfo.ArgumentList.Add($strArgument)
+            }
+        }
+
+        $objPolicyProcess = [System.Diagnostics.Process]::Start($objStartInfo)
+        if ($null -eq $objPolicyProcess) {
+            throw $FailureMessage
+        }
+        try {
+            $objOutputTask = $objPolicyProcess.StandardOutput.ReadToEndAsync()
+            $objErrorTask = $objPolicyProcess.StandardError.ReadToEndAsync()
+            $objPolicyProcess.WaitForExit()
+            $strCommandOutput = $objOutputTask.GetAwaiter().GetResult()
+            $strCommandDiagnostic = $objErrorTask.GetAwaiter().GetResult()
+            if ($strCommandOutput.Length -gt 0) {
+                Write-Output $strCommandOutput.TrimEnd([char]13, [char]10)
+            }
+            if ($strCommandDiagnostic.Length -gt 0) {
+                Write-Host $strCommandDiagnostic.TrimEnd([char]13, [char]10)
+            }
+            if ($objPolicyProcess.ExitCode -ne 0) {
+                throw $FailureMessage
+            }
+        } finally {
+            $objPolicyProcess.Dispose()
+        }
+    }
+
     # Use an absent path; reuse a suitable accepted-base worktree when available.
-    git worktree add --detach $strPolicyPath $strPolicyBase
-    if ($LASTEXITCODE -ne 0) { throw 'Policy worktree creation failed.' }
+    & $sbRunPolicyCommand -ApplicationPath $objGitCommand.Path -WorkingDirectory $strCheckoutLocationPath `
+        -Arguments @('worktree', 'add', '--detach', $strPolicyPath, $strPolicyBase) `
+        -FailureMessage 'Policy worktree creation failed.'
     Push-Location -ErrorAction Stop
     try {
         Set-Location -LiteralPath $strPolicyPath -ErrorAction Stop
         # Install this accepted worktree's locked prerequisites from docs/dependency-maintenance.md first.
-        pwsh -NoLogo -NoProfile -NonInteractive -File .github/workflows/Test-AgentInstructions.ps1 -InputRevision $strFinalHead -PublishedBaselineRevision $strPolicyBase -FinalizeMetadataNow
-        if ($LASTEXITCODE -ne 0) { throw 'Author finalization validation failed.' }
+        $objPwshCommand = Get-Command -Name pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $arrPolicyArguments = @(
+            '-NoLogo', '-NoProfile', '-NonInteractive',
+            '-File', '.github/workflows/Test-AgentInstructions.ps1',
+            '-InputRevision', $strFinalHead,
+            '-PublishedBaselineRevision', $strPolicyBase,
+            '-FinalizeMetadataNow'
+        )
+        & $sbRunPolicyCommand -ApplicationPath $objPwshCommand.Path -WorkingDirectory (Get-Location).ProviderPath `
+            -Arguments $arrPolicyArguments -FailureMessage 'Author finalization validation failed.'
     } finally {
         Pop-Location
     }
