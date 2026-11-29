@@ -84,91 +84,107 @@ The following constraints apply:
 
 ## Finalize governed document metadata
 
-Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. On Linux and macOS, before selecting the candidate directory in PowerShell, verify that its native path is valid UTF-8 and contains no literal backslash. The FileSystem provider can change the spelling during selection. Ensure `/bin/pwd` is available. The example uses `/bin/pwd -P` to check the physical working directory inherited by the PowerShell process. Git uses the selected FileSystem location, which can differ from the inherited directory. After refreshing the destination by the normal fetch procedure, run this example from a directory inside the candidate Git worktree.
+Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. After refreshing the destination by the normal fetch procedure, run the example from a FileSystem directory in the candidate Git worktree.
+
+On Linux and macOS, verify the original native path before selecting the candidate directory in PowerShell. Its bytes must decode as UTF-8 and contain no literal backslash. The FileSystem provider can change the spelling during selection. To verify and use the same checkout, enter the candidate physically in a native shell. Start `pwsh -NoProfile` there and run the example before changing location. Its `/bin/pwd -P` check covers the inherited physical directory.
+
+To select a different checkout, check the original absolute pathname from the native shell before selection. For example, pass the native pathname as a Python 3 argument. Use `os.fsencode` to obtain its original bytes, decode them as UTF-8 with strict error handling, and check for a backslash. Check a different physical spelling when a link changes the path. Select the verified candidate with `Set-Location -LiteralPath`. Git uses that selected FileSystem location. If the `/bin/pwd -P` check refuses the inherited directory, restart PowerShell from a verified native directory and select the verified candidate again.
 
 ```powershell
-$objCheckoutLocation = Get-Location
-if ($objCheckoutLocation.Provider.Name -cne 'FileSystem') {
-    throw 'Select a FileSystem directory in the candidate checkout.'
-}
-$strCheckoutLocationPath = $objCheckoutLocation.ProviderPath
-$boolPosixFileSystem = [System.IO.Path]::DirectorySeparatorChar -eq '/'
-$objStrictUtf8 = [System.Text.UTF8Encoding]::new($false, $true)
-if ($boolPosixFileSystem) {
-    # Inherit the native working directory without converting it through the FileSystem provider.
-    $objPwdStartInfo = [System.Diagnostics.ProcessStartInfo]::new('/bin/pwd', '-P')
-    $objPwdStartInfo.UseShellExecute = $false
-    $objPwdStartInfo.RedirectStandardOutput = $true
-    $objPwdStartInfo.StandardOutputEncoding = $objStrictUtf8
-    $objPwdProcess = [System.Diagnostics.Process]::Start($objPwdStartInfo)
-    try {
+& {
+    $ErrorActionPreference = 'Stop'
+    $objCheckoutLocation = Get-Location
+    if ($objCheckoutLocation.Provider.Name -cne 'FileSystem') {
+        throw 'Select a FileSystem directory in the candidate checkout.'
+    }
+    $strCheckoutLocationPath = $objCheckoutLocation.ProviderPath
+    $boolPosixFileSystem = [System.IO.Path]::DirectorySeparatorChar -eq '/'
+    $objStrictUtf8 = [System.Text.UTF8Encoding]::new($false, $true)
+    if ($boolPosixFileSystem) {
+        # Inherit the native working directory without converting it through the FileSystem provider.
+        $objPwdStartInfo = [System.Diagnostics.ProcessStartInfo]::new('/bin/pwd', '-P')
+        $objPwdStartInfo.UseShellExecute = $false
+        $objPwdStartInfo.RedirectStandardOutput = $true
+        $objPwdStartInfo.StandardOutputEncoding = $objStrictUtf8
+        $objPwdProcess = [System.Diagnostics.Process]::Start($objPwdStartInfo)
         try {
-            $strNativeLaunchPath = $objPwdProcess.StandardOutput.ReadToEnd()
-        } catch [System.Text.DecoderFallbackException] {
-            throw 'The native working directory is not valid UTF-8.'
+            try {
+                $strNativeLaunchPath = $objPwdProcess.StandardOutput.ReadToEnd()
+            } catch [System.Text.DecoderFallbackException] {
+                throw 'The native working directory is not valid UTF-8.'
+            }
+            $objPwdProcess.WaitForExit()
+            if ($objPwdProcess.ExitCode -ne 0 -or
+                -not $strNativeLaunchPath.StartsWith('/', [System.StringComparison]::Ordinal) -or
+                -not $strNativeLaunchPath.EndsWith("`n", [System.StringComparison]::Ordinal)) {
+                throw 'The native working directory is unavailable.'
+            }
+            $strNativeLaunchPath = $strNativeLaunchPath.Substring(0, $strNativeLaunchPath.Length - 1)
+        } finally {
+            $objPwdProcess.Dispose()
         }
-        $objPwdProcess.WaitForExit()
-        if ($objPwdProcess.ExitCode -ne 0 -or
-            -not $strNativeLaunchPath.StartsWith('/', [System.StringComparison]::Ordinal) -or
-            -not $strNativeLaunchPath.EndsWith("`n", [System.StringComparison]::Ordinal)) {
-            throw 'The native working directory is unavailable.'
+        if ($strNativeLaunchPath.Contains('\')) {
+            throw "The native launch directory '$strNativeLaunchPath' contains a literal backslash."
         }
-        $strNativeLaunchPath = $strNativeLaunchPath.Substring(0, $strNativeLaunchPath.Length - 1)
+        if ($strCheckoutLocationPath.Contains('\')) {
+            throw "The selected directory '$strCheckoutLocationPath' contains a literal backslash."
+        }
+    }
+    $strFinalHead = [string](git rev-parse --verify 'HEAD^{commit}')
+    if ($LASTEXITCODE -ne 0) { throw 'Candidate head is unavailable.' }
+    $strFinalHead = $strFinalHead.Trim()
+    $strPolicyBase = [string](git rev-parse --verify 'origin/main^{commit}')
+    if ($LASTEXITCODE -ne 0) { throw 'Accepted base is unavailable.' }
+    $strPolicyBase = $strPolicyBase.Trim()
+    # PowerShell decodes Git's redirected worktree path as strict UTF-8.
+    $objGitCommand = Get-Command -Name git -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $objGitRootStartInfo = [System.Diagnostics.ProcessStartInfo]::new($objGitCommand.Path, 'rev-parse --show-toplevel')
+    $objGitRootStartInfo.WorkingDirectory = $strCheckoutLocationPath
+    $objGitRootStartInfo.UseShellExecute = $false
+    $objGitRootStartInfo.RedirectStandardOutput = $true
+    $objGitRootStartInfo.StandardOutputEncoding = $objStrictUtf8
+    $objGitRootProcess = [System.Diagnostics.Process]::Start($objGitRootStartInfo)
+    try {
+        $strCheckoutPath = $objGitRootProcess.StandardOutput.ReadToEnd()
+        $objGitRootProcess.WaitForExit()
+        if ($objGitRootProcess.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($strCheckoutPath) -or
+            -not $strCheckoutPath.EndsWith("`n", [System.StringComparison]::Ordinal)) {
+            throw 'Candidate checkout root is unavailable.'
+        }
+        $strCheckoutPath = $strCheckoutPath.Substring(0, $strCheckoutPath.Length - 1)
+        if ($boolPosixFileSystem -and $strCheckoutPath.Contains('\')) {
+            throw "The Git checkout root '$strCheckoutPath' contains a literal backslash."
+        }
+        if (-not $boolPosixFileSystem) {
+            $strCheckoutPath = $strCheckoutPath.TrimEnd([char]13)
+        }
     } finally {
-        $objPwdProcess.Dispose()
+        $objGitRootProcess.Dispose()
     }
-    if ($strNativeLaunchPath.Contains('\')) {
-        throw "The native launch directory '$strNativeLaunchPath' contains a literal backslash."
+    $strParentPath = Split-Path -Path $strCheckoutPath -Parent
+    $strCheckoutDirectoryName = Split-Path -Path $strCheckoutPath -Leaf
+    if ([string]::IsNullOrEmpty($strParentPath) -or [string]::IsNullOrEmpty($strCheckoutDirectoryName)) {
+        throw 'The candidate checkout root must have a parent and a directory name.'
     }
-    if ($strCheckoutLocationPath.Contains('\')) {
-        throw "The selected directory '$strCheckoutLocationPath' contains a literal backslash."
+    $strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirectoryName}-finalization-policy"
+    $strPolicyRoot = [System.IO.Path]::GetPathRoot($strPolicyPath)
+    if ([string]::IsNullOrEmpty($strPolicyRoot) -or $strPolicyPath.Length -le $strPolicyRoot.Length -or
+        (-not $boolPosixFileSystem -and ($strPolicyRoot.Length -eq 1 -or
+            $strPolicyRoot.EndsWith(':', [System.StringComparison]::Ordinal)))) {
+        throw 'The accepted-base policy worktree needs an absolute sibling path.'
     }
-}
-$strFinalHead = [string](git rev-parse --verify 'HEAD^{commit}')
-if ($LASTEXITCODE -ne 0) { throw 'Candidate head is unavailable.' }
-$strFinalHead = $strFinalHead.Trim()
-$strPolicyBase = [string](git rev-parse --verify 'origin/main^{commit}')
-if ($LASTEXITCODE -ne 0) { throw 'Accepted base is unavailable.' }
-$strPolicyBase = $strPolicyBase.Trim()
-# PowerShell decodes Git's redirected worktree path as strict UTF-8.
-$objGitCommand = Get-Command -Name git -CommandType Application -ErrorAction Stop | Select-Object -First 1
-$objGitRootStartInfo = [System.Diagnostics.ProcessStartInfo]::new($objGitCommand.Path, 'rev-parse --show-toplevel')
-$objGitRootStartInfo.WorkingDirectory = $strCheckoutLocationPath
-$objGitRootStartInfo.UseShellExecute = $false
-$objGitRootStartInfo.RedirectStandardOutput = $true
-$objGitRootStartInfo.StandardOutputEncoding = $objStrictUtf8
-$objGitRootProcess = [System.Diagnostics.Process]::Start($objGitRootStartInfo)
-try {
-    $strCheckoutPath = $objGitRootProcess.StandardOutput.ReadToEnd()
-    $objGitRootProcess.WaitForExit()
-    if ($objGitRootProcess.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($strCheckoutPath) -or
-        -not $strCheckoutPath.EndsWith("`n", [System.StringComparison]::Ordinal)) {
-        throw 'Candidate checkout root is unavailable.'
+    # Use an absent path; reuse a suitable accepted-base worktree when available.
+    git worktree add --detach $strPolicyPath $strPolicyBase
+    if ($LASTEXITCODE -ne 0) { throw 'Policy worktree creation failed.' }
+    Push-Location -ErrorAction Stop
+    try {
+        Set-Location -LiteralPath $strPolicyPath -ErrorAction Stop
+        # Install this accepted worktree's locked prerequisites from docs/dependency-maintenance.md first.
+        pwsh -NoLogo -NoProfile -NonInteractive -File .github/workflows/Test-AgentInstructions.ps1 -InputRevision $strFinalHead -PublishedBaselineRevision $strPolicyBase -FinalizeMetadataNow
+        if ($LASTEXITCODE -ne 0) { throw 'Author finalization validation failed.' }
+    } finally {
+        Pop-Location
     }
-    $strCheckoutPath = $strCheckoutPath.Substring(0, $strCheckoutPath.Length - 1)
-    if ($boolPosixFileSystem -and $strCheckoutPath.Contains('\')) {
-        throw "The Git checkout root '$strCheckoutPath' contains a literal backslash."
-    }
-    if (-not $boolPosixFileSystem) {
-        $strCheckoutPath = $strCheckoutPath.TrimEnd([char]13)
-    }
-} finally {
-    $objGitRootProcess.Dispose()
-}
-$strParentPath = Split-Path -Path $strCheckoutPath -Parent
-$strCheckoutDirectoryName = Split-Path -Path $strCheckoutPath -Leaf
-$strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirectoryName}-finalization-policy"
-# Use an absent path; reuse a suitable accepted-base worktree when available.
-git worktree add --detach $strPolicyPath $strPolicyBase
-if ($LASTEXITCODE -ne 0) { throw 'Policy worktree creation failed.' }
-Push-Location -ErrorAction Stop
-try {
-    Set-Location -LiteralPath $strPolicyPath -ErrorAction Stop
-    # Install this accepted worktree's locked prerequisites from docs/dependency-maintenance.md first.
-    pwsh -NoLogo -NoProfile -NonInteractive -File .github/workflows/Test-AgentInstructions.ps1 -InputRevision $strFinalHead -PublishedBaselineRevision $strPolicyBase -FinalizeMetadataNow
-    if ($LASTEXITCODE -ne 0) { throw 'Author finalization validation failed.' }
-} finally {
-    Pop-Location
 }
 ```
 
