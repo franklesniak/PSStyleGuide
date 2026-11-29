@@ -4962,18 +4962,26 @@ The following PowerShell 2 or later fragments belong inside a function that rece
 **Compliant** (the child scope contains the needed application values):
 
 ```powershell
-$arrLargeInput = 1..100000
+$arrLargeInput = 1 .. 100000
 $objGetter = & {
     $arrPropertyNames = $PropertyNames
-    { foreach ($strPropertyName in $arrPropertyNames) { $this.$strPropertyName } }.GetNewClosure()
+    {
+        foreach ($strPropertyName in $arrPropertyNames) {
+            $this.$strPropertyName
+        }
+    }.GetNewClosure()
 }
 ```
 
 **Non-Compliant** (the closure also captures the unrelated local array):
 
 ```powershell
-$arrLargeInput = 1..100000
-$objGetter = { foreach ($strPropertyName in $PropertyNames) { $this.$strPropertyName } }.GetNewClosure()
+$arrLargeInput = 1 .. 100000
+$objGetter = {
+    foreach ($strPropertyName in $PropertyNames) {
+        $this.$strPropertyName
+    }
+}.GetNewClosure()
 ```
 
 Capturing a reference preserves the same object. Automatic variables, bound arguments, nested references, and other roots can also keep objects reachable. The examples compare capture of the named array.
