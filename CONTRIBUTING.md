@@ -84,7 +84,7 @@ The following constraints apply:
 
 ## Finalize governed document metadata
 
-Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. On Linux and macOS, check the original native spelling before entering the checkout. Use valid UTF-8 without literal backslashes, and ensure `/bin/pwd` is available. Run this example from a directory in the candidate Git worktree after refreshing the destination by the normal fetch procedure.
+Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. On Linux and macOS, before selecting the candidate directory in PowerShell, verify that its native path is valid UTF-8 and contains no literal backslash. The FileSystem provider can change the spelling during selection. Ensure `/bin/pwd` is available. The example uses `/bin/pwd -P` to check the physical working directory inherited by the PowerShell process. Git uses the selected FileSystem location, which can differ from the inherited directory. After refreshing the destination by the normal fetch procedure, run this example from a directory inside the candidate Git worktree.
 
 ```powershell
 $objCheckoutLocation = Get-Location
@@ -130,7 +130,7 @@ $strFinalHead = $strFinalHead.Trim()
 $strPolicyBase = [string](git rev-parse --verify 'origin/main^{commit}')
 if ($LASTEXITCODE -ne 0) { throw 'Accepted base is unavailable.' }
 $strPolicyBase = $strPolicyBase.Trim()
-# Decode Git's worktree path as UTF-8 within its child process.
+# PowerShell decodes Git's redirected worktree path as strict UTF-8.
 $objGitCommand = Get-Command -Name git -CommandType Application -ErrorAction Stop | Select-Object -First 1
 $objGitRootStartInfo = [System.Diagnostics.ProcessStartInfo]::new($objGitCommand.Path, 'rev-parse --show-toplevel')
 $objGitRootStartInfo.WorkingDirectory = $strCheckoutLocationPath
