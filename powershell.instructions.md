@@ -7,7 +7,7 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.32.20261129.0
+**Version:** 2.33.20261129.0
 
 ## Metadata
 
@@ -131,6 +131,8 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Polymorphic parameters (multiple incompatible types) **SHOULD** be left un-typed or [object] → [Parameter Block Design: Detailed Analysis](#parameter-block-design-detailed-analysis)
 - **[All]** [ref] **MUST** be used exclusively for output requiring write-back to caller scope → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
 - **[All]** [ref] **MUST NOT** be used for complex objects that don't need modification → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
+- **[Modern]** When code creates a long-lived closure, it **SHOULD** do so in a narrow child scope that contains only the application state the closure needs. Code **SHOULD** avoid a closure per item in a large collection when a parameterized operation or shared immutable capture preserves behavior and lifetime → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
+- **[Modern]** Code **MUST NOT** share a mutable capture when each item needs independent state. Code **MUST NOT** parse or evaluate PowerShell source text in place of a closure solely to reduce the number of closures → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
 
 ### Error Handling (Quick Reference)
 
@@ -3523,6 +3525,43 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
 <!-- rationale-anchor: security-defense-in-depth-by-design -->
 <!-- rationale-anchor: other-maintainability-extensibility-and-modernization -->
 <!-- rationale-anchor: summary-performance-security-and-holistic-design -->
+
+### Captured State in Long-Lived Closures
+
+**[Modern]** When a scriptblock created with `GetNewClosure()` can outlive its creator, code **SHOULD** create it in a narrow child scope containing only the application state the scriptblock needs. This applies to returned scriptblocks, `ScriptProperty` getters, and retained event callbacks. Code **SHOULD** assign the required values to local variables in that child scope or pass them as child-scope parameters.
+
+Code **SHOULD** avoid creating a closure for every item in a large collection when a parameterized operation or shared immutable capture preserves the behavior and lifetime contract. Code **MUST NOT** share a mutable capture when each item needs independent state. Code **MUST NOT** replace a closure with PowerShell source text that it parses or evaluates solely to reduce the number of closures. Examples include creating a scriptblock from a string with `[scriptblock]::Create()` and evaluating a string with `Invoke-Expression`.
+
+The following PowerShell 2 or later fragments belong inside a function that receives `$PropertyNames`. When `$objGetter` is installed as a `ScriptProperty` getter, `$this` is the object that owns the property. Both fragments read the selected properties in order.
+
+**Compliant** (the child scope contains the needed application values):
+
+```powershell
+# Model unrelated function state for the capture comparison.
+$arrLargeInput = 1 .. 100000
+$objGetter = & {
+    $arrPropertyNames = $PropertyNames
+    {
+        foreach ($strPropertyName in $arrPropertyNames) {
+            $this.$strPropertyName
+        }
+    }.GetNewClosure()
+}
+```
+
+**Non-Compliant** (the closure also captures the unrelated local array):
+
+```powershell
+# Model unrelated function state for the capture comparison.
+$arrLargeInput = 1 .. 100000
+$objGetter = {
+    foreach ($strPropertyName in $PropertyNames) {
+        $this.$strPropertyName
+    }
+}.GetNewClosure()
+```
+
+In the narrow example, the child scope assigns a reference to the existing property names array. The getter sees later changes to elements of that array and keeps the original array if the caller reassigns its variable. Automatic variables, bound arguments, nested references, and other roots can also keep objects reachable. The examples compare capture of the named unrelated array.
 
 ### Prefer `-LiteralPath` Over `-Path` for Concrete Paths
 
