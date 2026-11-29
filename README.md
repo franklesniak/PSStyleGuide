@@ -52,12 +52,8 @@ This is a living document. Feedback and contributions are welcome to help improv
 
 ## Acknowledgments
 
-This style guide was informed by established community resources and official Microsoft guidance. See [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) for detailed attribution and sources.
+See [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) for the project credits and sources.
 
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-Created by Frank Lesniak

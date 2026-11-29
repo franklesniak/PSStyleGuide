@@ -1,10 +1,14 @@
 # Acknowledgments
 
+## PowerShell Style Guide
+
+Created by Frank Lesniak
+
 This PowerShell Style Guide was informed by multiple sources to ensure comprehensive coverage of PowerShell best practices and conventions. Where the author's own PowerShell code and experience did not provide sufficient evidence to inform a particular style guideline, this guide adopts recommendations from the sources listed below.
 
-## Primary Sources
+### Primary Sources
 
-### The PowerShell Best Practices and Style Guide
+#### The PowerShell Best Practices and Style Guide
 
 **Source:** [PoshCode/PowerShellPracticeAndStyle](https://github.com/PoshCode/PowerShellPracticeAndStyle)
 
@@ -20,13 +24,13 @@ This work is licensed under a [Creative Commons Attribution-ShareAlike 4.0 Inter
 
 This comprehensive community-driven guide provided valuable insights into PowerShell best practices and helped establish conventions in areas where practical experience alone was insufficient.
 
-### Microsoft PowerShell Development Guidelines
+#### Microsoft PowerShell Development Guidelines
 
 **Source:** [Strongly Encouraged Development Guidelines](https://learn.microsoft.com/en-us/powershell/scripting/developer/cmdlet/strongly-encouraged-development-guidelines)
 
 Microsoft's official PowerShell development guidelines provide authoritative recommendations for cmdlet development and PowerShell coding practices. These guidelines informed many of the technical and structural recommendations in this style guide.
 
-## How These Sources Were Used
+### How These Sources Were Used
 
 These sources were consulted to:
 
@@ -35,7 +39,7 @@ These sources were consulted to:
 - Ensure consistency with Microsoft's official guidance
 - Provide well-researched recommendations for edge cases and less common scenarios
 
-## License Compatibility
+### License Compatibility
 
 This style guide is released under the MIT License. The acknowledgment of CC BY-SA 4.0 licensed material from the PowerShell Best Practices and Style Guide is made in accordance with the attribution requirements of that license. Users of this guide should be aware of the different licenses governing the various sources and respect the terms of each.
 
@@ -44,4 +48,21 @@ This style guide is released under the MIT License. The acknowledgment of CC BY-
 *For more information about the licenses:*
 
 - [Creative Commons Attribution-ShareAlike 4.0 International License](http://creativecommons.org/licenses/by-sa/4.0/)
-- [MIT License](LICENSE)
+- [MIT License](https://github.com/franklesniak/PSStyleGuide/blob/main/LICENSE)
+
+## Terraform Style Guide
+
+Created by Frank Lesniak, Blake Cherry, and Danny Stutz
+
+This Terraform Style Guide was developed based on the repository maintainer's own Terraform experience and established community best practices. No third-party sources requiring specific attribution were used in its creation.
+
+### Related Resources
+
+The following resources are recommended references for Terraform best practices:
+
+- [Terraform Documentation](https://developer.hashicorp.com/terraform/docs) — Official HashiCorp Terraform documentation
+- [Terraform Best Practices](https://www.terraform-best-practices.com/) — Community-maintained best practices guide
+
+---
+
+*For more information about this project's license, see [LICENSE](https://github.com/franklesniak/TerraformStyleGuide/blob/main/LICENSE).*
