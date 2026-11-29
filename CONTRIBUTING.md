@@ -100,8 +100,9 @@ $strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirecto
 # Use an absent path; reuse a suitable accepted-base worktree when available.
 git worktree add --detach $strPolicyPath $strPolicyBase
 if ($LASTEXITCODE -ne 0) { throw 'Policy worktree creation failed.' }
-Push-Location $strPolicyPath
+Push-Location -ErrorAction Stop
 try {
+    Set-Location -LiteralPath $strPolicyPath -ErrorAction Stop
     # Install this accepted worktree's locked prerequisites from docs/dependency-maintenance.md first.
     pwsh -NoLogo -NoProfile -NonInteractive -File .github/workflows/Test-AgentInstructions.ps1 -InputRevision $strFinalHead -PublishedBaselineRevision $strPolicyBase -FinalizeMetadataNow
     if ($LASTEXITCODE -ne 0) { throw 'Author finalization validation failed.' }
