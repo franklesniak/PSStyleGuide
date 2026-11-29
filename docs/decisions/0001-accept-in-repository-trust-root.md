@@ -41,11 +41,11 @@ The owner could keep the existing integrity checks and review workflow changes i
 The significance of an in-repository required check depends on the workflow definition used
 for its run. When reviewing workflow changes, confirm that the applicable validation ran.
 
-## Later PowerShell context
+## Later PSStyleGuide context
 
-On 2026-09-30, PowerShell added an accepted-base job that classifies instruction-maintenance
+On 2026-09-30, PSStyleGuide added an accepted-base job that classifies instruction-maintenance
 changes. The August 1 decision relied on the four original controls above. The later classifier
-covers instruction maintenance. [Introducing PowerShell revision](https://github.com/franklesniak/PSStyleGuide/commit/63819fd39142a946272293801bc592cb9a00e114).
+covers instruction maintenance. [Introducing PSStyleGuide revision](https://github.com/franklesniak/PSStyleGuide/commit/63819fd39142a946272293801bc592cb9a00e114).
 
 ## Alternatives Considered
 
@@ -58,8 +58,10 @@ The original decision compared six options:
 - E. Move enforcement to a `pull_request_target` workflow.
 - F. Require code-owner review of changes under `.github/workflows/`.
 
-Frank Lesniak selected option B. The owner judged an organization transfer (C)
-disproportionate for this repository. Environment approval (D) would have paused the job
+Frank Lesniak selected option B. The original analysis gave an organization transfer (C)
+high scores for closing the gap and limiting its impact. It scored C poorly for implementation
+effort and operation by one maintainer. The analysis favored C if the repository moved to an
+organization for unrelated reasons. Environment approval (D) would have paused the job
 for a decision by the same sole reviewer. The original scored enforced code-owner approval (F)
 20.25 and selected option B with 26.00. It gave no separate prose reason for rejecting F.
 The original analysis rejected option E because

@@ -53,14 +53,17 @@ the in-repository workflow definitions that determine whether a job runs. A pass
 `policy`, `markdownlint`, or `verify` result alone does not prove that its validation ran.
 [GitHub job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
 
-On 2026-11-29, the active TerraformStyleGuide ruleset followed the default branch
-(`main`). An authenticated ruleset-detail read on that date returned an explicit empty bypass
-list. [Dated authenticated observation](https://github.com/franklesniak/TerraformStyleGuide/pull/98#issuecomment-7254924931) · [GitHub ruleset-detail API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset).
-The active rule required a pull request, resolution of all
-review threads, and an up-to-date branch with the GitHub Actions checks `policy`,
-`markdownlint`, and `verify`. Its required approving-review count was zero. It restricted
-branch deletion and non-fast-forward updates. Emergency direct updates are subject to
-the same rules. The ruleset follows any change of default branch.
+An authenticated ruleset-detail read on 2026-11-29 at 11:10 UTC returned an explicit empty
+bypass list for ruleset `20623677`.
+[Earlier authenticated observation](https://github.com/franklesniak/TerraformStyleGuide/pull/98#issuecomment-7254924931).
+
+The authenticated detail read at 12:11 UTC on 2026-11-29 showed an active ruleset that followed
+the default branch, `main`. It required a pull request, review-thread resolution, and an up-to-date
+branch that passed `policy`, `markdownlint`, and `verify` from GitHub Actions integration `15368`.
+It required zero general approving reviews. It also required extra approval for unattributed changes.
+It restricted branch deletion and non-fast-forward updates, and the bypass list was empty.
+The ruleset follows any change of default branch. Emergency direct updates are subject to the same rules.
+[Dated authenticated configuration](https://github.com/franklesniak/TerraformStyleGuide/pull/98#issuecomment-7255648371) · [GitHub ruleset-detail API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset).
 [TerraformStyleGuide ruleset](https://github.com/franklesniak/TerraformStyleGuide/rules/20623677).
 
 The retired direct writer required a separate authority decision and successful test before

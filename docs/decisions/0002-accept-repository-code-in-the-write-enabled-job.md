@@ -61,10 +61,18 @@ closed, deferred, or changed scope without fulfilling the isolation criterion. T
 scope on 2026-09-30. [TerraformStyleGuide PR #63](https://github.com/franklesniak/TerraformStyleGuide/pull/63)
 retired the writer framework on 2026-10-01. The criterion remains relevant to a future writer.
 
-The other historical triggers cover a writer becoming permanent, new repository-controlled
+During review, further ways for repository code to affect the privileged job met the original
+reconsideration condition. The analysis reconsidered the job split (C) and selected removal.
+T1 removed the temporary writer on 2026-08-02.
+[Original reconsideration and outcome](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#1-context).
+
+The remaining historical triggers cover a writer becoming permanent, new repository-controlled
 execution, an event other than a main push, changed secret or credential scope, additional
-contributors, adoption or relaxation of a branch rule requiring reviewed pull requests, and a
-new class of repo-controlled influence on the privileged job. [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited).
+contributors, and adoption or relaxation of a branch rule requiring reviewed pull requests.
+The 2026-08-10 ruleset required pull requests with zero general approving reviews. That rule alone
+did not establish the original reviewed-pull-request condition.
+[Branch controls at acceptance](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#2-controls-that-are-in-force).
+[Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#8-when-this-decision-must-be-revisited).
 
 ## Canonical guides
 

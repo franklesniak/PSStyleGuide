@@ -62,8 +62,14 @@ have added a second lint path for a job due for removal.
 ## When this decision must be revisited
 
 The original decision identified a change to the writer's push credential as its leading
-reconsideration trigger. Reconsider the historical assumptions if automatic artifact publication
-returns or if artifact determinism, contributor impact, or the way publication triggers checks changes. Reconsider
+reconsideration trigger. It also called for reconsideration if the temporary writer became
+permanent or if [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
+closed without a replacement writer. The closure condition was met on 2026-10-01.
+[TerraformStyleGuide PR #63](https://github.com/franklesniak/TerraformStyleGuide/pull/63) retired
+the unused framework, and issue #22 closed.
+
+Reconsider the historical assumptions if automatic artifact publication returns or if artifact
+determinism, contributor impact, or the way publication triggers checks changes. Reconsider
 if the original [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) restriction on skip-commit conventions changes or if delayed
 lint could let malformed generated Markdown harm a consumer.
 [Original reconsideration triggers](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#9-when-this-decision-must-be-revisited).
