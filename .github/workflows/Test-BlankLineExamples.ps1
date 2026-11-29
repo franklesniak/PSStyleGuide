@@ -202,7 +202,7 @@ function Assert-UnixGuideItem {
             @{ Stream = $objProcess.StandardError.BaseStream; Bytes = [byte[]]::new(128) }
         )
         foreach ($hashtablePipe in $arrPipes) {
-            $hashtablePipe.Count = 0
+            $hashtablePipe.ByteCount = 0
             $hashtablePipe.Task = $hashtablePipe.Stream.ReadAsync($hashtablePipe.Bytes, 0, 128)
         }
         while (-not $hashtableResult.Overflow) {
@@ -220,17 +220,17 @@ function Assert-UnixGuideItem {
             $intCount = $hashtablePipe.Task.GetAwaiter().GetResult()
             if ($intCount -eq 0) {
                 $hashtablePipe.Task = $null
-            } elseif ($hashtablePipe.Count -eq 128) {
+            } elseif ($hashtablePipe.ByteCount -eq 128) {
                 $hashtableResult.Overflow = $true
             } else {
-                $hashtablePipe.Count += $intCount
-                if ($hashtablePipe.Count -eq 128) {
+                $hashtablePipe.ByteCount += $intCount
+                if ($hashtablePipe.ByteCount -eq 128) {
                     $hashtablePipe.Task = $hashtablePipe.Stream.ReadAsync([byte[]]::new(1), 0, 1)
                 } else {
                     $hashtablePipe.Task = $hashtablePipe.Stream.ReadAsync(
                         $hashtablePipe.Bytes,
-                        $hashtablePipe.Count,
-                        128 - $hashtablePipe.Count
+                        $hashtablePipe.ByteCount,
+                        128 - $hashtablePipe.ByteCount
                     )
                 }
             }
@@ -241,8 +241,8 @@ function Assert-UnixGuideItem {
                 $hashtableResult.TimedOut = $true
             } else {
                 $hashtableResult.ExitCode = $objProcess.ExitCode
-                $hashtableResult.OutputLength = $arrPipes[0].Count
-                $hashtableResult.ErrorLength = $arrPipes[1].Count
+                $hashtableResult.OutputLength = $arrPipes[0].ByteCount
+                $hashtableResult.ErrorLength = $arrPipes[1].ByteCount
             }
         }
     } catch {
