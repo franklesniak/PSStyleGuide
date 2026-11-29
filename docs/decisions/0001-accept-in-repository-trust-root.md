@@ -1,5 +1,5 @@
 <!-- markdownlint-disable MD013 -->
-# Decision 0001: Accept the in-repository trust root for pull-request policy checks
+# PSStyleGuide Decision 0001: Accept the in-repository trust root for pull-request policy checks
 
 ## Metadata
 
@@ -9,6 +9,9 @@
 - **Last Updated:** 2026-11-29
 - **Scope:** PSStyleGuide’s dated acceptance of repository-owned policy checks and its compensating controls.
 - **Related:** [Original decision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md)
+
+<!-- markdownlint-disable-next-line MD033 -->
+<a name="decision-0001-accept-the-in-repository-trust-root-for-pull-request-policy-checks"></a>
 
 This record applies to PSStyleGuide. The original decision linked above retains the
 complete analysis, review triggers, and evidence.
@@ -24,7 +27,7 @@ made at the time. See the original decision for the complete analysis.
 Frank Lesniak accepted the residual and required approval for workflow runs from all
 outside contributors. The original acceptance relied on the owner's review of each
 pull-request diff, workflows with read access and without write authority, secrets or
-deployment credentials, and the branch ruleset proposed in issue #152.
+deployment credentials, and the branch ruleset proposed in [PSStyleGuide issue #152](https://github.com/franklesniak/PSStyleGuide/issues/152).
 
 ## Consequences
 
@@ -56,7 +59,7 @@ impact of a mistake in that workflow outweighed the integrity benefit.
 
 The original decision names a transfer to an organization, a move to private visibility,
 additional contributors, new workflow write authority, secrets or deployment credentials,
-and automated merging without human diff review. It names issue #147 as a specific
+and automated merging without human diff review. It names [PSStyleGuide issue #147](https://github.com/franklesniak/PSStyleGuide/issues/147) as a specific
 trigger for a new write-enabled publication job. [Original reconsideration triggers](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#8-when-this-decision-must-be-revisited).
 
 ## Canonical guides
@@ -67,6 +70,7 @@ trigger for a new write-enabled publication job. [Original reconsideration trigg
 ## References
 
 - [PSStyleGuide issue #145](https://github.com/franklesniak/PSStyleGuide/issues/145)
+- [PSStyleGuide issue #147](https://github.com/franklesniak/PSStyleGuide/issues/147)
 - [PSStyleGuide issue #152](https://github.com/franklesniak/PSStyleGuide/issues/152)
 - [Originating style guide](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/STYLE_GUIDE.md)
 - [Originating style guide rationale](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/STYLE_GUIDE_RATIONALE.md)

@@ -1,5 +1,5 @@
 <!-- markdownlint-disable MD013 -->
-# Decision 0002: Keep historical baseline verification outside the offline validator
+# PSStyleGuide Decision 0002: Keep historical baseline verification outside the offline validator
 
 ## Metadata
 
@@ -10,13 +10,16 @@
 - **Scope:** PSStyleGuide’s separation of historical baseline verification from the current offline validator.
 - **Related:** [Original decision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md)
 
+<!-- markdownlint-disable-next-line MD033 -->
+<a name="decision-0002-keep-historical-baseline-verification-outside-the-offline-validator"></a>
+
 This record applies to PSStyleGuide. The original decision linked above retains the
 complete analysis, review triggers, and evidence.
 
 ## Context
 
 The original supply-freeze manifest recorded a Git commit, blob identities, byte lengths, and
-digests. The offline validator lacked the Git objects needed to prove consistency. Issue #158
+digests. The offline validator lacked the Git objects needed to prove consistency. [PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158)
 added separate historical Git verification. The September 30 cleanup moved the historical
 assertions to a dedicated profile and removed historical equality from active workflow and
 ordinary dependency-update requirements.

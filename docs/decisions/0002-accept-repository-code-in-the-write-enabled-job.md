@@ -1,5 +1,5 @@
 <!-- markdownlint-disable MD013 -->
-# Decision 0002: Accept repository-controlled code running in the write-enabled job
+# TerraformStyleGuide Decision 0002: Accept repository-controlled code running in the write-enabled job
 
 ## Metadata
 
@@ -9,6 +9,9 @@
 - **Last Updated:** 2026-11-29
 - **Scope:** TerraformStyleGuide’s retired writer-job acceptance and the requirement recorded for any successor design.
 - **Related:** [Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md)
+
+<!-- markdownlint-disable-next-line MD033 -->
+<a name="decision-0002-accept-repository-controlled-code-running-in-the-write-enabled-job"></a>
 
 This record applies to TerraformStyleGuide. The original decision linked above retains the
 complete analysis, review triggers, and evidence.
@@ -21,7 +24,7 @@ The T1 work removed the temporary writer on 2026-08-02 and superseded this accep
 
 ## Decision
 
-Frank Lesniak accepted the temporary residual and recorded a requirement for issue #22.
+Frank Lesniak accepted the temporary residual and recorded a requirement for [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22).
 The later decision removed the writer. The original criterion required the proposed successor to isolate
 repository-controlled execution from the job holding write authority, or independently prove
 that the privileged job starts from state that earlier repository-controlled execution
@@ -45,7 +48,7 @@ record preserves the scoring and the later removal decision.
 
 ## When this decision must be revisited
 
-Reconsider if the writer returns, issue #22 changes scope, repository control or credentials
+Reconsider if the writer returns, [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) changes scope, repository control or credentials
 change, or the evaluation identifies a new way repository-controlled execution can influence a
 privileged job. The original record retains all its dated review triggers and evidence.
 

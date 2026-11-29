@@ -1,5 +1,5 @@
 <!-- markdownlint-disable MD013 -->
-# Decision 0001: Accept that regenerated artifacts are linted one cycle late
+# TerraformStyleGuide Decision 0001: Accept that regenerated artifacts are linted one cycle late
 
 ## Metadata
 
@@ -9,6 +9,9 @@
 - **Last Updated:** 2026-11-29
 - **Scope:** TerraformStyleGuide’s retired acceptance of delayed linting for artifacts written by the former writer job.
 - **Related:** [Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md)
+
+<!-- markdownlint-disable-next-line MD033 -->
+<a name="decision-0001-accept-that-regenerated-artifacts-are-linted-one-cycle-late"></a>
 
 This record applies to TerraformStyleGuide. The original decision linked above retains the
 complete analysis, review triggers, and evidence.
@@ -24,12 +27,12 @@ the temporary writer on 2026-08-02 and superseded this acceptance.
 Frank Lesniak accepted the short-lived lint delay and documented the available checks.
 Removing the writer retired that delay.
 
-The original decision required the writer planned for issue #22 to use a workflow without
+The original decision required the writer planned for [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) to use a workflow without
 workflow-level path filters or skip-commit conventions. When its normal publication trigger
 would start no run, lint coverage had to reach the promoted bytes independently of that
 trigger. [Original successor requirements](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#8-what-to-do-about-it-step-by-step).
 
-Issue #22 later retired the unused writer framework. Contributors commit generated artifacts
+[TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) later retired the unused writer framework. Contributors commit generated artifacts
 with source changes. The contributor workflow checks those artifacts for generator drift and
 lints the committed bytes. [Merged implementation of issue #22](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
 
