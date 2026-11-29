@@ -28,8 +28,8 @@ The offline validator lacked the Git objects needed to prove consistency.
 ## Decision
 
 On 2026-08-01, Frank Lesniak accepted that the Git-free offline validator would check the
-shape of the historical baseline fields and leave verification of their consistency
-outside the validator.
+shape of the historical baseline fields. An auditor could verify the agreement of the recorded Git blob identities, byte lengths,
+and digests by inspecting the Git objects manually.
 [Original acceptance](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#3-what-is-accepted).
 
 The 2026-09-20 amendment under issue #158 added separate manual Git verification. It checks
@@ -57,9 +57,14 @@ historical equality.
 
 ### Negative
 
-Under the 2026-09-20 amendment, historical verification required a separate manual step and
-retained evidence. That verification could not reconstruct historical producer signatures,
-original audit bytes, or unknown canonical installed-tree recipes.
+Under the 2026-08-01 decision, an incorrect historical value could mislead a later auditor about
+the starting state. The historical fields supplied audit evidence. Separately reviewed inputs
+determined installation and policy outcomes. [Original audit consequence](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#4-why-that-is-acceptable).
+
+Under the 2026-09-20 amendment, verification of historical consistency remained outside the
+offline validator and CI. It required a separate manual step and retained evidence. That
+verification could not reconstruct historical producer signatures, original audit bytes,
+or unknown canonical installed-tree recipes.
 
 ## Alternatives Considered
 

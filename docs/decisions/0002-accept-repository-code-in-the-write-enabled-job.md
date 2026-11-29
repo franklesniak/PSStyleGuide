@@ -7,7 +7,7 @@
 - **Owner:** TerraformStyleGuide Repository Maintainers
 - **Date:** 2026-08-01
 - **Last Updated:** 2026-11-29
-- **Scope:** TerraformStyleGuide’s retired writer-job acceptance and the requirement recorded for any successor design.
+- **Scope:** TerraformStyleGuide’s acceptance of the temporary writer’s risk and the isolation requirement for the successor writer then proposed in issue #22.
 - **Related:** [Original decision](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md)
 
 <!-- markdownlint-disable-next-line MD033 -->
@@ -18,9 +18,10 @@ complete analysis, review triggers, and evidence.
 
 ## Context
 
-The former writer job ran repository-controlled code in the same job that could write to the
-repository. Review showed that in-process checks did not provide a reliable trust boundary.
-The T1 work removed the temporary writer on 2026-08-02 and superseded this acceptance.
+The proposed temporary writer would run repository-controlled code in a job with repository
+write authority. Review found that in-process checks left the privileged job exposed to
+repository-controlled state. T1 removed the temporary writer during review before it landed on
+`main`. The original record dates the supersession to 2026-08-02.
 
 ## Decision
 
@@ -35,10 +36,19 @@ could not influence. [Original successor criterion](https://github.com/franklesn
 
 ### Positive
 
-Removal retired the risk associated with the temporary job. Contributors commit generated
-artifacts with their source changes under the approach that replaced the proposed writer.
+On 2026-08-02, T1 removed the temporary writer and retired its write-permission exposure.
+On 2026-10-01, PR #63 retired the unused framework. The replacement approach commits generated
+artifacts with their source changes. [Original removal](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#1-context) ·
+[Framework retirement](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
 
 ### Negative
+
+On 2026-08-01, the owner accepted that repository-controlled execution on `main` could use
+the temporary writer's token to write arbitrary content to this repository during the token's
+lifetime. The writer would run only on pushes to `main`. Prior review depended on the maintainer's
+practice. The token was the job's only repository credential. The emptiness check applied at one point
+in time and left later writes and persisted runner state outside its proof.
+[Original consequences](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#2-consequences) · [Original controls](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#6-decision).
 
 The then-planned writer needed a design that met the original isolation criterion.
 
@@ -48,8 +58,10 @@ Documenting the risk alone (A) left the successor design unrestricted. The owner
 required an isolation criterion for the successor (B). The original analysis considered
 separating the jobs (C). The review environment could not verify the split before merge.
 Splitting the temporary writer would not constrain the successor design. Later analysis
-reconsidered C and selected retirement instead of reconstruction. The narrower safeguards (D and E) did not establish
-independent state for the privileged job. Option F would have widened credential exposure.
+reconsidered C and selected retirement. Option D addressed one source of inherited process
+state. The owner declined that proposal. The hardened emptiness check (E) was already in place.
+The owner kept it as a compensating control under B. Its evidence applied to the runner state
+at the point of the check. Option F would have widened credential exposure.
 [Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#3-alternatives-considered).
 
 ## When this decision must be revisited

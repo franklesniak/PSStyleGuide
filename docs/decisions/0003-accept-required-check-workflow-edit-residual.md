@@ -24,8 +24,14 @@ itself is under review. The original record retains the observed rule and check 
 
 ## Decision
 
-Frank Lesniak accepted the workflow-edit residual with an empty interim bypass list.
-Under the original decision, [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) could introduce or activate its planned write-enabled
+On 2026-08-10, Frank Lesniak accepted the workflow-edit residual with an empty interim bypass
+list. The effective interim ruleset completed [TerraformStyleGuide issue #28](https://github.com/franklesniak/TerraformStyleGuide/issues/28).
+[Owner's issue #28 disposition](https://github.com/franklesniak/TerraformStyleGuide/issues/28#issuecomment-5236374675).
+
+The owner considered a supported automation identity with bounded authority, a deploy key with
+an accepted credential lifecycle, and promotion through a pull request. The owner excluded a
+human bypass as a substitute for automation proof. Under the original decision,
+[TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) could introduce or activate its planned write-enabled
 direct-push job only after a separate decision selected and tested its authority design.
 [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22) had to report the `Build Style Guide Artifacts / approve` check successfully and
 complete the temporary-ref test before it added that exact context to the required checks.
@@ -53,9 +59,9 @@ the in-repository workflow definitions that determine whether a job runs. A pass
 `policy`, `markdownlint`, or `verify` result alone does not prove that its validation ran.
 [GitHub job conditions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
 
-On 2026-08-10, the owner accepted that changing the default branch would move the
-ruleset's protection away from `main` and that an emergency direct fix had no
-administrator bypass under the ruleset.
+On 2026-08-10, the active ruleset rejected ordinary direct updates, deletions, and non-fast-forward
+updates. An emergency direct fix required the owner to change the ruleset. The ruleset followed
+the default branch, so changing the default branch would move its protection away from `main`.
 [Original accepted consequences](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#7-consequences).
 
 An authenticated ruleset-detail read on 2026-11-29 at 11:10 UTC returned an explicit empty
@@ -76,9 +82,15 @@ its introduction or activation.
 ## Alternatives Considered
 
 The owner protected the branch immediately with an empty interim bypass list. An owner
-or administrator exception would also apply to ordinary human activity. Eligibility of
-the proposed automation identity was unproven. A custom app or deploy key required a
-separate credential decision and test. Waiting for [TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
+or administrator exception would also apply to ordinary human activity. On 2026-08-10,
+the owner found that the GitHub settings picker for this repository omitted the built-in
+Actions identity. The owner declined the API-only option because effective eligibility
+was unproven and the approved procedure used the web UI.
+[Original UI observation](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#3-why-the-bypass-list-is-empty) ·
+[Owner's amendment](https://github.com/franklesniak/TerraformStyleGuide/issues/28#issuecomment-5236192578).
+
+A custom app or deploy key required a separate credential decision and test. Waiting for
+[TerraformStyleGuide issue #22](https://github.com/franklesniak/TerraformStyleGuide/issues/22)
 would have left the branch unprotected.
 [Original alternatives](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#4-alternatives-considered).
 

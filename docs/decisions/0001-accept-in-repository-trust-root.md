@@ -38,8 +38,14 @@ The owner could keep the existing integrity checks and review workflow changes i
 
 ### Negative
 
-The significance of an in-repository required check depends on the workflow definition used
-for its run. When reviewing workflow changes, confirm that the applicable validation ran.
+At the 2026-08-01 acceptance, a passing lint result from a workflow defined by the proposed change
+could mislead a reviewer about whether the stated checks ran. Read-only access and the public-fork
+credential limits confined the exposure to the CI merge signal. Reviewers needed to confirm that
+the stated validation ran. [Original impact](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#2-what-an-attacker-actually-gains-and-what-they-do-not).
+
+Option B required one manual workflow-run approval per outside-fork pull request. The owner's
+own branches and pull requests kept their existing workflow.
+[Original operating cost](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0001-accept-in-repository-trust-root.md#7-what-to-do-about-it-step-by-step).
 
 ## Later PSStyleGuide context
 
