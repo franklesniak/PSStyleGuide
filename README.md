@@ -4,7 +4,7 @@ A comprehensive style guide for writing consistent, maintainable, and profession
 
 ## About
 
-This repository contains a detailed PowerShell style guide that establishes coding standards and best practices. Whether you're a developer writing PowerShell scripts or an AI agent generating code, this guide provides clear conventions to ensure consistency and quality.
+Use this guide to apply the same coding conventions in hand-written and AI-generated code.
 
 ## Documentation
 
@@ -14,9 +14,9 @@ The complete style guide is available in [STYLE_GUIDE.md](STYLE_GUIDE.md). Exten
 
 For convenience, this repository provides four generated versions of the style guide:
 
-- **[copilot-instructions.md](copilot-instructions.md)** — For GitHub Copilot custom instructions in repositories that contain exclusively PowerShell code. Copy this file to your repository's `.github` folder as `.github/copilot-instructions.md` to enable Copilot to follow these conventions when generating code across your entire PowerShell project.
+- **[copilot-instructions.md](copilot-instructions.md)** gives GitHub Copilot repository-wide instructions for a project that uses only the language covered by this guide. Copy it to `.github/copilot-instructions.md` in your project.
 
-- **[powershell.instructions.md](powershell.instructions.md)** — For GitHub Copilot file-specific instructions in repositories with multiple programming languages. This version includes YAML frontmatter that targets only `*.ps1` files. Copy this file to your repository as `.github/instructions/powershell.instructions.md` to enable Copilot to follow these PowerShell conventions specifically for `.ps1` files, allowing you to have different instructions for other file types.
+- **[powershell.instructions.md](powershell.instructions.md)** gives GitHub Copilot file-specific instructions in a mixed-language project. Copy it to `.github/instructions/powershell.instructions.md` in your project. Its YAML front matter matches `*.ps1` files.
 
 - **[STYLE_GUIDE_CHAT.md](STYLE_GUIDE_CHAT.md)** — Formatted for copy-pasting into interactive chat sessions with LLMs (ChatGPT, Claude, etc.). The content is wrapped in a markdown code fence for easy sharing.
 
@@ -41,7 +41,7 @@ The [STYLE_GUIDE.md](STYLE_GUIDE.md) document contains the following sections:
 
 ## Goals
 
-- **Consistency**: Establish uniform coding patterns across all PowerShell projects
+- **Consistency** encourages uniform coding patterns in projects that use this language.
 - **Readability**: Make code easier to understand and maintain
 - **Quality**: Promote best practices and professional standards
 - **Accessibility**: Useful for both humans and AI/LLM code generation
