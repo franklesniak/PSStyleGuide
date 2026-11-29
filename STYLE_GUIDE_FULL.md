@@ -4978,10 +4978,6 @@ $objGetter = { foreach ($strPropertyName in $PropertyNames) { $this.$strProperty
 
 Capturing a reference preserves the same object. Automatic variables, bound arguments, nested references, and other roots can also keep objects reachable. The examples compare capture of the named array.
 
-`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
-
-The broad getter example retains the original unrelated array through its module. The narrow getter copies the required names and leaves that array out of its module. Comparing the named variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
-
 ### Prefer `-LiteralPath` Over `-Path` for Concrete Paths
 
 #### Why `-Path` Is Dangerous for Concrete Paths

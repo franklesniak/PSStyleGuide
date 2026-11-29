@@ -3546,8 +3546,6 @@ $objGetter = { foreach ($strPropertyName in $PropertyNames) { $this.$strProperty
 
 Capturing a reference preserves the same object. Automatic variables, bound arguments, nested references, and other roots can also keep objects reachable. The examples compare capture of the named array.
 
-<!-- RATIONALE: captured-state-in-long-lived-closures -->
-
 ### Prefer `-LiteralPath` Over `-Path` for Concrete Paths
 
 When a cmdlet supports both `-Path` and `-LiteralPath`, and the code is operating on a **single concrete path value**—not an intentionally wildcarded pattern—`-LiteralPath` **SHOULD** be used instead of `-Path`. This especially applies when the path is derived from variables, `Join-Path`, or string construction, because `-Path` interprets wildcard characters (`[`, `]`, `*`, `?`) and can silently match the wrong files or match nothing at all.
