@@ -22,10 +22,15 @@ itself is under review. The original record retains the observed rule and check 
 ## Decision
 
 Frank Lesniak accepted the workflow-edit residual with an empty interim bypass list.
-The original decision bars activation of the issue #22 write-enabled job until a separate
-decision selects and tests the successor's authority design. Issue #22 must also demonstrate
-its approval check and make it a required context before merging or activating the production
-writer. [Original conditions and approval check](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#5-decision).
+Under the original decision, issue #22 could introduce or activate its planned write-enabled
+direct-push job only after a separate decision selected and tested its authority design.
+Issue #22 had to report the `Build Style Guide Artifacts / approve` check successfully and
+complete the temporary-ref test before it added that exact context to the required checks.
+The context had to be required before issue #22 merged or activated its production writer.
+[Original conditions and approval check](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0003-accept-required-check-workflow-edit-residual.md#5-decision).
+
+Issue #22 later retired the unused writer framework and kept generated artifacts in
+source-change PRs. [Merged implementation of issue #22](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
 
 ## Consequences
 
@@ -35,7 +40,7 @@ At acceptance, the required contexts protected against failed jobs and absent re
 
 ### Negative
 
-The owner must evaluate changes to the workflow definition to keep those signals trustworthy.
+The acceptance relied in part on visibility into workflow changes during pull-request review.
 
 ## Alternatives Considered
 

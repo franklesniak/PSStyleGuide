@@ -22,7 +22,7 @@ The T1 work removed the temporary writer on 2026-08-02 and superseded this accep
 ## Decision
 
 Frank Lesniak accepted the temporary residual and recorded a requirement for issue #22.
-The later decision removed the writer. The original criterion asks a successor to isolate
+The later decision removed the writer. The original criterion required the proposed successor to isolate
 repository-controlled execution from the job holding write authority, or independently prove
 that the privileged job starts from state that earlier repository-controlled execution
 could not influence. [Original successor criterion](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0002-accept-repository-code-in-the-write-enabled-job.md#7-what-to-do-about-it-step-by-step).

@@ -21,13 +21,17 @@ the temporary writer on 2026-08-02 and superseded this acceptance.
 
 ## Decision
 
-Frank Lesniak accepted the short-lived lint delay and documented the available checks. Removing the writer retired that delay. The successor workflow checks committed
-artifacts for generator drift and lints the committed bytes.
+Frank Lesniak accepted the short-lived lint delay and documented the available checks.
+Removing the writer retired that delay.
 
-The original decision retains two requirements for issue #22. The successor avoids
-workflow-level path filters and skip-commit conventions. Its lint coverage must reach the
-promoted bytes independently of the ordinary publication trigger when that trigger supplies
-no run. [Original successor requirements](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#8-what-to-do-about-it-step-by-step).
+The original decision required the writer planned for issue #22 to use a workflow without
+workflow-level path filters or skip-commit conventions. When its normal publication trigger
+would start no run, lint coverage had to reach the promoted bytes independently of that
+trigger. [Original successor requirements](https://github.com/franklesniak/TerraformStyleGuide/blob/fcbed1dfe7a035c03955f63ec9614eef7a673e69/docs/decisions/0001-accept-generated-artifact-lint-lag.md#8-what-to-do-about-it-step-by-step).
+
+Issue #22 later retired the unused writer framework. Contributors commit generated artifacts
+with source changes. The contributor workflow checks those artifacts for generator drift and
+lints the committed bytes. [Merged implementation of issue #22](https://github.com/franklesniak/TerraformStyleGuide/pull/63).
 
 ## Consequences
 
