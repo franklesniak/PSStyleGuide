@@ -84,7 +84,7 @@ The following constraints apply:
 
 ## Finalize governed document metadata
 
-Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. Run this example from the candidate repository after refreshing the destination by the normal fetch procedure:
+Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. Run this example from a directory in the candidate Git worktree after refreshing the destination by the normal fetch procedure:
 
 ```powershell
 $strFinalHead = [string](git rev-parse --verify 'HEAD^{commit}')
@@ -93,7 +93,8 @@ $strFinalHead = $strFinalHead.Trim()
 $strPolicyBase = [string](git rev-parse --verify 'origin/main^{commit}')
 if ($LASTEXITCODE -ne 0) { throw 'Accepted base is unavailable.' }
 $strPolicyBase = $strPolicyBase.Trim()
-$strCheckoutPath = (Get-Location).Path
+$strCheckoutPath = [string](git rev-parse --show-toplevel)
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($strCheckoutPath)) { throw 'Candidate checkout root is unavailable.' }
 $strParentPath = Split-Path -Path $strCheckoutPath -Parent
 $strCheckoutDirectoryName = Split-Path -Path $strCheckoutPath -Leaf
 $strPolicyPath = Join-Path -Path $strParentPath -ChildPath "${strCheckoutDirectoryName}-finalization-policy"
