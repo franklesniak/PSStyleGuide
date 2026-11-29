@@ -3521,7 +3521,7 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
 
 **[Modern]** When a scriptblock created with `GetNewClosure()` can outlive its creator, code **SHOULD** create it in a narrow child scope containing only the application state the scriptblock needs. This applies to returned scriptblocks, `ScriptProperty` getters, and retained event callbacks. Code **SHOULD** copy the required values into local variables in that child scope or pass them as child-scope parameters.
 
-Code **SHOULD** avoid creating a closure for every item in a large collection when a parameterized operation or shared immutable capture preserves the behavior and lifetime contract. Give each item independent state when its value can change.
+Code **SHOULD** avoid creating a closure for every item in a large collection when a parameterized operation or shared immutable capture preserves the behavior and lifetime contract. Do not share a mutable capture when each item needs independent state. Do not replace a safe closure with source-code strings merely to reduce closure count.
 
 The following PowerShell 2 or later fragments belong inside a function that receives `$PropertyNames`. When `$objGetter` is installed as a `ScriptProperty` getter, `$this` is the object that owns the property. Both fragments read the selected properties in order.
 
