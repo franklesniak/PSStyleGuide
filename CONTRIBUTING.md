@@ -84,7 +84,7 @@ The following constraints apply:
 
 ## Finalize governed document metadata
 
-Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. On Linux and macOS, check the original native spelling before entering the checkout. Use a checkout path without literal backslashes. Run this example from a directory in the candidate Git worktree after refreshing the destination by the normal fetch procedure.
+Set the metadata date and applicable version for your last author-controlled update, commit the final candidate, and validate that exact candidate at finalization. Once the accepted base contains `-FinalizeMetadataNow`, use its checker in an accepted-base worktree. On Linux and macOS, check the original native spelling before entering the checkout. Use valid UTF-8 without literal backslashes, and ensure `/bin/pwd` is available. Run this example from a directory in the candidate Git worktree after refreshing the destination by the normal fetch procedure.
 
 ```powershell
 $objCheckoutLocation = Get-Location
@@ -93,8 +93,30 @@ if ($objCheckoutLocation.Provider.Name -cne 'FileSystem') {
 }
 $strCheckoutLocationPath = $objCheckoutLocation.ProviderPath
 $boolPosixFileSystem = [System.IO.Path]::DirectorySeparatorChar -eq '/'
+$objStrictUtf8 = [System.Text.UTF8Encoding]::new($false, $true)
 if ($boolPosixFileSystem) {
-    $strNativeLaunchPath = [System.IO.Directory]::GetCurrentDirectory()
+    # Inherit the native working directory without converting it through the FileSystem provider.
+    $objPwdStartInfo = [System.Diagnostics.ProcessStartInfo]::new('/bin/pwd', '-P')
+    $objPwdStartInfo.UseShellExecute = $false
+    $objPwdStartInfo.RedirectStandardOutput = $true
+    $objPwdStartInfo.StandardOutputEncoding = $objStrictUtf8
+    $objPwdProcess = [System.Diagnostics.Process]::Start($objPwdStartInfo)
+    try {
+        try {
+            $strNativeLaunchPath = $objPwdProcess.StandardOutput.ReadToEnd()
+        } catch [System.Text.DecoderFallbackException] {
+            throw 'The native working directory is not valid UTF-8.'
+        }
+        $objPwdProcess.WaitForExit()
+        if ($objPwdProcess.ExitCode -ne 0 -or
+            -not $strNativeLaunchPath.StartsWith('/', [System.StringComparison]::Ordinal) -or
+            -not $strNativeLaunchPath.EndsWith("`n", [System.StringComparison]::Ordinal)) {
+            throw 'The native working directory is unavailable.'
+        }
+        $strNativeLaunchPath = $strNativeLaunchPath.Substring(0, $strNativeLaunchPath.Length - 1)
+    } finally {
+        $objPwdProcess.Dispose()
+    }
     if ($strNativeLaunchPath.Contains('\')) {
         throw "The native launch directory '$strNativeLaunchPath' contains a literal backslash."
     }
@@ -114,7 +136,7 @@ $objGitRootStartInfo = [System.Diagnostics.ProcessStartInfo]::new($objGitCommand
 $objGitRootStartInfo.WorkingDirectory = $strCheckoutLocationPath
 $objGitRootStartInfo.UseShellExecute = $false
 $objGitRootStartInfo.RedirectStandardOutput = $true
-$objGitRootStartInfo.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false, $true)
+$objGitRootStartInfo.StandardOutputEncoding = $objStrictUtf8
 $objGitRootProcess = [System.Diagnostics.Process]::Start($objGitRootStartInfo)
 try {
     $strCheckoutPath = $objGitRootProcess.StandardOutput.ReadToEnd()
