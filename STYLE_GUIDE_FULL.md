@@ -2,13 +2,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.32.20261129.0
+**Version:** 2.33.20261130.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-11-29
+- **Last Updated:** 2026-11-30
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -140,6 +140,8 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Polymorphic parameters (multiple incompatible types) **SHOULD** be left un-typed or [object] → [Parameter Block Design: Detailed Analysis](#parameter-block-design-detailed-analysis)
 - **[All]** [ref] **MUST** be used exclusively for output requiring write-back to caller scope → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
 - **[All]** [ref] **MUST NOT** be used for complex objects that don't need modification → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
+- **[Modern]** When code creates a long-lived closure, it **SHOULD** do so in a narrow child scope that contains only the application state the closure needs. Code **SHOULD** avoid a closure per item in a large collection when a parameterized operation or shared immutable capture preserves behavior and lifetime → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
+- **[Modern]** Code **MUST NOT** share a mutable capture when each item needs independent state. Code **MUST NOT** parse or evaluate PowerShell source text in place of a closure solely to reduce the number of closures → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
 
 ### Error Handling (Quick Reference)
 
@@ -4949,6 +4951,51 @@ The **Performance, Security, and Other** aspects reveal a **mature, constrained 
 The function is a **minimal, maximalist** design: it does **exactly one thing**, does it **perfectly**, and **refuses to do anything else**. This is the hallmark of **industrial-grade PowerShell tooling** — code that can be deployed in 2006 or 2026 with identical behavior when compatible.
 
 **Final Assessment**: **"Fit for purpose across 18 years of PowerShell evolution."**
+
+### Captured State in Long-Lived Closures
+
+`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
+
+The broad getter's module contains `$arrLargeInput`, which refers to the same array the creator stored. The narrow getter's module omits that variable. Its `$arrPropertyNames` refers to the array held in `$PropertyNames`. Parameter binding can produce a separate array when it converts the caller's argument. The getter reflects edits to the bound array's elements and keeps the reference after the caller reassigns its variable. Other references can also keep the unrelated array reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
+
+If callbacks for different items capture the same mutable object, a later change to that object is visible to every callback. For example, if a loop updates a shared object's `Value` property for each item, all callbacks can read the last value. Separate state lets each callback retain its own value. A parameterized scriptblock can serve every item when the caller can supply the required value on each invocation for as long as the operation needs it. A shared immutable capture also works when every item can use the same value.
+
+Constructing PowerShell source to replace a closure can let inserted data change what code runs. The final command text may also be unavailable to tools that inspect the source before execution. A scriptblock with explicit parameters can receive values directly.
+
+**[Modern]** When a scriptblock created with `GetNewClosure()` can outlive its creator, code **SHOULD** create it in a narrow child scope containing only the application state the scriptblock needs. This applies to returned scriptblocks, `ScriptProperty` getters, and retained event callbacks. Code **SHOULD** assign the required values to local variables in that child scope or pass them as child-scope parameters.
+
+Code **SHOULD** avoid creating a closure for every item in a large collection when a parameterized operation or shared immutable capture preserves the behavior and lifetime contract. Code **MUST NOT** share a mutable capture when each item needs independent state. Code **MUST NOT** replace a closure with PowerShell source text that it parses or evaluates solely to reduce the number of closures. Examples include creating a scriptblock from a string with `[scriptblock]::Create()` and evaluating a string with `Invoke-Expression`.
+
+The following PowerShell 2 or later fragments belong inside a function that receives `$PropertyNames`. When `$objGetter` is installed as a `ScriptProperty` getter, `$this` is the object that owns the property. Both fragments read the selected properties in order.
+
+**Compliant** (the child scope contains the needed application values):
+
+```powershell
+# Model unrelated function state for the capture comparison.
+$arrLargeInput = 1 .. 100000
+$objGetter = & {
+    $arrPropertyNames = $PropertyNames
+    {
+        foreach ($strPropertyName in $arrPropertyNames) {
+            $this.$strPropertyName
+        }
+    }.GetNewClosure()
+}
+```
+
+**Non-Compliant** (the closure also captures the unrelated local array):
+
+```powershell
+# Model unrelated function state for the capture comparison.
+$arrLargeInput = 1 .. 100000
+$objGetter = {
+    foreach ($strPropertyName in $PropertyNames) {
+        $this.$strPropertyName
+    }
+}.GetNewClosure()
+```
+
+In the narrow example, the child scope assigns a reference to the array held in `$PropertyNames`. The getter sees later changes to that array's elements and keeps the same reference if the caller reassigns its variable. When parameter binding converts the caller's argument, it can produce a separate array. The getter then uses the bound array. Automatic variables, bound arguments, nested references, and other roots can also keep objects reachable. The examples compare capture of the named unrelated array.
 
 ### Prefer `-LiteralPath` Over `-Path` for Concrete Paths
 
