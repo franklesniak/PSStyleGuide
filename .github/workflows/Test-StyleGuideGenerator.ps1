@@ -110,13 +110,17 @@ function Invoke-GeneratorFixture {
     # Runs the real fixture generator in a separate process.
     #
     # .DESCRIPTION
-    # Keeps native status and stderr separate from the one required JSON object.
+    # Keeps native status and streams separate from the parsed JSON object.
+    # The deliberate argument-rejection probe returns the raw streams.
     #
     # .PARAMETER Root
     # Absolute fixture repository directory.
     #
     # .PARAMETER ExplainCompositionFailure
     # Enable the fixture generator composition diagnostic.
+    #
+    # .PARAMETER UnexpectedNamedArgument
+    # Pass one fixed unrecognized named argument to test parameter binding.
     #
     # .EXAMPLE
     # $objRun = Invoke-GeneratorFixture -Root $strFixture
@@ -127,8 +131,9 @@ function Invoke-GeneratorFixture {
     # None. Pipeline input is not supported.
     #
     # .OUTPUTS
-    # System.Management.Automation.PSCustomObject. Native exit and parsed result.
-    # Invalid output terminates.
+    # System.Management.Automation.PSCustomObject. Native exit and raw streams.
+    # Ordinary calls include the parsed result and terminate on invalid output.
+    # The argument-rejection probe has a null Result.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - Not public API. Parameters, return shape and
@@ -137,7 +142,7 @@ function Invoke-GeneratorFixture {
     # Version: 1.1.20261130.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
-    param ([string]$Root, [switch]$ExplainCompositionFailure)
+    param ([string]$Root, [switch]$ExplainCompositionFailure, [switch]$UnexpectedNamedArgument)
 
     $objStart = [System.Diagnostics.ProcessStartInfo]::new()
     $objStart.FileName = $strPowerShell
@@ -145,6 +150,9 @@ function Invoke-GeneratorFixture {
     $objStart.Arguments = '-NoLogo -NoProfile -NonInteractive -File ./.github/workflows/Generate-StyleGuideArtifacts.ps1'
     if ($ExplainCompositionFailure) {
         $objStart.Arguments += ' -ExplainCompositionFailure'
+    }
+    if ($UnexpectedNamedArgument) {
+        $objStart.Arguments += ' -FullGuideUnexpectedFixtureArgument'
     }
     $objStart.UseShellExecute = $false
     $objStart.RedirectStandardOutput = $true
@@ -163,12 +171,15 @@ function Invoke-GeneratorFixture {
     } finally {
         $objProcess.Dispose()
     }
-    $arrOutput = @($strOutput.TrimEnd([char[]]@([char]10, [char]13)) -split '\r\n|\n|\r')
-    Assert-GeneratorCondition -Condition ($arrOutput.Count -eq 1) -Label 'result cardinality'
-    $objResult = $arrOutput[0] | ConvertFrom-Json -ErrorAction Stop
-    Assert-GeneratorCondition -Condition ($objResult -is [pscustomobject] -and
-        $objResult.Schema -ceq 'StyleGuide.GeneratorResult.v2' -and $objResult.Artifacts.Count -eq 4) -Label 'result schema'
-    [pscustomobject]@{ ExitCode = $intExit; Result = $objResult; StandardError = $strError }
+    $objResult = $null
+    if (-not $UnexpectedNamedArgument) {
+        $arrOutput = @($strOutput.TrimEnd([char[]]@([char]10, [char]13)) -split '\r\n|\n|\r')
+        Assert-GeneratorCondition -Condition ($arrOutput.Count -eq 1) -Label 'result cardinality'
+        $objResult = $arrOutput[0] | ConvertFrom-Json -ErrorAction Stop
+        Assert-GeneratorCondition -Condition ($objResult -is [pscustomobject] -and
+            $objResult.Schema -ceq 'StyleGuide.GeneratorResult.v2' -and $objResult.Artifacts.Count -eq 4) -Label 'result schema'
+    }
+    [pscustomobject]@{ ExitCode = $intExit; Result = $objResult; StandardOutput = $strOutput; StandardError = $strError }
 }
 
 
@@ -387,6 +398,10 @@ try {
     Assert-GeneratorCondition -Condition ($objRun.ExitCode -eq 0 -and $objRun.Result.Overall -ceq 'NoChange') -Label 'real determinism'
     Assert-GeneratorByteSequence -Root $strFixture -Golden $hashtableGolden
 
+    $objRun = Invoke-GeneratorFixture -Root $strFixture -UnexpectedNamedArgument
+    Assert-GeneratorCondition -Condition ($objRun.ExitCode -eq 1 -and $objRun.StandardOutput -ceq '') -Label 'unexpected argument refuses before result'
+    Assert-GeneratorByteSequence -Root $strFixture -Golden $hashtableGolden
+
     $strZone = '<!-- full-guide-v1 appendices-start -->'
     $strDeclaration = '<!-- full-guide-v1 summary-before=Version Requirements -->'
     $strGuideBoundary = '## Version Requirements'
@@ -517,6 +532,8 @@ try {
         @{ Name = 'compact quoted blank'; Rows = @('> ~~~', '>', '> ~~~', '## Real'); Context = 'Fragment'; Roles = 'Fence Literal Fence H2' },
         @{ Name = 'shorter and other-character closers'; Rows = @('~~~~', ' ~~~', ' ````', '~~~~', '## Real'); Context = 'Guide'; Roles = 'Fence Literal Literal Fence H2' },
         @{ Name = 'raw declaration'; Rows = @('<!lowercase value>'); Context = 'Guide'; Fault = 'raw-html' },
+        @{ Name = 'unfenced tag-like example'; Rows = @('<Verb>-<Noun>'); Context = 'Guide'; Fault = 'raw-html' },
+        @{ Name = 'raw closing tag'; Rows = @('</tag>'); Context = 'Guide'; Fault = 'raw-html' },
         @{ Name = 'autolink'; Rows = @('<https://example.test>'); Context = 'Guide'; Roles = 'Plain' }
     )
     foreach ($hashtableRoleFixture in $arrRoleFixtures) {
@@ -651,7 +668,8 @@ try {
                 $objRun = Invoke-GeneratorFixture -Root $strFixture -ExplainCompositionFailure:$boolExplain
                 Assert-GeneratorCondition -Condition ($objRun.ExitCode -eq 1 -and $objRun.Result.ExitCode -eq 1 -and
                     $objRun.Result.Overall -ceq 'Failed' -and $objRun.Result.Phase -ceq 'compute-complete-payloads' -and
-                    $objRun.Result.Category -ceq 'validation-failure') -Label 'native composition refusal contract'
+                    $objRun.Result.Category -ceq 'validation-failure' -and
+                    $objRun.Result.NativeOutcome -ceq 'System.IO.InvalidDataException') -Label 'native composition refusal contract'
                 $strExpectedStderr = if ($boolExplain) {
                     $hashtableDiagnostic.Diagnostic + [Environment]::NewLine
                 } else {
