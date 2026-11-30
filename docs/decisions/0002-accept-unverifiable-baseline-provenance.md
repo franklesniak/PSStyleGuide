@@ -1,130 +1,117 @@
 <!-- markdownlint-disable MD013 -->
-# Decision 0002: Keep historical baseline verification outside the offline validator
+# PSStyleGuide Decision 0002: Keep historical baseline verification outside the offline validator
 
 ## Metadata
 
 - **Status:** Accepted
-- **Owner:** Repository Maintainers
-- **Last Updated:** 2026-09-30
-- **Scope:** Records the accepted limitation on automatic offline verification of supply-freeze baseline provenance, the separate manual verification method, and reconsideration conditions. Does not redefine enforcement of current reviewed bytes.
-
-## Date
-
+- **Owner:** PSStyleGuide Repository Maintainers
 - **Date:** 2026-08-01
+- **Last Updated:** 2026-11-30
+- **Scope:** PSStyleGuide’s separation of historical baseline verification from the current offline validator.
+- **Related:** [Original 2026-08-01 decision](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md) · [Archived 2026-09-30 revision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md)
 
-Accepted by Frank Lesniak, PSStyleGuide repository owner.
+<!-- markdownlint-disable-next-line MD033 -->
+<a name="decision-0002-keep-historical-baseline-verification-outside-the-offline-validator"></a>
 
-This records a deliberate acceptance so the question is settled rather than rediscovered.
-If the review triggers in the last section fire, reopen it.
+This record applies to PSStyleGuide. The original August decision and the archived September
+revision retain the analysis, review triggers, and evidence.
 
-## Current application
+## Context
 
-The September 30 cleanup moves the unchanged `supplyFreeze` assertions to [the historical profile](../../.github/workflows/historical-supply-profile.json). The [manual procedure](../P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately) reads that file. Historical equality is no longer an active workflow or ordinary dependency-update requirement. The current installer uses reviewed lockfiles and authenticates its runtime and parser before execution. The following implementation descriptions record the earlier freeze design; they do not restore those removed gates. The decision to keep historical Git verification separate remains applicable.
-
-## Historical context
-
-`workflow-policy-contract.json` contains a `supplyFreeze.baseline` object recording what
-`package.json` and `package-lock.json` looked like on `main` before the dependency change,
-as a Git blob identifier plus that blob's byte length and SHA-256:
-
-```json
-"baseline": {
-  "packageJson": {
-    "blob": "923106fc4ee5508b7a03930b3d8b774db9fcd009",
-    "length": 987,
-    "sha256": "05da30054a296c0b2a409a527958abcae149bec72b6c8f50ce30b2bf45b77260"
-  },
-  "packageLockJson": {
-    "blob": "7e96fd1fd41765ba31488762f60c2f74ba17d3a8",
-    "length": 64608,
-    "sha256": "25ffbe3c4e5b26615318235dffe2908dbddcf2788a40f7c7bdb620ec0314415d"
-  }
-}
-```
-
-This is **provenance**, not a gate. It answers "what did we start from?" for a human auditor
-reconstructing the change. It is required by issue #145's frozen supply tuple.
-
-Note the distinction from its sibling `supplyFreeze.reviewedWorkingBytes`, which records the
-*current* reviewed bytes and **is** enforced — `verifyPackageDigests()` compares the real
-`package.json` and `package-lock.json` against it before `npm ci` runs, and `markdownlint.yml`
-independently compares them against literals hard-coded in the workflow. The offline validator does not consume the historical baseline. The separate
-[manual procedure](../P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately) verifies it without adding a workflow gate.
-
-## The defect that prompted this, and its correction
-
-Codex found during review of pull request #150 that `baseline.packageLockJson` recorded a
-length of 66,425 and a SHA-256 of `b62a8891…`, while `git cat-file blob 7e96fd1f…` yields
-64,608 bytes and `25ffbe3c…`. The recorded pair described the same content after LF-to-CRLF
-conversion, matching bit for bit.
-
-The finding was verified against the actual Git objects rather than accepted on its face, and
-one detail confirmed it was an error rather than a convention: the sibling `packageJson`
-entry recorded its blob's real bytes. The two halves of one record were following different
-conventions. The likely cause is that the producer platform is `win32-x64` while
-`.gitattributes` is `* text=auto eol=lf`, so a Windows working tree holds CRLF while the blob
-stays LF.
-
-The lockfile entry now describes the blob it names. That correction is not what this decision
-accepts.
+The original supply-freeze manifest recorded a Git commit, blob identities, byte lengths, and
+digests. Review of [PSStyleGuide PR #150](https://github.com/franklesniak/PSStyleGuide/pull/150)
+found that the recorded lockfile values matched CRLF-converted bytes. The named Git blob
+used LF. The accepted record corrected the length and digest to those of the Git blob.
+[Original defect and correction](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#the-defect-that-prompted-this-and-its-correction).
+The offline validator deliberately ran without Git. The depth-one CI checkout could also
+lack the historical objects needed to prove consistency.
 
 ## Decision
 
-**The offline validator does not verify that these three values remain mutually consistent.**
+On 2026-08-01, Frank Lesniak accepted that the Git-free offline validator would check the
+shape of the historical baseline fields. No automated check verified that the recorded Git blob
+identities, byte lengths, and digests agreed. No automated test would detect a later edit that made these values inconsistent.
+An auditor could check the values by inspecting the Git objects manually.
+[Original acceptance](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#3-what-is-accepted).
 
-This issue 158 amendment was first committed on 2026-09-20. The [P1 reproduction method](../P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately) now provides separate raw-byte Git verification. It checks the historical commit type, both commit/path relationships, exact blob identifiers, byte lengths, and SHA-256 values. Missing objects and mismatches refuse. Object acquisition is a separate explicit fetch before the read-only interval; the verification disables lazy fetch, replacement objects, and optional lock writes. The recorder does not invoke Git or claim this external step ran.
+The 2026-09-20 amendment under issue #158 added separate manual Git verification. It checks
+historical commit and path membership and compares raw Git bytes against the recorded
+blob identities, byte lengths, and digests. It refuses missing objects or mismatched evidence.
+[PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158) · [September 20 amendment](https://github.com/franklesniak/PSStyleGuide/blob/0755c898739af49d75ded35ecf9e32600795a642/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#decision).
 
-`validateContract()` checks the field's *shape* but cannot check its *content*, because
-proving that a blob identifier matches a length and a digest requires reading Git objects,
-and the validator is deliberately offline and Git-free. It also runs from a checkout made
-with `fetch-depth: 1`, where the historical object need not be present at all.
+The 2026-09-30 cleanup moved the unchanged historical assertions to a dedicated profile and
+removed historical equality from active workflow and ordinary dependency-update requirements.
+The cleanup recorded that the installer used reviewed lockfiles and authenticated its runtime
+and parser before execution.
+[September 30 cleanup](https://github.com/franklesniak/PSStyleGuide/blob/63819fd39142a946272293801bc592cb9a00e114/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#current-application).
 
-An incorrect value can now be detected by that explicit manual procedure. It remains outside the offline validator and CI. A recorder observation alone does not establish historical provenance.
+For historical verification, use the maintained procedure and supply profile.
+[Maintained PSStyleGuide P1 procedure](https://github.com/franklesniak/PSStyleGuide/blob/main/docs/P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately) · [Maintained PSStyleGuide historical supply profile](https://github.com/franklesniak/PSStyleGuide/blob/main/.github/workflows/historical-supply-profile.json).
 
-## Historical consequences
-
-| Question | Answer |
-| --- | --- |
-| Does any automated gate read these fields? | No. The separate manual procedure verifies them; the validator, workflows, and generator retain their existing authority. |
-| Can a wrong value cause a bad install? | No. The install is gated by `reviewedWorkingBytes` and by literals in `markdownlint.yml`, neither of which involves the baseline. |
-| Can a wrong value authorize a current install? | No. The current reviewed bytes remain the installation authority. The manual provenance comparison refuses a mismatch. |
-| What is the actual harm? | A future auditor reconstructing the change is misled about the starting state. |
-| Is the harm detectable? | Yes, trivially, by anyone who runs `git cat-file blob <id>` and hashes the output. |
-
-The original exposure was misleading historical documentation rather than current installation authority. The manual procedure now checks the relevant historical facts. Putting that procedure inside the offline validator would expand its execution boundary and require historical objects in shallow CI.
-
-Keeping Git outside the offline validator remains proportionate. Issue 158 authorizes the separate manual verification method, which is now available without adding Git subprocesses to the recorder.
+## Consequences
 
 ### Positive
 
-The new procedure makes baseline consistency reproducible while preserving the offline validator and unchanged P1 schema. Missing shallow-clone objects are an explicit refusal.
+The 2026-08-01 decision kept the offline validator Git-free. The 2026-09-20 procedure made baseline
+consistency reproducible, kept the P1 schema unchanged, and refused verification when historical Git
+objects were missing. After the 2026-09-30 cleanup, ordinary dependency updates no longer required
+historical equality.
 
 ### Negative
 
-Verification remains a separate manual step with separately retained evidence. Historical producer signatures, original audit bytes, and unknown canonical installed-tree recipes are not reconstructed.
+Under the 2026-08-01 decision, an incorrect historical value could mislead a later auditor about
+the starting state. The historical fields supplied audit evidence. Separately reviewed inputs
+determined installation and policy outcomes. [Original audit consequence](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#4-why-that-is-acceptable).
 
-## Alternatives considered
+Under the 2026-09-20 amendment, verification of historical consistency remained outside the
+offline validator and CI. It required a separate manual step and retained evidence. That
+verification could not reconstruct historical producer signatures, original audit bytes,
+or unknown canonical installed-tree recipes.
 
-| Option | Verdict |
-| --- | --- |
-| **Accept and document.** Leave the fields as accurate provenance with no automated check. | Historical selection, now amended by issue 158 to provide a separate manual verification procedure. |
-| Add Git-aware verification inside the validator. | Rejected. Expands the offline preflight gate's execution boundary to verify historical provenance that is not current installation authority. |
-| Add a separate Git-aware script run manually before merge. | Selected as a separate documented manual procedure under issue 158. It refuses missing objects and does not run in continuous integration. |
-| Delete the baseline fields entirely. | Rejected. Issue #145 explicitly requires the frozen supply tuple to record baseline blob identifiers and digests, so removal needs a scope change, and the provenance has genuine audit value when correct. |
+## Alternatives Considered
 
-## How to check it by hand
-
-Use the [complete raw-byte procedure](../P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately). It checks both baseline objects against historical commit `4346310e7deebffb4159c75e30d9546263dfd649`, fails on missing objects or native errors, and avoids checkout line-ending conversion. Run the explicitly documented acquisition step before verification when the objects are absent. Do not infer success from a command that only prints a hash.
-
-## Canonical guides
-
-- [STYLE_GUIDE.md](../../STYLE_GUIDE.md)
-- [STYLE_GUIDE_RATIONALE.md](../../STYLE_GUIDE_RATIONALE.md)
+The original decision retained the baseline fields as documented provenance. Adding Git
+verification to the offline validator would have expanded its execution boundary and
+required historical objects. On 2026-08-01, the owner also considered a separate Git-aware
+script to run manually before merge and rejected it at the time. The 2026-09-20 amendment
+for issue #158 selected a documented manual procedure. It refuses missing Git objects
+and runs outside CI. Removing the fields would have discarded audit evidence that
+[PSStyleGuide issue #145](https://github.com/franklesniak/PSStyleGuide/issues/145) required in the frozen supply tuple.
+[August options](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#5-options-considered).
+[Amended alternatives at the archived revision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#alternatives-considered).
 
 ## When this decision must be revisited
+
+The 2026-08-01 decision called for reconsideration in three cases:
+
+- A gate, script, or workflow started reading `supplyFreeze.baseline`. The fields would then
+  need verification.
+- A new supply freeze regenerated the baseline. The new values should come from the Git
+  objects so platform line endings could not affect them.
+- Another need introduced Git-aware pre-merge verification. That could make the rejected
+  manual check nearly free.
+
+[Original reconsideration triggers](https://github.com/franklesniak/PSStyleGuide/blob/7567eb32cf757354d9abb03416cdcbbe568c1c8d/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#7-when-this-decision-must-be-revisited).
+
+The 2026-09-20 amendment revised the triggers:
 
 - A workflow or automatic gate starts relying on `supplyFreeze.baseline`. The new manual method does not authorize that integration.
 - The baseline is regenerated for a new supply freeze, at which point the values should be
   produced from `git cat-file` output rather than from a working tree, so the platform
   line-ending difference cannot recur.
 - A new Git-aware verification capability changes the tradeoff between a separate manual step and automatic enforcement.
+
+[Amended reconsideration triggers at the archived revision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/decisions/0002-accept-unverifiable-baseline-provenance.md#when-this-decision-must-be-revisited).
+
+## Canonical guides
+
+- [Host repository style guide](../../STYLE_GUIDE.md)
+- [Host repository style guide rationale](../../STYLE_GUIDE_RATIONALE.md)
+
+## References
+
+- [P1 procedure at the archived revision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/docs/P1-SUPPLY-FREEZE-v1.md#verify-historical-git-provenance-separately)
+- [P1 profile at the archived revision](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/.github/workflows/historical-supply-profile.json)
+- [PSStyleGuide issue #158](https://github.com/franklesniak/PSStyleGuide/issues/158)
+- [Originating style guide](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/STYLE_GUIDE.md)
+- [Originating style guide rationale](https://github.com/franklesniak/PSStyleGuide/blob/948445f0425c9c689549c30a2797e3019170871e/STYLE_GUIDE_RATIONALE.md)
