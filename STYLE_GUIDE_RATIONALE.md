@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainer (@franklesniak)
-- **Last Updated:** 2026-11-29
+- **Last Updated:** 2026-11-30
 - **Scope:** Explains the rationale, design philosophy, and historical context behind the normative rules in `STYLE_GUIDE.md`. It does not define normative rules.
 - **Related:** [PowerShell Writing Style](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -68,6 +68,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Security: Defense-in-Depth by Design](#security-defense-in-depth-by-design)
   - [Other: Maintainability, Extensibility, and Modernization](#other-maintainability-extensibility-and-modernization)
   - [Summary: Performance, Security, and Holistic Design](#summary-performance-security-and-holistic-design)
+  - [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
   - [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths)
   - [Windows Component and Listed-Name Checks](#windows-component-and-listed-name-checks)
   - [Symlink Targets and Repository Containment](#symlink-targets-and-repository-containment)
@@ -971,6 +972,20 @@ The **Performance, Security, and Other** aspects reveal a **mature, constrained 
 The function is a **minimal, maximalist** design: it does **exactly one thing**, does it **perfectly**, and **refuses to do anything else**. This is the hallmark of **industrial-grade PowerShell tooling** — code that can be deployed in 2006 or 2026 with identical behavior when compatible.
 
 **Final Assessment**: **"Fit for purpose across 18 years of PowerShell evolution."**
+
+---
+
+### Captured State in Long-Lived Closures
+
+> For the normative rules, see [Captured State in Long-Lived Closures](STYLE_GUIDE.md#captured-state-in-long-lived-closures) in the main guide.
+
+`GetNewClosure()` returns a scriptblock bound to a dynamic module and copies local variables from the calling scope into that module. A property getter, returned scriptblock, or retained callback can keep the module and those references reachable after the creator returns. Creating the closure in a child scope limits the application locals that it copies.
+
+The broad getter example retains the original unrelated array through its module. The narrow getter captures the existing property names array. It sees later changes to array elements and keeps the original array after the caller reassigns its variable. The narrow getter leaves the unrelated array out of its module. Comparing the unrelated variable and its object identity measures capture of that array. Other references can also keep it reachable elsewhere. Memory cost and collection timing depend on the rest of the program and the runtime.
+
+If callbacks for different items capture the same mutable object, a later change to that object is visible to every callback. For example, if a loop updates a shared object's `Value` property for each item, all callbacks can read the last value. Separate state lets each callback retain its own value. A parameterized scriptblock can serve every item when the caller can supply the required value on each invocation for as long as the operation needs it. A shared immutable capture also works when every item can use the same value.
+
+Constructing PowerShell source to replace a closure can let inserted data change what code runs. The final command text may also be unavailable to tools that inspect the source before execution. A scriptblock with explicit parameters can receive values directly.
 
 ---
 
