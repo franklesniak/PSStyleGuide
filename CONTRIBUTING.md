@@ -61,6 +61,14 @@ A guide `##` or `###` heading can receive the nonempty body of a matching ration
 
 Write composition headings at the start of a line with one space after `##` or `###`. Close a code fence with its opening indentation and quote prefix. For example, if a quoted fence opens with a greater-than sign, one space, and three tildes, close it with the same prefix and tildes.
 
+A source line that begins with raw HTML or tag-like text outside a code fence can stop generation. This unfenced example triggers the `raw-html` diagnostic.
+
+```text
+<Verb>-<Noun>
+```
+
+To show the pattern as literal text, put it inside a supported code fence.
+
 If generation refuses a source, rerun with local diagnostics.
 
 ```powershell
