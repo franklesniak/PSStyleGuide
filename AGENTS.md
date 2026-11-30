@@ -1,14 +1,14 @@
 <!-- markdownlint-disable MD013 -->
 # Agent Instructions for OpenAI Codex CLI
 
-**Version:** 1.7.20261005.0
+**Version:** 1.7.20261130.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository maintainer (@franklesniak)
-- **Last Updated:** 2026-10-05
-- **Scope:** Codex and compatible agents in PSStyleGuide. Brief shared rules and full Codex protocols; `.github/copilot-instructions.md` governs documentation authoring.
+- **Last Updated:** 2026-11-30
+- **Scope:** Brief shared rules and full Codex protocols for Codex and compatible agents.
 <!-- template-sync: begin markdown-reference-only -->
 - **Related:** [Repository Copilot Instructions](.github/copilot-instructions.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 <!-- template-sync: end markdown-reference-only -->
@@ -37,13 +37,13 @@ During downstream template adoption and stack selection, perform non-protected c
 ## Essential Repository Summary
 
 - **Repository purpose and documentation contract**
-  - PSStyleGuide defines actionable PowerShell rules for humans and coding agents.
+  - The local `STYLE_GUIDE.md` gives humans and coding agents actionable rules for the language in its Scope.
   - `STYLE_GUIDE.md` is the normative source. Put extended explanation and design rationale in `STYLE_GUIDE_RATIONALE.md`.
-  - Do not hand-edit `copilot-instructions.md`, `powershell.instructions.md`, `STYLE_GUIDE_CHAT.md`, or `STYLE_GUIDE_FULL.md`; the repository generator owns them.
+  - Never hand-edit root generator outputs `copilot-instructions.md`, `STYLE_GUIDE_CHAT.md`, `STYLE_GUIDE_FULL.md`, or the language output (`powershell.instructions.md` for PowerShell, `terraform.instructions.md` for Terraform).
   - Regenerate these files with `.github/workflows/Generate-StyleGuideArtifacts.ps1`. CI rejects generated-file drift.
 
 - **PowerShell conformance**
-  - PowerShell authored or modified in this repository MUST comply with the applicable `[All]`, `[Modern]`, and `[v1.0]` rules in `STYLE_GUIDE.md`.
+  - New or modified PowerShell MUST follow applicable `[All]`, `[Modern]`, and `[v1.0]` rules. Use local `STYLE_GUIDE.md` if its Scope specifies PowerShell. If its Scope specifies Terraform, use [PSStyleGuide](https://github.com/franklesniak/PSStyleGuide/blob/main/STYLE_GUIDE.md).
   - This rule applies to `.github/workflows/Generate-StyleGuideArtifacts.ps1` and inline `pwsh` steps in GitHub Actions workflows.
   - Leave every modified PowerShell file with zero parser errors, zero applicable PSScriptAnalyzer warnings or errors, and zero uncovered `MUST` or `MUST NOT` violations.
 
@@ -245,4 +245,4 @@ If the primary capability and all listed fallbacks are unavailable in the curren
 
 ---
 
-> This file is the Codex entry point for PSStyleGuide. The repository's generated consumer documentation remains derived from `STYLE_GUIDE.md`.
+> Codex entry point. Generated consumer documentation derives from `STYLE_GUIDE.md`.

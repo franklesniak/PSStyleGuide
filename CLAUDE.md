@@ -1,23 +1,23 @@
 <!-- markdownlint-disable MD013 -->
 # Agent Instructions for Claude Code
 
-**Version:** 1.10.20261005.0
+**Version:** 1.10.20261130.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository maintainer (@franklesniak)
-- **Last Updated:** 2026-10-05
-- **Scope:** Agent-specific entry point for Claude Code and compatible AI coding agents operating in PSStyleGuide. Mirrors a minimal inline summary of the highest-priority shared rules; `.github/copilot-instructions.md` remains the canonical documentation-authoring source of truth.
+- **Last Updated:** 2026-11-30
+- **Scope:** Claude Code and compatible coding agents. `.github/copilot-instructions.md` governs documentation authoring.
 <!-- template-sync: begin markdown-reference-only -->
 - **Related:** [Repository Copilot Instructions](.github/copilot-instructions.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 <!-- template-sync: end markdown-reference-only -->
 
-This file provides PSStyleGuide-specific instructions for Claude Code and compatible AI coding agents. These instructions apply the repository's PowerShell, documentation, safety, and review contracts.
+These instructions identify the rules for PowerShell code. These instructions also cover documentation, safety, and review. The local `STYLE_GUIDE.md` defines coding standards for the language named in its Scope.
 
 ## Canonical Instructions
 
-The authoritative source of truth for PSStyleGuide documentation authoring is **`.github/copilot-instructions.md`**. Its normative-versus-rationale split and generated-artifact rules apply without exception. **Read that file before changing style-guide content.**
+Read **`.github/copilot-instructions.md`** before changing style-guide content. Follow all its documentation-authoring rules, including the normative/rationale split and generated-artifact rules.
 
 This file intentionally keeps only a minimal inline summary of the highest-priority shared rules so that Claude receives critical guidance immediately, but it does not replace reading the canonical instructions above.
 
@@ -38,13 +38,13 @@ Tracked `CLAUDE.local.md` files are prohibited at every supported project scope.
 ## Essential Repository Summary
 
 - **Repository purpose and documentation contract**
-  - PSStyleGuide defines actionable PowerShell rules for humans and coding agents.
+  - The local `STYLE_GUIDE.md` gives humans and coding agents actionable rules for the language in its Scope.
   - `STYLE_GUIDE.md` is the normative source. Put extended explanation and design rationale in `STYLE_GUIDE_RATIONALE.md`.
-  - Do not hand-edit `copilot-instructions.md`, `powershell.instructions.md`, `STYLE_GUIDE_CHAT.md`, or `STYLE_GUIDE_FULL.md`; the repository generator owns them.
+  - Never hand-edit root generator outputs `copilot-instructions.md`, `STYLE_GUIDE_CHAT.md`, `STYLE_GUIDE_FULL.md`, or the language output (`powershell.instructions.md` for PowerShell, `terraform.instructions.md` for Terraform).
   - Regenerate these files with `.github/workflows/Generate-StyleGuideArtifacts.ps1`. CI rejects generated-file drift.
 
 - **PowerShell conformance**
-  - PowerShell authored or modified in this repository MUST comply with the applicable `[All]`, `[Modern]`, and `[v1.0]` rules in `STYLE_GUIDE.md`.
+  - New or modified PowerShell MUST follow applicable `[All]`, `[Modern]`, and `[v1.0]` rules. Use local `STYLE_GUIDE.md` if its Scope specifies PowerShell. If its Scope specifies Terraform, use [PSStyleGuide](https://github.com/franklesniak/PSStyleGuide/blob/main/STYLE_GUIDE.md).
   - This rule applies to `.github/workflows/Generate-StyleGuideArtifacts.ps1` and inline `pwsh` steps in GitHub Actions workflows.
   - Leave every modified PowerShell file with zero parser errors, zero applicable PSScriptAnalyzer warnings or errors, and zero uncovered `MUST` or `MUST NOT` violations.
 
@@ -441,4 +441,4 @@ Under this general protocol, the owner's explicit resume command authorizes a ne
 
 ---
 
-> This file is the Claude entry point for PSStyleGuide. The repository's generated consumer documentation remains derived from `STYLE_GUIDE.md`.
+> Claude entry point. Generated consumer documentation derives from `STYLE_GUIDE.md`.
