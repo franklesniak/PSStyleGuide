@@ -9,7 +9,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { stripVTControlCharacters } from 'node:util';
 import { adaptedArguments, archiveInput, complete, declarations, digest, foundationTar, linuxCases, native, once,
   options, ordinary, ordinaryNativeTool, originalArguments, quote, readBounded, readCurlWitness,
-  readNativeToolBounded, resourceFailure, verifySuite, windowsCases, windowsRetryAfter, assertRetryAfterRefusal } from './CiToolchainDownloadFixtures.mjs';
+  readNativeToolBounded, repositoryOrigin, resourceFailure, verifySuite, windowsCases, windowsRetryAfter, assertRetryAfterRefusal } from './CiToolchainDownloadFixtures.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const repository = path.resolve(directory, '../..');
@@ -317,7 +317,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Private fixture Git init failed.'
     }
-    & ${quote(host.git)} -C ${quote(work)} remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+    & ${quote(host.git)} -C ${quote(work)} remote add origin ${quote(repositoryOrigin)}
     if ($LASTEXITCODE -ne 0) {
         throw 'Private fixture origin failed.'
     }
