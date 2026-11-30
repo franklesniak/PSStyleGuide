@@ -6,6 +6,15 @@ import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { readJsonBytes } from './Validate-WorkflowPolicy.mjs';
 
+// BEGIN REPOSITORY-LOCAL VALUES
+const repositorySlug = 'franklesniak/PSStyleGuide';
+// END REPOSITORY-LOCAL VALUES
+
+assert.match(repositorySlug, /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/u,
+  'Expected an inert ASCII repository owner/name.');
+export const repositoryOrigin = `https://github.com/${repositorySlug}`;
+export { repositorySlug };
+
 export const windowsCases = Object.freeze(['tls-stall', 'transient', 'retry-after-number',
   'retry-after-date', 'stall', 'partial-stall', 'partial-recovery', 'exhaustion', 'short-eof', 'wrong-digest']);
 export const linuxCases = Object.freeze(['partial-recovery', 'exhaustion', 'short-eof', 'wrong-digest', 'wrong-version']);
