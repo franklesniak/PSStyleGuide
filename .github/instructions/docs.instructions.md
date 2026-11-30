@@ -7,13 +7,13 @@ description: "Documentation standards:  contract-first, traceable, drift-resista
 
 # Documentation Writing Style
 
-**Version:** 1.6.20261129.0
+**Version:** 1.6.20261130.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-11-29
+- **Last Updated:** 2026-11-30
 - **Scope:** Defines documentation standards for Markdown (`**/*.md`) and Cursor Markdown rule (`**/*.mdc`) files in this repository, including specs, design docs, runbooks, ADRs, instruction files, and developer documentation. Does not cover code comments or inline documentation in source files.
 - **Related:** [Repository Copilot Instructions](../copilot-instructions.md)
 
@@ -272,7 +272,9 @@ This template ships maintainer-facing scripts, onboarding steps, and verificatio
 This repository does not track request-template files or a placeholder-check workflow. Documentation MUST NOT attribute a live convention or enforcement guarantee to an absent repository source.
 
 - Tracked Markdown SHOULD use relative links for repository-internal targets.
-- When a durable document requires an absolute link to a target in this repository, the link MUST use `https://github.com/franklesniak/PSStyleGuide/` and MUST identify a real target.
+- When a durable document requires an absolute link to a target in this repository, the link MUST use the repository prefix below and MUST identify a real target.
+- **Repository prefix:** `https://github.com/franklesniak/PSStyleGuide/`
+- The repository-local manual review-loop command MUST use the owner and repository in this prefix as its expected pull-request base repository.
 - The literal example `https://github.com/OWNER/REPO/...` MAY appear only as clearly labeled didactic text in an inline code span or fenced code block. It MUST NOT appear as a live unresolved link target.
 - Placeholder text in copyable shell examples MUST remain literal and safe. The shell rules below prohibit command-substitution metacharacters in such placeholder text.
 - `.github/instructions/docs.instructions.md` owns these documentation rules.
