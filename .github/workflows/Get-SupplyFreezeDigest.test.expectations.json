@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "P1",
+  "schema": "P1-SUPPLY-FREEZE-v1",
+  "tupleDigest": "83c5138131de742734d22a818e21feb63d5ac11f8877adf52299809f04217362",
+  "manifestPins": {
+    "REVIEWED_PACKAGE_SHA256": "59e676d981cffa350cb72e7ea4b1aeec2c49d56621958a095aa0e76733ec2cd9",
+    "REVIEWED_LOCK_SHA256": "5efc1286025cdc3ad03796c5f4e44cc697e674a30e61de05e299b2a30abad1a2",
+    "REVIEWED_PACKAGE_BLOB": "84bd0421fcf17984220a408e42c5e0523ef65be6",
+    "REVIEWED_LOCK_BLOB": "c3f949822315ec5ff4cc1028922c31d0186cf9cf"
+  },
+  "methodDocument": "P1-SUPPLY-FREEZE-v1.md",
+  "remote": "https://github.com/franklesniak/PSStyleGuide.git",
+  "history": [
+    {
+      "commit": "4346310e7deebffb4159c75e30d9546263dfd649",
+      "blobs": ["923106fc4ee5508b7a03930b3d8b774db9fcd009", "7e96fd1fd41765ba31488762f60c2f74ba17d3a8"]
+    }
+  ],
+  "omissions": [],
+  "verifierControls": [
+    { "kind": "commit", "group": 0, "value": "4346310e7deebffb4159c75e30d9546263dfd649" }
+  ],
+  "success": "Historical packageJson and packageLockJson blob, path, length, and SHA-256 verification completed.\n",
+  "acquisitionCalls": 7,
+  "offlineCalls": 5,
+  "nativeFailureCalls": [4],
+  "wrongPathBlobCall": 4,
+  "finalReadCall": 5,
+  "expectedProjection": {
+    "producer": { "platform": "win32-x64" }
+  }
+}
