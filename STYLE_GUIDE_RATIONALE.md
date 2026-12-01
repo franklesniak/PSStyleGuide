@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainer (@franklesniak)
-- **Last Updated:** 2026-11-30
+- **Last Updated:** 2026-12-01
 - **Scope:** Explains the rationale, design philosophy, and historical context behind the normative rules in `STYLE_GUIDE.md`. It does not define normative rules.
 - **Related:** [PowerShell Writing Style](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -312,7 +312,7 @@ param (
     # Reference to store the result object
     [ref]$ReferenceToResultObject,
     # Array to store extra strings
-    [ref]$ReferenceArrayOfExtraStrings
+    [ref]$ReferenceToExtraStrings
 )
 ```
 
@@ -1212,7 +1212,7 @@ Using full command names ensures:
 Examples of descriptive parameter names:
 
 - `$ReferenceToResultObject` — clearly indicates a `[ref]` parameter for result storage
-- `$ReferenceArrayOfExtraStrings` — describes both the reference mechanism and content type
+- `$ReferenceToExtraStrings` — describes both the reference mechanism and content type
 - `$StringToProcess` — specifies both the type and purpose
 - `$PSVersion` — follows the established PowerShell naming convention
 
@@ -1298,10 +1298,7 @@ A per-function license block records provenance for a distributable helper. The 
 3. **v1.0 compatibility** — `return` works identically in all versions
 4. **Caller control** — status code can be stored, tested, or ignored
 
-```powershell
-$status = Process-String ([ref]$result) ([ref]$extras) $input
-if ($status -eq 0) { ... }  # Full success
-```
+The caller stores the returned integer in `$intReturnCode` and checks for `0` to identify full success. The caller passes `$objResult` and `$arrExtraStrings` by reference and reads the result and extras from those variables.
 
 This pattern creates a **C-style error code contract** that is immediately familiar to systems programmers.
 
@@ -1314,13 +1311,7 @@ This pattern creates a **C-style error code contract** that is immediately famil
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** In the first partial-success `ConvertFrom-ExampleText` help example, the input is `sample|first|second|third|leftover` and the caller omits the version. `$intReturnCode` is `4`. `$objResult.Text` is `sample`, and `$objResult.PSVersion` is version `0.0`. `$arrExtraStrings` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 ### Pipeline Behavior: Deliberately Disabled
 
@@ -1760,13 +1751,7 @@ When structured data must be written back to the caller, `[ref]` parameters prov
 - **Multiple return values** — result + additional data in one call
 - **v1.0 compatible** — `[ref]` works in all versions
 
-**Post-call state example**:
-
-```powershell
-$result = processed value
-$extras = @('','', '', 'extra', '')
-$status   = 4
-```
+**Post-call state example.** In the first partial-success `ConvertFrom-ExampleText` help example, the input is `sample|first|second|third|leftover` and the caller omits the version. `$intReturnCode` is `4`. `$objResult.Text` is `sample`, and `$objResult.PSVersion` is version `0.0`. `$arrExtraStrings` contains the four strings `first`, `second`, `third`, and `leftover`, in that order.
 
 ### Stream Usage: Clear Mapping
 
@@ -1805,10 +1790,7 @@ The function **never emits mixed object types**. The only object that can leave 
 
 **Guarantee**:
 
-```powershell
-$result = Process-String ...
-$result.GetType().FullName  # Always "System.Int32"
-```
+When the function returns normally, the success stream contains exactly one `System.Int32` status code. In the example, the caller supplies separate references for the result object and the extras array. The function writes these values through the references, so neither value enters the success stream.
 
 This enables:
 
