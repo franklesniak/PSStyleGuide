@@ -422,6 +422,18 @@ try {
         $strFull.Contains("### Extra`n`nextra body") -and $strFull.Contains("## Version Requirements`nleaf body") -and
         -not $strFull.Contains('STYLE_GUIDE.md') -and -not $strFull.Contains('full-guide-v1')) -Label 'summary and appendix placement'
 
+    $strCaseVariantBoundary = '## version requirements'
+    $strCaseVariantNavigation = '- [VERSION REQUIREMENTS](#version-requirements)'
+    $strCaseVariantGuide = $strGuide.Replace($strGuideBoundary, $strCaseVariantBoundary)
+    $strCaseVariantGuide = $strCaseVariantGuide.Replace($strBoundaryNavigation, $strCaseVariantNavigation)
+    $strCaseVariantFull = New-FullPayload -GuideContent $strCaseVariantGuide -RationaleContent $strRationale
+    $intSummaryPosition = $strCaseVariantFull.IndexOf($strSummaryHeading, [StringComparison]::Ordinal)
+    $intBoundaryPosition = $strCaseVariantFull.IndexOf($strCaseVariantBoundary, [StringComparison]::Ordinal)
+    Assert-GeneratorCondition -Condition ($intSummaryPosition -ge 0 -and $intSummaryPosition -lt $intBoundaryPosition -and
+        [regex]::Matches($strCaseVariantFull, [regex]::Escape($strSummaryHeading)).Count -eq 1) -Label 'case-variant summary boundary'
+    Assert-GeneratorCondition -Condition ($strCaseVariantFull.Contains($strSummaryToc + "`n" + $strCaseVariantNavigation) -and
+        [regex]::Matches($strCaseVariantFull, [regex]::Escape($strSummaryToc)).Count -eq 1) -Label 'case-variant summary navigation'
+
     $arrSummaryCases = @(
         @{ Prefix = "$strSummaryTitle is discussed here."; TocCount = 0; BodyCount = 1 },
         @{ Prefix = $strSummaryHeading; TocCount = 0; BodyCount = 0 },
@@ -499,6 +511,8 @@ try {
     Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace($strZone, "$strZone`nordinary text")) -Id 'zone-location'
     Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace('summary body', '')) -Id 'empty-summary'
     Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace('### IDENTITY', '### ' + $strSummaryTitle)) -Id 'ambiguous-summary-key'
+    $strDuplicateSummaryHeading = $strRationale.Replace($strZone, "$strSummaryHeading`nduplicate summary body`n$strZone")
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale $strDuplicateSummaryHeading -Id 'ambiguous-summary-key'
     Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace('### IDENTITY', '### ' + $strUnicodeTitle)) -Id 'empty-leaf-key'
     Assert-FullGuideRefusal -Guide ($strGuideBoundary + "`n<!-- RATIONALE: absent -->") -Rationale $strRationale -Id 'missing-rationale-anchor'
     Assert-FullGuideRefusal -Guide ($strGuideBoundary + "`n<!-- rationale: -->") -Rationale $strRationale -Id 'malformed-marker'
