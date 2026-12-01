@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.33.20261130.0
+**Version:** 2.33.20261130.1
 
 ## Metadata
 
@@ -1553,23 +1553,26 @@ An exception to this rule **MAY** be made when you **MUST** *surgically suppress
 In this specific scenario, you **MUST** use the following pattern to temporarily set `$VerbosePreference` and guarantee it is restored, even if the command fails:
 
 ```powershell
+# Pass a sample string as the nested command's Parameter input.
+$strInput = 'sample'
+
 # Save the user's current preference
-$VerbosePreferenceAtStartOfBlock = $VerbosePreference
+$objVerbosePreferenceAtStartOfBlock = $VerbosePreference
 
 try {
     # Temporarily silence the verbose stream for the nested command
     $VerbosePreference = [System.Management.Automation.ActionPreference]::SilentlyContinue
 
     # Call the noisy command.
-    $result = Get-NoisyCommand -Parameter $foo -ErrorAction Stop
+    $objNoisyCommandResult = Get-NoisyCommand -Parameter $strInput -ErrorAction Stop
 
     # Restore the preference *immediately* after the call
-    $VerbosePreference = $VerbosePreferenceAtStartOfBlock
+    $VerbosePreference = $objVerbosePreferenceAtStartOfBlock
 
-    # All logic that depends on $result's success MUST
+    # All logic that depends on $objNoisyCommandResult's success MUST
     # also be inside the 'try' block.
     Write-Verbose "Successfully processed result from noisy command."
-    # ... (other code that uses $result) ...
+    # ... (other code that uses $objNoisyCommandResult) ...
 } catch {
     # If Get-NoisyCommand fails, this block will run and
     # the dependent logic above will be skipped.
@@ -1578,7 +1581,7 @@ try {
 } finally {
     # This 'finally' block ensures the preference is restored,
     # even if the 'catch' block runs and throws an error.
-    $VerbosePreference = $VerbosePreferenceAtStartOfBlock
+    $VerbosePreference = $objVerbosePreferenceAtStartOfBlock
 }
 ```
 
@@ -1643,7 +1646,7 @@ To ensure the result is **always** an array (even if empty or with a single item
 
 ```powershell
 # .EXAMPLE
-# $arrPrincipals = @(Expand-TrustPrincipal -PrincipalNode $statement.Principal)
+# $arrPrincipals = @(Expand-TrustPrincipal -PrincipalNode $objStatement.Principal)
 #
 # # This example shows how to safely call the function and guarantee the
 # # result is an array, even if only one principal is returned.
@@ -1685,10 +1688,10 @@ v1.0-targeted functions **MUST** use **two complementary v1.0-native suppression
 
 ```powershell
 trap { }  # Intentional error suppression
-$originalPref = $global:ErrorActionPreference
+$objOriginalErrorActionPreference = $global:ErrorActionPreference
 $global:ErrorActionPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue
 # Risky operation here
-$global:ErrorActionPreference = $originalPref  # State restoration
+$global:ErrorActionPreference = $objOriginalErrorActionPreference  # State restoration
 ```
 
 **Key characteristics**:
@@ -1712,7 +1715,7 @@ The author **rejects unreliable heuristics** (`$?`, `$Error[0].Exception`, null 
 $refBefore = Get-ReferenceToLastError    # Snapshot pre-operation
 # ... perform risky operation ...
 $refAfter = Get-ReferenceToLastError     # Snapshot post-operation
-$errorOccurred = Test-ErrorOccurred $refBefore $refAfter
+$boolErrorOccurred = Test-ErrorOccurred $refBefore $refAfter
 ```
 
 **Reference comparison logic**:
@@ -1732,16 +1735,16 @@ Every type conversion or risky operation **MUST** follow this **exact atomic pat
 
 ```powershell
 function Convert-Safely {
-    param([ref]$refOutput, [string]$input)
+    param([ref]$ReferenceToOutput, [string]$InputTypeName)
 
     trap { }  # Suppress termination
     $refBefore = Get-ReferenceToLastError
-    $originalPref = $global:ErrorActionPreference
+    $objOriginalErrorActionPreference = $global:ErrorActionPreference
     $global:ErrorActionPreference = 'SilentlyContinue'
 
-    $refOutput.Value = [type]$input  # Risky cast
+    $ReferenceToOutput.Value = [type]$InputTypeName  # Risky cast
 
-    $global:ErrorActionPreference = $originalPref
+    $global:ErrorActionPreference = $objOriginalErrorActionPreference
     $refAfter = Get-ReferenceToLastError
 
     return (-not (Test-ErrorOccurred $refBefore $refAfter))
@@ -2044,8 +2047,8 @@ The not-found result describes the command's reported category. It is not indepe
 ```powershell
 Describe 'Get-ItemStatus' {
     BeforeAll {
-        $strSrcPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
-        . (Join-Path -Path $strSrcPath -ChildPath 'Get-ItemStatus.ps1')
+        $strSourcePath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
+        . (Join-Path -Path $strSourcePath -ChildPath 'Get-ItemStatus.ps1')
     }
 
     It 'Returns MissingItem for a reported not-found error' {
@@ -2234,10 +2237,10 @@ Prefer `.NET` for mission-critical/unattended scripts, or where v1.0 parseabilit
 Bundle `Test-FileWriteability` from the [reference implementation](#reference-implementation):
 
 ```powershell
-$errRecord = $null
-$boolIsWritable = Test-FileWriteability -Path 'Z:\InvalidPath\file.log' -ReferenceToErrorRecord ([ref]$errRecord)
+$objErrorRecord = $null
+$boolIsWritable = Test-FileWriteability -Path 'Z:\InvalidPath\file.log' -ReferenceToErrorRecord ([ref]$objErrorRecord)
 if (-not $boolIsWritable) {
-    Write-Warning ('Failed to write to path. Error: ' + $errRecord.Exception.Message)
+    Write-Warning ('Failed to write to path. Error: ' + $objErrorRecord.Exception.Message)
     return # replace with an appropriate exiting action
 }
 ```
@@ -2355,10 +2358,10 @@ if ($versionPowerShell.Major -ge 3) {
 
 ```powershell
 # Compliant
-$list = New-Object System.Collections.Generic.List[PSCustomObject]
+$listOutput = New-Object -TypeName System.Collections.Generic.List[PSCustomObject]
 
 # Non-Compliant (Deprecated)
-$list = New-Object System.Collections.ArrayList
+$listOutput = New-Object -TypeName System.Collections.ArrayList
 ```
 
 **Typed Generic Collections:** The specific type `T` **MUST** be provided if known (e.g., `[PSCustomObject]`, `[string]`), not `[object]`.
@@ -2367,7 +2370,7 @@ $list = New-Object System.Collections.ArrayList
 
 ```powershell
 # Compliant
-$listOutput = New-Object System.Collections.Generic.List[PSCustomObject]
+$listOutput = New-Object -TypeName System.Collections.Generic.List[PSCustomObject]
 foreach ($objItem in $InputObject) {
     [void]($listOutput.Add($objItem))
 }
@@ -2477,7 +2480,7 @@ foreach ($objItem in $SourceData) {
 [OutputType([pscustomobject[]])] # Unnecessary plural
 param(...)
 
-$listOutput = New-Object System.Collections.Generic.List[PSCustomObject]
+$listOutput = New-Object -TypeName System.Collections.Generic.List[PSCustomObject]
 foreach ($objItem in $SourceData) {
     # ... logic ...
     [void]($listOutput.Add($objResult))
@@ -2526,10 +2529,10 @@ When calling .NET methods that return a value (like `System.Collections.ArrayLis
 
 ```powershell
 # Compliant (Preferred for performance)
-[void]($list.Add($item))
+[void]($listOutput.Add($objItem))
 
 # Non-Compliant (Typically slower than casting to void)
-$list.Add($item) | Out-Null
+$listOutput.Add($objItem) | Out-Null
 ```
 
 ### Sensitive Data in Verbose and Debug Streams
@@ -2618,8 +2621,8 @@ Pester test files that dot-source scripts under test in `BeforeAll` **MUST** use
 
 ```powershell
 BeforeAll {
-    $strSrcPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
-    . (Join-Path -Path $strSrcPath -ChildPath 'FunctionName.ps1')
+    $strSourcePath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
+    . (Join-Path -Path $strSourcePath -ChildPath 'FunctionName.ps1')
 }
 ```
 
@@ -2645,11 +2648,11 @@ Each `It` block **SHOULD** test **one specific behavior**. Use comments to delin
 ```powershell
 It "Returns success code 0 when given valid input" {
     # Arrange
-    $refResult = $null
+    $objResult = $null
     $strInput = "valid-input"
 
     # Act
-    $intReturnCode = Get-ProcessedData -ReferenceToResult ([ref]$refResult) -InputString $strInput
+    $intReturnCode = Get-ProcessedData -ReferenceToResult ([ref]$objResult) -InputString $strInput
 
     # Assert
     $intReturnCode | Should -Be 0
@@ -2725,9 +2728,9 @@ $arrResult[0].Principals[0] | Should -Be 'userA'
 
 ### Asserting Successful Execution With Should -Not -Throw
 
-When a Pester test's purpose is to assert that a call **succeeds** — that is, completes without throwing — the test **MUST** wrap the invocation in a script block and assert it with `Should -Not -Throw`. Such tests **MUST NOT** use `try { ... } catch { $e = $_ }` followed only by negated assertions against exception text (for example, `Should -Not -Match`) as the mechanism for proving success. Negated assertions on exception text silently pass when an unrelated exception is thrown whose message does not happen to match the negated pattern, producing a green result for fundamentally broken code.
+When a Pester test's purpose is to assert that a call **succeeds** — that is, completes without throwing — the test **MUST** wrap the invocation in a script block and assert it with `Should -Not -Throw`. Such tests **MUST NOT** use `try { ... } catch { $objErrorRecord = $_ }` followed only by negated assertions against exception text (for example, `Should -Not -Match`) as the mechanism for proving success. Negated assertions on exception text silently pass when an unrelated exception is thrown whose message does not happen to match the negated pattern, producing a green result for fundamentally broken code.
 
-Tests whose purpose is to assert a **specific expected failure** **MAY** inspect exception details, but follow-up assertions on the captured exception **MUST** fail when the expected exception is absent or different — for example, `Should -Throw -ExpectedMessage '<pattern>'`, or `Should -Throw -PassThru` (which returns the thrown `ErrorRecord`) or an explicit `try { ... } catch { $e = $_ }` to capture the exception, followed by assertions such as `Should -Match` or `Should -Be` against the captured object. A presence guard that fails when no exception was captured — specifically `$e | Should -Not -BeNullOrEmpty` immediately after a `try/catch` capture — **IS** permitted (and **SHOULD** be used before dereferencing `$e.Exception`) because it fails when `$e` is `$null`, which is the "expected exception absent" case. `Should -Throw` without `-PassThru` does **not** implicitly expose the thrown exception; a capture mechanism is required before any follow-up assertion. Negated assertions against exception **text** (for example, `$e.Exception.Message | Should -Not -Match '<pattern>'`) **MUST NOT** be used as the sole mechanism for validating either success or expected failure, because any exception whose message does not match the negated pattern — including an unrelated exception — will silently satisfy the assertion.
+Tests whose purpose is to assert a **specific expected failure** **MAY** inspect exception details, but follow-up assertions on the captured exception **MUST** fail when the expected exception is absent or different — for example, `Should -Throw -ExpectedMessage '<pattern>'`, or `Should -Throw -PassThru` (which returns the thrown `ErrorRecord`) or an explicit `try { ... } catch { $objErrorRecord = $_ }` to capture the exception, followed by assertions such as `Should -Match` or `Should -Be` against the captured object. A presence guard that fails when no exception was captured — specifically `$objErrorRecord | Should -Not -BeNullOrEmpty` immediately after a `try/catch` capture — **IS** permitted (and **SHOULD** be used before dereferencing `$objErrorRecord.Exception`) because it fails when `$objErrorRecord` is `$null`, which is the "expected exception absent" case. `Should -Throw` without `-PassThru` does **not** implicitly expose the thrown exception; a capture mechanism is required before any follow-up assertion. Negated assertions against exception **text** (for example, `$objErrorRecord.Exception.Message | Should -Not -Match '<pattern>'`) **MUST NOT** be used as the sole mechanism for validating either success or expected failure, because any exception whose message does not match the negated pattern — including an unrelated exception — will silently satisfy the assertion.
 
 **Compliant** (success assertion — `Should -Not -Throw` fails on any exception):
 
@@ -2750,17 +2753,17 @@ It "Completes without throwing for valid input" {
 It "Completes without throwing for valid input" {
     # Arrange
     $strInput = 'valid-data'
-    $e = $null
+    $objErrorRecord = $null
 
     # Act
     try {
         Convert-StringToObject -StringToConvert $strInput
     } catch {
-        $e = $_
+        $objErrorRecord = $_
     }
 
     # Assert
-    $e.Exception.Message | Should -Not -Match 'invalid'
+    $objErrorRecord.Exception.Message | Should -Not -Match 'invalid'
 }
 ```
 
@@ -2772,11 +2775,12 @@ It "Throws a specific error for invalid input" {
     $strInput = 'bad-data'
 
     # Act
-    $errorRecord = { Convert-StringToObject -StringToConvert $strInput } |
+    $objErrorRecord = { Convert-StringToObject -StringToConvert $strInput } |
         Should -Throw -PassThru
 
     # Assert
-    $errorRecord.Exception.Message | Should -Match 'invalid'
+    $objErrorRecord | Should -Not -BeNullOrEmpty -ErrorAction Stop
+    $objErrorRecord.Exception.Message | Should -Match 'invalid'
 }
 ```
 
@@ -2786,18 +2790,18 @@ It "Throws a specific error for invalid input" {
 It "Throws a specific error for invalid input" {
     # Arrange
     $strInput = 'bad-data'
-    $e = $null
+    $objErrorRecord = $null
 
     # Act
     try {
         Convert-StringToObject -StringToConvert $strInput
     } catch {
-        $e = $_
+        $objErrorRecord = $_
     }
 
-    # Assert — positive assertion fails when $e is $null (no exception thrown)
-    $e | Should -Not -BeNullOrEmpty
-    $e.Exception.Message | Should -Match 'invalid'
+    # Assert — positive assertion fails when $objErrorRecord is $null (no exception thrown)
+    $objErrorRecord | Should -Not -BeNullOrEmpty
+    $objErrorRecord.Exception.Message | Should -Match 'invalid'
 }
 ```
 
@@ -2829,18 +2833,18 @@ Additionally, if the function uses `[ref]` parameters for output:
 ```powershell
 Describe "Convert-StringToObject" {
     BeforeAll {
-        $strSrcPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
-        . (Join-Path -Path $strSrcPath -ChildPath 'Convert-StringToObject.ps1')
+        $strSourcePath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
+        . (Join-Path -Path $strSourcePath -ChildPath 'Convert-StringToObject.ps1')
     }
 
     Context "When given valid input" {
         It "Returns 0 for success" {
             # Arrange
-            $refResult = $null
+            $objResult = $null
             $strInput = "valid-data"
 
             # Act
-            $intReturnCode = Convert-StringToObject -ReferenceToResult ([ref]$refResult) -StringToConvert $strInput
+            $intReturnCode = Convert-StringToObject -ReferenceToResult ([ref]$objResult) -StringToConvert $strInput
 
             # Assert
             $intReturnCode | Should -Be 0
@@ -2848,25 +2852,25 @@ Describe "Convert-StringToObject" {
 
         It "Populates the reference parameter with the converted object" {
             # Arrange
-            $refResult = $null
+            $objResult = $null
             $strInput = "valid-data"
 
             # Act
-            [void](Convert-StringToObject -ReferenceToResult ([ref]$refResult) -StringToConvert $strInput)
+            [void](Convert-StringToObject -ReferenceToResult ([ref]$objResult) -StringToConvert $strInput)
 
             # Assert
-            $refResult | Should -Not -BeNullOrEmpty
+            $objResult | Should -Not -BeNullOrEmpty
         }
     }
 
     Context "When given invalid input" {
         It "Returns -1 for failure" {
             # Arrange
-            $refResult = $null
+            $objResult = $null
             $strInput = ""
 
             # Act
-            $intReturnCode = Convert-StringToObject -ReferenceToResult ([ref]$refResult) -StringToConvert $strInput
+            $intReturnCode = Convert-StringToObject -ReferenceToResult ([ref]$objResult) -StringToConvert $strInput
 
             # Assert
             $intReturnCode | Should -Be -1
@@ -2887,8 +2891,8 @@ For `Test-*` functions that return Boolean values (as documented in the exceptio
 ```powershell
 Describe "Test-PathExists" {
     BeforeAll {
-        $strSrcPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
-        . (Join-Path -Path $strSrcPath -ChildPath 'Test-PathExists.ps1')
+        $strSourcePath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'src'
+        . (Join-Path -Path $strSourcePath -ChildPath 'Test-PathExists.ps1')
     }
 
     Context "When the path exists" {
@@ -3016,10 +3020,10 @@ Context "When external service is unavailable" {
 
     It "Returns failure code -1 and does not throw" {
         # Arrange
-        $refResult = $null
+        $objResult = $null
 
         # Act
-        $intReturnCode = Process-ExternalData -ReferenceToResult ([ref]$refResult)
+        $intReturnCode = Process-ExternalData -ReferenceToResult ([ref]$objResult)
 
         # Assert
         $intReturnCode | Should -Be -1
@@ -3119,15 +3123,15 @@ The pattern `\A\s*AuditEvents\s*\|\s*summarize\s+arg_min\s*\(\s*TimeGenerated\s*
 ```powershell
 It 'Emits the required summarize stage and omits the disallowed text' {
     # Arrange
-    $refResult = $null
-    $script:listCapturedQuery = New-Object System.Collections.Generic.List[string]
+    $objResult = $null
+    $script:listCapturedQuery = New-Object -TypeName System.Collections.Generic.List[string]
     Mock Invoke-LogQuery {
         [void]($script:listCapturedQuery.Add([string]$Query))
         [pscustomobject]@{ Results = @() }
     }
 
     # Act
-    $intReturnCode = Get-AuditSummary -ReferenceToResult ([ref]$refResult)
+    $intReturnCode = Get-AuditSummary -ReferenceToResult ([ref]$objResult)
 
     # Assert
     $intReturnCode | Should -Be 0
