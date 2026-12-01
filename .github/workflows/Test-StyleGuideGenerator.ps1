@@ -22,7 +22,7 @@
 # System.String. A final summary; a failed assertion terminates the script.
 #
 # .NOTES
-# All parameters are named. Version: 1.0.20261005.0
+# All parameters are named. Version: 1.1.20261201.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
 param (
@@ -110,10 +110,17 @@ function Invoke-GeneratorFixture {
     # Runs the real fixture generator in a separate process.
     #
     # .DESCRIPTION
-    # Keeps native status separate from the parsed result and requires one object.
+    # Keeps native status and streams separate from the parsed JSON object.
+    # The deliberate argument-rejection probe returns the raw streams.
     #
     # .PARAMETER Root
     # Absolute fixture repository directory.
+    #
+    # .PARAMETER ExplainCompositionFailure
+    # Enable the fixture generator composition diagnostic.
+    #
+    # .PARAMETER UnexpectedNamedArgument
+    # Pass one fixed unrecognized named argument to test parameter binding.
     #
     # .EXAMPLE
     # $objRun = Invoke-GeneratorFixture -Root $strFixture
@@ -124,26 +131,55 @@ function Invoke-GeneratorFixture {
     # None. Pipeline input is not supported.
     #
     # .OUTPUTS
-    # System.Management.Automation.PSCustomObject. Native exit and parsed result.
-    # Invalid output terminates.
+    # System.Management.Automation.PSCustomObject. Native exit and raw streams.
+    # Ordinary calls include the parsed result and terminate on invalid output.
+    # The argument-rejection probe has a null Result.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - Not public API. Parameters, return shape and
     # positional contract may change without notice. All parameters are named.
     #
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261130.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
-    param ([string]$Root)
+    param ([string]$Root, [switch]$ExplainCompositionFailure, [switch]$UnexpectedNamedArgument)
 
-    $strScript = Join-Path -Path $Root -ChildPath '.github/workflows/Generate-StyleGuideArtifacts.ps1'
-    $arrOutput = @(& $strPowerShell -NoLogo -NoProfile -NonInteractive -File $strScript)
-    $intExit = $LASTEXITCODE
-    Assert-GeneratorCondition -Condition ($arrOutput.Count -eq 1) -Label 'result cardinality'
-    $objResult = $arrOutput[0] | ConvertFrom-Json -ErrorAction Stop
-    Assert-GeneratorCondition -Condition ($objResult -is [pscustomobject] -and
-        $objResult.Schema -ceq 'StyleGuide.GeneratorResult.v2' -and $objResult.Artifacts.Count -eq 4) -Label 'result schema'
-    [pscustomobject]@{ ExitCode = $intExit; Result = $objResult }
+    $objStart = [System.Diagnostics.ProcessStartInfo]::new()
+    $objStart.FileName = $strPowerShell
+    $objStart.WorkingDirectory = $Root
+    $objStart.Arguments = '-NoLogo -NoProfile -NonInteractive -File ./.github/workflows/Generate-StyleGuideArtifacts.ps1'
+    if ($ExplainCompositionFailure) {
+        $objStart.Arguments += ' -ExplainCompositionFailure'
+    }
+    if ($UnexpectedNamedArgument) {
+        $objStart.Arguments += ' -FullGuideUnexpectedFixtureArgument'
+    }
+    $objStart.UseShellExecute = $false
+    $objStart.RedirectStandardOutput = $true
+    $objStart.RedirectStandardError = $true
+    $objStart.CreateNoWindow = $true
+
+    $objProcess = [System.Diagnostics.Process]::Start($objStart)
+    try {
+        # Read both streams concurrently, including on Windows PowerShell 5.1.
+        $objOutput = $objProcess.StandardOutput.ReadToEndAsync()
+        $objError = $objProcess.StandardError.ReadToEndAsync()
+        $objProcess.WaitForExit()
+        $intExit = $objProcess.ExitCode
+        $strOutput = $objOutput.GetAwaiter().GetResult()
+        $strError = $objError.GetAwaiter().GetResult()
+    } finally {
+        $objProcess.Dispose()
+    }
+    $objResult = $null
+    if (-not $UnexpectedNamedArgument) {
+        $arrOutput = @($strOutput.TrimEnd([char[]]@([char]10, [char]13)) -split '\r\n|\n|\r')
+        Assert-GeneratorCondition -Condition ($arrOutput.Count -eq 1) -Label 'result cardinality'
+        $objResult = $arrOutput[0] | ConvertFrom-Json -ErrorAction Stop
+        Assert-GeneratorCondition -Condition ($objResult -is [pscustomobject] -and
+            $objResult.Schema -ceq 'StyleGuide.GeneratorResult.v2' -and $objResult.Artifacts.Count -eq 4) -Label 'result schema'
+    }
+    [pscustomobject]@{ ExitCode = $intExit; Result = $objResult; StandardOutput = $strOutput; StandardError = $strError }
 }
 
 
@@ -186,6 +222,124 @@ function Assert-GeneratorByteSequence {
         Assert-GeneratorCondition -Condition ([Convert]::ToBase64String($arrBytes) -ceq
             [Convert]::ToBase64String($Golden[$strName])) -Label ('golden ' + $strName)
     }
+}
+
+
+function Test-FullGuideRoleFixture {
+    # .SYNOPSIS
+    # Checks a static classification vector or precise source refusal.
+    #
+    # .DESCRIPTION
+    # Passes the supplied rows to the source classifier and compares their roles
+    # or the refusal ID with the expected result.
+    #
+    # .PARAMETER Fixture
+    # Rows and independently specified roles or refusal data.
+    #
+    # .EXAMPLE
+    # $hashtableVector = @{ Name = 'heading'; Rows = @('## Topic'); Context = 'Guide'; Roles = 'H2' }
+    # Test-FullGuideRoleFixture -Fixture $hashtableVector
+    #
+    # # Passes silently when the source line has the H2 role.
+    #
+    # .EXAMPLE
+    # $hashtableVector = @{
+    #     Name = 'closing hashes'
+    #     Rows = @('## Topic ##')
+    #     Context = 'Guide'
+    #     Fault = 'heading-format'
+    # }
+    # Test-FullGuideRoleFixture -Fixture $hashtableVector
+    #
+    # # Passes silently when the classifier refuses the closing hashes with heading-format.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # None. A difference terminates the suite.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 1.1.20261130.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param ([hashtable]$Fixture)
+
+    $arrRows = @(Get-FullGuideSourceRow -Content ($Fixture.Rows -join "`n") -Path 'STYLE_GUIDE.md')
+    try {
+        $arrObserved = @(Get-FullGuideLineRole -Rows $arrRows -Context $Fixture.Context)
+    } catch {
+        if (-not $Fixture.ContainsKey('Fault')) {
+            throw
+        }
+        Assert-GeneratorCondition -Condition ($_.Exception.Data['CompositionId'] -ceq $Fixture.Fault) -Label $Fixture.Name
+        if ($Fixture.ContainsKey('Closers')) {
+            Assert-GeneratorCondition -Condition ($_.Exception.Data['CompositionAt'].Line -eq $Fixture.Closers[0] -and
+                $_.Exception.Data['CompositionRelated'].Line -eq $Fixture.Closers[1]) -Label 'fence closer and opener lines'
+        }
+        return
+    }
+    Assert-GeneratorCondition -Condition ($Fixture.ContainsKey('Roles') -and
+        ($arrObserved -join ' ') -ceq $Fixture.Roles) -Label $Fixture.Name
+}
+
+
+function Assert-FullGuideRefusal {
+    # .SYNOPSIS
+    # Requires a specific composition refusal before publication.
+    #
+    # .DESCRIPTION
+    # Calls the in-memory Full guide composer and checks the diagnostic ID.
+    # Successful composition or a different ID fails the assertion.
+    #
+    # .PARAMETER Guide
+    # Synthetic normative source.
+    #
+    # .PARAMETER Rationale
+    # Synthetic rationale source.
+    #
+    # .PARAMETER Id
+    # Required diagnostic ID.
+    #
+    # .EXAMPLE
+    # $hashtableInput = @{ Guide = '## Topic'; Rationale = '## Summary'; Id = 'missing-declaration' }
+    # Assert-FullGuideRefusal @hashtableInput
+    #
+    # # Passes silently when the rationale is missing both declarations and triggers missing-declaration.
+    #
+    # .EXAMPLE
+    # $hashtableInput = @{ Guide = '## Topic'; Rationale = '## Summary'; Id = 'missing-boundary' }
+    # Assert-FullGuideRefusal @hashtableInput
+    #
+    # # Fails the assertion because the composer reports missing-declaration.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # None. An unrelated failure does not satisfy the expectation.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 1.1.20261130.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param ([string]$Guide, [string]$Rationale, [string]$Id)
+
+    $strObserved = ''
+    try {
+        $null = New-FullPayload -GuideContent $Guide -RationaleContent $Rationale
+    } catch {
+        $strObserved = $_.Exception.Data['CompositionId']
+    }
+    Assert-GeneratorCondition -Condition ($strObserved -ceq $Id) -Label ('expected composition refusal ' + $Id)
 }
 
 
@@ -244,77 +398,300 @@ try {
     Assert-GeneratorCondition -Condition ($objRun.ExitCode -eq 0 -and $objRun.Result.Overall -ceq 'NoChange') -Label 'real determinism'
     Assert-GeneratorByteSequence -Root $strFixture -Golden $hashtableGolden
 
-    # Every composition policy uses the same parsed sections and cleaner.
-    $hashtableOriginalLanguage = $script:hashtableLanguage
-    $objOriginalCulture = [Threading.Thread]::CurrentThread.CurrentCulture
+    $objRun = Invoke-GeneratorFixture -Root $strFixture -UnexpectedNamedArgument
+    Assert-GeneratorCondition -Condition ($objRun.ExitCode -eq 1 -and $objRun.StandardOutput -ceq '') -Label 'unexpected argument refuses before result'
+    Assert-GeneratorByteSequence -Root $strFixture -Golden $hashtableGolden
+
+    $strZone = '<!-- full-guide-v1 appendices-start -->'
+    $strDeclaration = '<!-- full-guide-v1 summary-before=Version Requirements -->'
+    $strGuideBoundary = '## Version Requirements'
+    $strBoundaryNavigation = '- [Version Requirements](#version-requirements)'
+    $strSummaryTitle = 'Executive Summary: Fixture'
+    $strSummaryHeading = '## ' + $strSummaryTitle
+    $strSummaryToc = '- [Executive Summary: Fixture](#executive-summary-fixture)'
+    $strLegacy = '<!-- RATIONALE: IDENTITY -->'
+    $strRationaleStart = @($strSummaryHeading, $strDeclaration, '', 'summary body') -join "`n"
+    $strRationale = @($strRationaleStart, '## Group Rationale', '### IDENTITY', 'leaf body', '### Extra', 'extra body',
+        $strZone, '## Recovery', 'recover [guide](STYLE_GUIDE.md)', '## Appendix', 'appendix body') -join "`n"
+    $strGuide = @('# Guide', $strBoundaryNavigation, '', '---', '', $strGuideBoundary, $strLegacy,
+        '<!-- rationale-toc: - [Extra](#extra) -->', '<!-- rationale-anchor: extra -->') -join "`n"
+    $strFull = New-FullPayload -GuideContent $strGuide -RationaleContent $strRationale
+    Assert-GeneratorCondition -Condition ($strFull.Contains($strSummaryToc + "`n" + $strBoundaryNavigation) -and
+        $strFull.IndexOf($strSummaryHeading) -lt $strFull.IndexOf($strGuideBoundary) -and
+        $strFull.IndexOf('## Recovery') -lt $strFull.IndexOf('## Appendix') -and
+        $strFull.Contains("### Extra`n`nextra body") -and $strFull.Contains("## Version Requirements`nleaf body") -and
+        -not $strFull.Contains('STYLE_GUIDE.md') -and -not $strFull.Contains('full-guide-v1')) -Label 'summary and appendix placement'
+
+    $arrSummaryCases = @(
+        @{ Prefix = "$strSummaryTitle is discussed here."; TocCount = 0; BodyCount = 1 },
+        @{ Prefix = $strSummaryHeading; TocCount = 0; BodyCount = 0 },
+        @{ Prefix = '<!-- rationale-toc: ' + $strSummaryToc + ' -->'; TocCount = 1; BodyCount = 1 },
+        @{ Prefix = '<!-- rationale-anchor: executive-summary-fixture -->'; TocCount = 0; BodyCount = 1 },
+        @{ Prefix = "# Guide`n" + ("`n---`n" * 100); TocCount = 1; BodyCount = 1 }
+    )
+    foreach ($hashtableCase in $arrSummaryCases) {
+        $strRepeatedNavigation = $hashtableCase.Prefix + "`n" + (($strBoundaryNavigation + "`n") * 100) + $strGuideBoundary
+        $strFull = New-FullPayload -GuideContent $strRepeatedNavigation -RationaleContent $strRationale
+        Assert-GeneratorCondition -Condition (
+            [regex]::Matches($strFull, [regex]::Escape($strSummaryToc)).Count -eq $hashtableCase.TocCount -and
+            [regex]::Matches($strFull, '(?m)^' + [regex]::Escape($strSummaryHeading) + '$').Count -eq 1 -and
+            [regex]::Matches($strFull, 'summary body').Count -eq $hashtableCase.BodyCount
+        ) -Label 'summary presence across repeated navigation rows'
+    }
+
+    $strLate = @($strBoundaryNavigation, $strGuideBoundary, '<!-- rationale-anchor: EXECUTIVE-SUMMARY-FIXTURE -->') -join "`n"
+    $strFull = New-FullPayload -GuideContent $strLate -RationaleContent $strRationale
+    Assert-GeneratorCondition -Condition ($strFull.IndexOf($strSummaryHeading) -gt $strFull.IndexOf($strGuideBoundary) -and
+        [regex]::Matches($strFull, 'summary body').Count -eq 1 -and $strFull.Contains($strSummaryToc)) -Label 'explicit late summary'
+    $strBodyOnly = $strLate.Replace('rationale-anchor', 'rationale')
+    $strFull = New-FullPayload -GuideContent $strBodyOnly -RationaleContent $strRationale
+    Assert-GeneratorCondition -Condition ($strFull.Contains("## Version Requirements`nsummary body") -and
+        -not $strFull.Contains($strSummaryHeading) -and -not $strFull.Contains($strSummaryToc)) -Label 'explicit body-only summary'
+
+    $objPreviousCulture = [Threading.Thread]::CurrentThread.CurrentCulture
     try {
-        foreach ($strCulture in @('en-US', 'tr-TR')) {
-            [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($strCulture)
-            $strGuide = "# Guide`n## GROUP`n### IDENTITY`n*This section intentionally left blank.*`n"
-            $strRationale = "## Group Rationale`n### IDENTITY`n`nbody [guide](STYLE_GUIDE.md)`n#### Detail`nkept`n"
-            $script:hashtableLanguage = $hashtableOriginalLanguage.Clone()
-            $script:hashtableLanguage.Composition = 'HeadingLinked'
-            $strFull = New-FullPayload -GuideContent $strGuide -RationaleContent $strRationale
-            Assert-GeneratorCondition -Condition ($strFull.Contains("### IDENTITY`n`nbody") -and
-                $strFull.Contains('#### Detail') -and -not $strFull.Contains('intentionally')) -Label 'culture heading composition'
-            # Kill each actual casing site independently, rather than changing
-            # both together (which can conceal matching culture-sensitive bugs).
-            $strFullFunction = ($arrFunctions | Where-Object { $_.Name -eq 'New-FullPayload' }).Extent.Text
-            $arrCasing = [regex]::Matches($strFullFunction, '\.ToLowerInvariant\(\)')
-            Assert-GeneratorCondition -Condition ($arrCasing.Count -eq 2) -Label 'independent casing sites'
-            if ($strCulture -eq 'tr-TR') {
-                foreach ($objCasing in $arrCasing) {
-                    $strMutant = $strFullFunction.Remove($objCasing.Index, $objCasing.Length).Insert($objCasing.Index, '.ToLower()')
-                    $strMutatedOutput = & {
-                        . ([scriptblock]::Create($strMutant))
-                        New-FullPayload -GuideContent $strGuide -RationaleContent $strRationale
+        [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+        $strExplicit = @($strGuideBoundary, '### Identity', $strLegacy, $strLegacy) -join "`n"
+        $strFull = New-FullPayload -GuideContent $strExplicit -RationaleContent $strRationale
+        Assert-GeneratorCondition -Condition ($strFull.Contains("### Identity`nleaf body`nleaf body") -and
+            [regex]::Matches($strFull, 'leaf body').Count -eq 2) -Label 'ordinal explicit precedence with repeated markers'
+        $strInference = @($strGuideBoundary, '### IDENTITY') -join "`n"
+        $strFull = New-FullPayload -GuideContent $strInference -RationaleContent $strRationale
+        Assert-GeneratorCondition -Condition ($strFull.Contains("### IDENTITY`n`nleaf body")) -Label 'culture-invariant inferred key'
+    } finally {
+        [Threading.Thread]::CurrentThread.CurrentCulture = $objPreviousCulture
+    }
+
+    $strWithAppendixLeaf = $strRationale + "`n### Owned Detail`nappended leaf"
+    $strFull = New-FullPayload -GuideContent ($strGuideBoundary + "`n### Owned Detail") -RationaleContent $strWithAppendixLeaf
+    Assert-GeneratorCondition -Condition ([regex]::Matches($strFull, 'appended leaf').Count -eq 2) -Label 'appendix descendant also eligible for inference'
+    $strBeforeZone = $strRationale.Replace($strZone, "## Internal Example`ninternal body`n$strZone")
+    $strFull = New-FullPayload -GuideContent $strGuideBoundary -RationaleContent $strBeforeZone
+    Assert-GeneratorCondition -Condition (-not $strFull.Contains('internal body') -and $strFull.Contains('appendix body')) -Label 'appendix zone governs publication'
+    $strInert = $strRationale.Replace($strZone, "## Appendix`nprivate duplicate`n$strZone")
+    $strFull = New-FullPayload -GuideContent $strGuideBoundary -RationaleContent $strInert
+    Assert-GeneratorCondition -Condition ($strFull.Contains('appendix body') -and -not $strFull.Contains('private duplicate')) -Label 'appendix occurrence determines body'
+
+    $strUnicodeTitle = [string][char]0x96EA
+    $strNoKeyBoundary = $strDeclaration.Replace('Version Requirements', $strUnicodeTitle)
+    $strFull = New-FullPayload -GuideContent ("## " + $strUnicodeTitle) -RationaleContent ($strRationale.Replace($strDeclaration, $strNoKeyBoundary))
+    Assert-GeneratorCondition -Condition ($strFull.Contains('summary body')) -Label 'literal boundary with no key'
+    $strCollisionLeaves = $strRationale.Replace($strZone, "### IDENTITY $strUnicodeTitle`nlater body`n$strZone")
+    $strFull = New-FullPayload -GuideContent $strGuide -RationaleContent $strCollisionLeaves
+    Assert-GeneratorCondition -Condition ($strFull.Contains('later body') -and -not $strFull.Contains('leaf body')) -Label 'last occurrence of a leaf key'
+
+    Assert-FullGuideRefusal -Guide (($strGuideBoundary + "`n") * 100) -Rationale $strRationale -Id 'duplicate-boundary'
+    Assert-FullGuideRefusal -Guide $strBoundaryNavigation -Rationale $strRationale -Id 'missing-boundary'
+    Assert-FullGuideRefusal -Guide ($strGuideBoundary + ' Additional') -Rationale $strRationale -Id 'missing-boundary'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace($strZone, '')) -Id 'missing-declaration'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace($strDeclaration, '')) -Id 'missing-declaration'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace($strDeclaration, $strDeclaration.ToUpperInvariant())) -Id 'malformed-declaration'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace($strDeclaration, ("`n" + $strDeclaration))) -Id 'summary-declaration'
+    $strDuplicateSummary = $strRationale.Replace($strZone, "## Second Summary`n$strDeclaration`nsecond summary body`n$strZone")
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale $strDuplicateSummary -Id 'summary-declaration'
+    $strPostZoneSummary = @($strZone, $strSummaryHeading, $strDeclaration, 'summary body') -join "`n"
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale $strPostZoneSummary -Id 'summary-declaration'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale + "`n" + $strZone) -Id 'duplicate-zone'
+    $intInsideCommand = $strZone.IndexOf('appendices-start', [StringComparison]::Ordinal) + 1
+    $strInvisibleCharacter = [string][char]0x200D
+    $strLookalikeZone = $strZone.Insert($intInsideCommand, $strInvisibleCharacter)
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace($strZone, $strLookalikeZone)) -Id 'malformed-declaration'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace($strZone, "$strZone`nordinary text")) -Id 'zone-location'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace('summary body', '')) -Id 'empty-summary'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace('### IDENTITY', '### ' + $strSummaryTitle)) -Id 'ambiguous-summary-key'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale.Replace('### IDENTITY', '### ' + $strUnicodeTitle)) -Id 'empty-leaf-key'
+    Assert-FullGuideRefusal -Guide ($strGuideBoundary + "`n<!-- RATIONALE: absent -->") -Rationale $strRationale -Id 'missing-rationale-anchor'
+    Assert-FullGuideRefusal -Guide ($strGuideBoundary + "`n<!-- rationale: -->") -Rationale $strRationale -Id 'malformed-marker'
+    Assert-FullGuideRefusal -Guide ($strGuideBoundary + "`n<!-- rationale-toc: ~~~ -->") -Rationale $strRationale -Id 'unclosed-fence'
+    Assert-FullGuideRefusal -Guide ($strGuideBoundary + "`n## APPENDIX") -Rationale $strRationale -Id 'appendix-collision'
+    Assert-FullGuideRefusal -Guide $strGuideBoundary -Rationale ($strRationale + "`n## recovery`nsecond body") -Id 'appendix-collision'
+
+    $strClosingGuide = @('~~~text', '## hidden', ' ~~~', $strGuideBoundary, '~~~') -join "`n"
+    Assert-FullGuideRefusal -Guide $strClosingGuide -Rationale $strRationale -Id 'fence-close-prefix'
+    $strGuideWithFence = @('~~~text', '## hidden', $strZone, $strLegacy, '~~~', $strGuideBoundary, '### IDENTITY') -join "`n"
+    $strFull = New-FullPayload -GuideContent $strGuideWithFence -RationaleContent $strRationale
+    Assert-GeneratorCondition -Condition ($strFull.Contains($strZone) -and $strFull.Contains($strLegacy) -and
+        $strFull.Contains("### IDENTITY`n`nleaf body")) -Label 'fenced commands are literal and cursor recovers'
+
+    $arrRoleFixtures = @(
+        @{ Name = 'backtick in fence info'; Rows = @('```lang`'); Context = 'Guide'; Fault = 'fence-info' },
+        @{ Name = 'unclosed comment'; Rows = @('<!-- ordinary'); Context = 'Guide'; Fault = 'unclosed-comment' },
+        @{ Name = 'single-line comment tail'; Rows = @('<!-- ordinary --> trailing'); Context = 'Guide'; Fault = 'comment-tail' },
+        @{ Name = 'multiline comment tail'; Rows = @('<!-- ordinary', '--> trailing'); Context = 'Guide'; Fault = 'comment-tail' },
+        @{ Name = 'active declaration in guide'; Rows = @($strZone); Context = 'Guide'; Fault = 'reserved-guide' },
+        @{ Name = 'quoted heading'; Rows = @('> ## Title'); Context = 'Guide'; Fault = 'container-heading' },
+        @{ Name = 'list marker'; Rows = @('  ' + $strLegacy); Context = 'Guide'; Fault = 'container-comment' },
+        @{ Name = 'opaque multiline comment'; Rows = @('<!--', '', '### Example', '-->', '## Real'); Context = 'Guide'; Roles = 'Comment Comment Comment Comment H2' },
+        @{ Name = 'multiline reserved token'; Rows = @('<!--', ' full-guide-v1', '-->'); Context = 'Rationale'; Fault = 'multiline-command' },
+        @{ Name = 'nested command'; Rows = @('<!-- ordinary', $strLegacy, '-->'); Context = 'Rationale'; Fault = 'nested-command' },
+        @{ Name = 'active declarations'; Rows = @($strSummaryHeading, $strDeclaration, 'body'); Context = 'Rationale'; Roles = 'H2 Declaration Plain' },
+        @{ Name = 'legacy rationale comment'; Rows = @($strLegacy, '## Real'); Context = 'Rationale'; Roles = 'Comment H2' },
+        @{ Name = 'closing hashes'; Rows = @('## Title ##'); Context = 'Guide'; Fault = 'heading-format' },
+        @{ Name = 'unsupported fence prefix'; Rows = @('>~~~'); Context = 'Guide'; Fault = 'unsupported-fence-prefix' },
+        @{ Name = 'fence prefix dedent'; Rows = @('> ~~~', '', '> ~~~'); Context = 'Guide'; Fault = 'fence-dedent' },
+        @{ Name = 'compact quoted blank'; Rows = @('> ~~~', '>', '> ~~~', '## Real'); Context = 'Fragment'; Roles = 'Fence Literal Fence H2' },
+        @{ Name = 'shorter and other-character closers'; Rows = @('~~~~', ' ~~~', ' ````', '~~~~', '## Real'); Context = 'Guide'; Roles = 'Fence Literal Literal Fence H2' },
+        @{ Name = 'raw declaration'; Rows = @('<!lowercase value>'); Context = 'Guide'; Fault = 'raw-html' },
+        @{ Name = 'unfenced tag-like example'; Rows = @('<Verb>-<Noun>'); Context = 'Guide'; Fault = 'raw-html' },
+        @{ Name = 'raw closing tag'; Rows = @('</tag>'); Context = 'Guide'; Fault = 'raw-html' },
+        @{ Name = 'autolink'; Rows = @('<https://example.test>'); Context = 'Guide'; Roles = 'Plain' }
+    )
+    foreach ($hashtableRoleFixture in $arrRoleFixtures) {
+        Test-FullGuideRoleFixture -Fixture $hashtableRoleFixture
+    }
+
+    $arrOpeningPrefixes = @('', '  ', '> ', '> > ', '>   ')
+    $arrClosingPrefixes = @('', ' ', '  ', '   ', '    ', "`t", '> ', '>  ', '> > ', '> >  ', '>   ', ' > ')
+    foreach ($strContext in @('Guide', 'Rationale', 'Fragment')) {
+        foreach ($strOpen in $arrOpeningPrefixes) {
+            foreach ($strClose in $arrClosingPrefixes) {
+                foreach ($strCharacter in @('~', '`')) {
+                    foreach ($intWidth in @(3, 5)) {
+                        foreach ($intIncrease in @(0, 1)) {
+                            $strFenceRun = $strCharacter * $intWidth
+                            $arrRows = @(
+                                $strOpen + $strFenceRun + 'text'
+                                $strOpen + 'body'
+                                $strClose + ($strCharacter * ($intWidth + $intIncrease)) + " `t"
+                                '## Recovered'
+                                $strLegacy
+                                $strBoundaryNavigation
+                                '### Recovered Leaf'
+                            )
+                            $hashtableRoleFixture = @{ Name = 'fence prefix matrix'; Rows = $arrRows; Context = $strContext }
+                            if ($strOpen -cne $strClose) {
+                                $hashtableRoleFixture.Fault = 'fence-close-prefix'
+                                $hashtableRoleFixture.Closers = @(3, 1)
+                            } else {
+                                $strMarkerRole = if ($strContext -ceq 'Guide') { 'Legacy' } else { 'Comment' }
+                                $hashtableRoleFixture.Roles = 'Fence Literal Fence H2 ' + $strMarkerRole + ' Navigation H3'
+                            }
+                            Test-FullGuideRoleFixture -Fixture $hashtableRoleFixture
+                        }
                     }
-                    Assert-GeneratorCondition -Condition (-not $strMutatedOutput.Contains('body')) -Label 'casing mutation killed'
                 }
             }
         }
-        $script:hashtableLanguage = $hashtableOriginalLanguage.Clone()
-        $script:hashtableLanguage.Composition = 'ExplicitBody'
-        $script:hashtableLanguage.SummaryHeading = 'Executive Summary: Fixture'
-        $script:hashtableLanguage.SummaryAnchor = 'executive-summary-fixture'
-        $script:hashtableLanguage.SummaryBefore = 'Version Requirements'
-        $script:hashtableLanguage.AppendStandalone = $true
-        $strGuide = "# Guide`n- [Version Requirements](#version-requirements)`n`n---`n`n## Version Requirements`n<!-- RATIONALE: identity -->`n<!-- rationale-toc: - [Extra](#extra) -->`n<!-- rationale-anchor: extra -->`n"
-        $strRationale = "## Executive Summary: Fixture`nsummary`n## Group Rationale`n### IDENTITY`nbody`n### Extra`nextra body`n## Recovery`nrecover [guide](STYLE_GUIDE.md)`n## Appendix`nappendix`n"
-        $strFull = New-FullPayload -GuideContent $strGuide -RationaleContent $strRationale
-        Assert-GeneratorCondition -Condition ($strFull.IndexOf('## Executive Summary: Fixture') -lt
-            $strFull.IndexOf('## Version Requirements') -and $strFull.IndexOf('## Recovery') -lt $strFull.IndexOf('## Appendix') -and
-            ([regex]::Matches($strFull, '## Executive Summary: Fixture')).Count -eq 1 -and
-            $strFull.Contains("### Extra`n`nextra body") -and $strFull.Contains("## Version Requirements`nbody") -and
-            -not $strFull.Contains('STYLE_GUIDE.md')) -Label 'marker summary standalone ordering'
-        # Presence comes from all emitted content, not only inferred insertions.
-        $strSummaryToc = '- [Executive Summary: Fixture](#executive-summary-fixture)'
-        $strBoundary = "- [Version Requirements](#version-requirements)`n## Version Requirements`n"
-        $arrSummaryCases = @(
-            @{ Prefix = 'Executive Summary: Fixture is discussed here.'; TocCount = 0; HeadingCount = 1 },
-            @{ Prefix = '## Executive Summary: Fixture'; TocCount = 0; HeadingCount = 1 },
-            @{ Prefix = '<!-- rationale-toc: ' + $strSummaryToc + ' -->'; TocCount = 1; HeadingCount = 1 },
-            @{ Prefix = '<!-- rationale-anchor: executive-summary-fixture -->'; TocCount = 0; HeadingCount = 1 },
-            @{ Prefix = "# Guide`n" + ("`n---`n" * 100); TocCount = 1; HeadingCount = 1 }
-        )
-        foreach ($hashtableCase in $arrSummaryCases) {
-            $strFull = New-FullPayload -GuideContent ($hashtableCase.Prefix + "`n" + ($strBoundary * 100)) -RationaleContent $strRationale
-            Assert-GeneratorCondition -Condition (
-                ([regex]::Matches($strFull, [regex]::Escape($strSummaryToc))).Count -eq $hashtableCase.TocCount -and
-                ([regex]::Matches($strFull, '(?m)^## Executive Summary: Fixture$')).Count -eq $hashtableCase.HeadingCount
-            ) -Label 'summary presence across repeated boundaries'
-        }
-        $boolRejected = $false
-        try {
-            $null = New-FullPayload -GuideContent '<!-- RATIONALE: absent -->' -RationaleContent $strRationale
-        } catch {
-            $boolRejected = $_.Exception.Message -ceq 'missing-rationale-anchor'
-        }
-        Assert-GeneratorCondition -Condition $boolRejected -Label 'missing anchor refusal'
-    } finally {
-        $script:hashtableLanguage = $hashtableOriginalLanguage
-        [Threading.Thread]::CurrentThread.CurrentCulture = $objOriginalCulture
     }
+
+
+    # Each mutant changes one decision in a child scope, leaving the production
+    # function intact for the other cases.
+    $arrMutationCases = @(
+        @{
+            Function = 'Get-FullGuideLineRole'
+            Before = '-not $objCloser.Groups[1].Value.Equals($strFencePrefix, [StringComparison]::Ordinal)'
+            After = '$false'
+            Guide = $strClosingGuide
+            Fault = 'unclosed-fence'
+        },
+        @{
+            Function = 'Get-FullGuideAnchor'
+            Before = '.ToLowerInvariant()'
+            After = '.ToLower()'
+            Guide = $strGuide
+            Fault = 'missing-rationale-anchor'
+        },
+        @{
+            Function = 'New-FullPayload'
+            Before = '$boolExplicitSummary = $objExplicitKeys.Contains($strSummaryKey)'
+            After = '$boolExplicitSummary = $false'
+            Guide = $strLate
+            Fault = ''
+            ExpectedText = 'summary body'
+            Copies = 2
+        },
+        @{
+            Function = 'Get-FullGuideRationale'
+            Before = 'IsAppendix = ($null -ne $hashtableZone)'
+            After = 'IsAppendix = $false'
+            Guide = $strGuide
+            Fault = ''
+            ExpectedText = 'appendix body'
+            Copies = 0
+        }
+    )
+    $objPreviousCulture = [Threading.Thread]::CurrentThread.CurrentCulture
+    try {
+        [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+        foreach ($hashtableMutation in $arrMutationCases) {
+            $strFunction = ($arrFunctions | Where-Object Name -ceq $hashtableMutation.Function).Extent.Text
+            $intMatches = [regex]::Matches($strFunction, [regex]::Escape($hashtableMutation.Before)).Count
+            Assert-GeneratorCondition -Condition ($intMatches -eq 1) -Label 'one mutation site'
+            $strMutant = $strFunction.Replace($hashtableMutation.Before, $hashtableMutation.After)
+            $strMutantOutput = ''
+            $strMutantFault = ''
+            try {
+                $strMutantOutput = & {
+                    . ([scriptblock]::Create($strMutant))
+                    New-FullPayload -GuideContent $hashtableMutation.Guide -RationaleContent $strRationale
+                }
+            } catch {
+                $strMutantFault = [string]$_.Exception.Data['CompositionId']
+            }
+            Assert-GeneratorCondition -Condition ($strMutantFault -ceq $hashtableMutation.Fault) -Label ('mutation result ' + $hashtableMutation.Function)
+            if ($hashtableMutation.ContainsKey('ExpectedText')) {
+                Assert-GeneratorCondition -Condition ([regex]::Matches($strMutantOutput, $hashtableMutation.ExpectedText).Count -eq
+                    $hashtableMutation.Copies) -Label ('placement mutation detected ' + $hashtableMutation.Function)
+            }
+        }
+    } finally {
+        [Threading.Thread]::CurrentThread.CurrentCulture = $objPreviousCulture
+    }
+
+    $strFixtureGuide = Join-Path -Path $strFixture -ChildPath 'STYLE_GUIDE.md'
+    $strFixtureRationale = Join-Path -Path $strFixture -ChildPath 'STYLE_GUIDE_RATIONALE.md'
+    $arrFixtureGuide = [IO.File]::ReadAllBytes($strFixtureGuide)
+    $arrFixtureRationale = [IO.File]::ReadAllBytes($strFixtureRationale)
+    $strPrivateTitle = 'PRIVATE_FIXTURE_TITLE'
+    $strDiagnosticRationale = @('## Summary', $strDeclaration, 'summary', $strZone, ('## ' + $strPrivateTitle), 'appendix') -join "`n"
+    $strCollisionDiagnostic = 'Full guide appendix-collision STYLE_GUIDE_RATIONALE.md:5, STYLE_GUIDE.md:2. Give the appendix a title distinct from the other heading.'
+    $arrDiagnosticCases = @(
+        @{
+            Guide = $strClosingGuide
+            Rationale = $strDiagnosticRationale
+            Diagnostic = 'Full guide fence-close-prefix STYLE_GUIDE.md:3, STYLE_GUIDE.md:1. Close the fence with the opening prefix.'
+        },
+        @{
+            Guide = $strGuideBoundary + "`n## " + $strPrivateTitle
+            Rationale = $strDiagnosticRationale
+            Diagnostic = $strCollisionDiagnostic
+        },
+        @{
+            Guide = $strGuideBoundary + "`n<!-- rationale-toc: ## " + $strPrivateTitle + " -->"
+            Rationale = $strDiagnosticRationale
+            Diagnostic = $strCollisionDiagnostic
+        },
+        @{
+            Guide = '## Version--Requirements'
+            Rationale = $strDiagnosticRationale.Replace('Version Requirements', 'Version--Requirements')
+            Diagnostic = 'Full guide summary-boundary-title STYLE_GUIDE_RATIONALE.md:2. Use a boundary title without leading or trailing whitespace, control characters, angle brackets or consecutive hyphens.'
+        }
+    )
+    try {
+        foreach ($hashtableDiagnostic in $arrDiagnosticCases) {
+            [IO.File]::WriteAllText($strFixtureGuide, $hashtableDiagnostic.Guide, $objEncoding)
+            [IO.File]::WriteAllText($strFixtureRationale, $hashtableDiagnostic.Rationale, $objEncoding)
+            foreach ($boolExplain in @($false, $true)) {
+                $objRun = Invoke-GeneratorFixture -Root $strFixture -ExplainCompositionFailure:$boolExplain
+                Assert-GeneratorCondition -Condition ($objRun.ExitCode -eq 1 -and $objRun.Result.ExitCode -eq 1 -and
+                    $objRun.Result.Overall -ceq 'Failed' -and $objRun.Result.Phase -ceq 'compute-complete-payloads' -and
+                    $objRun.Result.Category -ceq 'validation-failure' -and
+                    $objRun.Result.NativeOutcome -ceq 'System.IO.InvalidDataException') -Label 'native composition refusal contract'
+                $strExpectedStderr = if ($boolExplain) {
+                    $hashtableDiagnostic.Diagnostic + [Environment]::NewLine
+                } else {
+                    ''
+                }
+                Assert-GeneratorCondition -Condition ($objRun.StandardError -ceq $strExpectedStderr) -Label 'safe default and opt-in native diagnostics'
+                Assert-GeneratorByteSequence -Root $strFixture -Golden $hashtableGolden
+            }
+        }
+    } finally {
+        [IO.File]::WriteAllBytes($strFixtureGuide, $arrFixtureGuide)
+        [IO.File]::WriteAllBytes($strFixtureRationale, $arrFixtureRationale)
+    }
+
     $strFence = '`' * 4096
     $strChat = New-ChatPayload -GuideContent ($strFence + "`n")
     Assert-GeneratorCondition -Condition ($strChat.Contains(('`' * 4097) + 'markdown')) -Label 'large fence sizing'
