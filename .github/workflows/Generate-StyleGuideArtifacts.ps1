@@ -13,7 +13,7 @@ and lone CR to LF at the final payload boundary.
 Adds a fixed composition diagnostic to native stderr when composition fails.
 
 .NOTES
-Version: 2.1.20261201.0
+Version: 3.0.20261201.0
 #>
 
 [CmdletBinding(PositionalBinding = $false)]
@@ -22,7 +22,7 @@ param ([switch]$ExplainCompositionFailure)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:strGeneratorVersion = '2.1.20261201.0'
+$script:strGeneratorVersion = '3.0.20261201.0'
 $script:strGeneratorResultSchema = 'StyleGuide.GeneratorResult.v2'
 # BEGIN LANGUAGE DESCRIPTOR
 $script:hashtableLanguage = @{
