@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261201.0
+**Version:** 2.35.20261201.0
 
 ## Metadata
 
@@ -187,6 +187,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Generic collections **MUST** provide specific type T (List[PSCustomObject], not List[object]) → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** Code **MUST NOT** grow PowerShell arrays with `+=` inside accumulation loops; use `System.Collections.Generic.List[T]` when an in-memory collection is required → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** String comparisons for identity, deduplication, or lookup **MUST** use an explicit comparison when the comparison rule affects results; **MUST NOT** rely on PowerShell defaults. Preserve the intended-case-insensitivity exemption and use the exact-comparison examples and target-version conditions in [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity).
+- **[All]** Sorted output from distinct string keys **MUST** use a total order consistent with the consumer's comparison contract. Use a deterministic tie-breaker for distinct keys the primary comparison treats as equal. See [Ordering Distinct String Keys](#ordering-distinct-string-keys).
 
 ### Testing (Quick Reference)
 
@@ -3473,6 +3474,44 @@ $boolSame = ($strLeft -ceq $strRight)
 ```
 
 The example uses `object` because it leaves the value schema open. Use the specific value type when it is known.
+
+---
+
+### Ordering Distinct String Keys
+
+An exact-key collection can retain different strings that compare equal under a linguistic sort. `Sort-Object -CaseSensitive` can distinguish letter case while leaving canonically equivalent Unicode sequences tied. A stable sort preserves input order within a tie, so reversing the input can reverse those keys in the output. [PowerShell sorting](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/sort-object#parameters) and [.NET linguistic comparisons](https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings#linguistic-string-comparisons) describe these behaviors.
+
+An ordinal tie-breaker compares the original UTF-16 code units. Canonical normalization can collapse the two spellings to the same sequence and leave them tied. The tie-breaker only affects pairs the primary comparer treats as equal. The primary comparer still determines the order of other pairs, which can vary with the culture, runtime, and globalization backend. [Ordinal comparison](https://learn.microsoft.com/en-us/dotnet/api/system.stringcomparer.ordinal) and [.NET globalization and ICU](https://learn.microsoft.com/en-us/dotnet/core/extensions/globalization-icu) describe these comparison rules.
+
+When code emits sorted output from string keys that its identity contract treats as distinct, the sort **MUST** define a total order over those keys. State the comparison contract. If the primary comparison can treat distinct keys as equal, use a deterministic tie-breaker.
+
+When the consumer requires ordinal order, use an explicit ordinal comparer. When the consumer requires linguistic order, preserve the primary comparison and resolve ties deterministically. An ordinal comparison of the original keys preserves each exact key's spelling. If the primary comparison ties U+00E9 and U+0065 U+0301, the ordinal tie-breaker puts U+0065 U+0301 first. Use syntax and APIs supported by the declared PowerShell target.
+
+This example targets Windows PowerShell 5.1 and PowerShell 7. It sorts separate copies of the same exact keys. `$arrOrdinalKeys` contains `ABC`, `B`, `Z`, `abc`, U+0065 U+0301, and U+00E9 in that order. `$arrLinguisticKeys` follows the case-sensitive `en-US` comparison for keys it distinguishes and uses ordinal order within each tie.
+
+```powershell
+$strComposed = [string][char]0x00E9
+$strDecomposed = 'e' + [char]0x0301
+$arrKeys = [string[]]@('Z', $strComposed, 'ABC', 'abc', $strDecomposed, 'B')
+
+$objOrdinalComparer = [System.StringComparer]::Ordinal
+$arrOrdinalKeys = [string[]]$arrKeys.Clone()
+[System.Array]::Sort($arrOrdinalKeys, $objOrdinalComparer)
+
+$objCulture = [System.Globalization.CultureInfo]::GetCultureInfo('en-US')
+$objLinguisticComparer = [System.StringComparer]::Create($objCulture, $false)
+$objComparison = [System.Comparison[string]]{
+    param([string]$Left, [string]$Right)
+
+    $intOrder = $objLinguisticComparer.Compare($Left, $Right)
+    if ($intOrder -eq 0) {
+        return $objOrdinalComparer.Compare($Left, $Right)
+    }
+    return $intOrder
+}
+$arrLinguisticKeys = [string[]]$arrKeys.Clone()
+[System.Array]::Sort($arrLinguisticKeys, $objComparison)
+```
 
 ---
 
