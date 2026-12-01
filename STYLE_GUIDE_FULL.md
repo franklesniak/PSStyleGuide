@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261201.0
+**Version:** 2.35.20261201.0
 
 ## Metadata
 
@@ -1445,7 +1445,13 @@ function Get-Example {
 
 All distributable functions and scripts **MUST** include a version number in the `.NOTES` section of their comment-based help. This version number provides critical change tracking and **MUST** follow a strict, `[System.Version]`-compatible format: `Major.Minor.Build.Revision`.
 
-For this section, the **previously published version** means the most recent `.NOTES` version published for the same distributable function or script before this change. In repository work, this is the version already on the branch the change lands on, not an in-progress value produced earlier in the same change. For a brand-new function or script, there is no previously published version.
+Use the **previously published version** of the same distributable function or script as the baseline for this change.
+
+- For repository work, use the `.NOTES` version on the branch where the change lands. Work-in-progress versions from the current change leave this baseline unchanged.
+- Outside repository work, use the most recent identified `.NOTES` version deliberately supplied for consumer use before this change. A private attachment sent for use, a posted download or gist, and a file-share release all count. When you supply a version for use, you **MUST** record which version you supplied so you can determine the baseline for a later update.
+- For a brand-new function or script, there is no previously published version.
+
+Saving or backing up a draft or circulating a copy explicitly labeled as work in progress for review leaves the baseline unchanged and consumes no revision. If you later supply that identified copy for use, evaluate that delivery as a separate publication event.
 
 - **`Major`**: Increment the **Major** version (e.g., `1.0.20251103.0` to `2.0.20251230.0`) **any time a breaking change is introduced**. Breaking changes include:
   - Removing or renaming a function, parameter, or public interface
@@ -1463,11 +1469,18 @@ For this section, the **previously published version** means the most recent `.N
   - Bug fixes that do not require a `Major` or `Minor` version bump
   - Documentation-only updates
 
-| Case | Previously published version | This change | Reason |
+| Event | Previously published version | Version for this change | Result |
 | --- | --- | --- | --- |
-| Same-day update | `1.2.20260619.0` | `1.2.20260619.1` | Same `Major.Minor.Build`, so `N + 1`. |
-| Same-day breaking change | `1.2.20260619.1` | `2.0.20260619.0` | `Major` changed, so reset to `0`. |
-| Next-day update | `1.2.20260619.1` | `1.2.20260620.0` | `Build` date changed, so reset to `0`. |
+| Repeatedly edit a new unsent draft on January 15, 2000 | None | `1.0.20000115.0` | The first intended version stays at revision `0`. |
+| Send the identified file privately as an attachment for use | None | `1.0.20000115.0` | This delivery establishes the baseline. |
+| Supply a same-day formatting-only replacement for use | `1.0.20000115.0` | `1.0.20000115.1` | The same `Major.Minor.Build` requires `N + 1`. |
+| Edit and supply a replacement the next day | `1.0.20000115.1` | `1.0.20000116.0` | The new `Build` resets `Revision` to `0`. |
+| Save, back up, or circulate an explicitly labeled work-in-progress review copy of a same-day update | `1.0.20000116.0` | `1.0.20000116.1` (draft) | The baseline stays at `1.0.20000116.0`. |
+| Make several work-in-progress edits for one same-day repository update | `1.2.20260619.2` on the target branch | `1.2.20260619.3` | Each iteration uses the same target-branch baseline. |
+| Publish a same-day breaking change | `1.2.20260619.3` | `2.0.20260619.0` | The new `Major` resets `Revision` to `0`. |
+| Publish a same-day non-breaking feature | `1.2.20260619.3` | `1.3.20260619.0` | The new `Minor` resets `Revision` to `0`. |
+
+For a standalone release, verify execution or adoption separately when you report either outcome.
 
 **Compliant Example:**
 
@@ -1485,6 +1498,8 @@ The `.NOTES` version is consumed by `[System.Version]` comparison and used as pr
 `Revision` is the lowest-precedence component in the repository's `[System.Version]`-compatible `Major.Minor.Build.Revision` policy. It resets to `0` whenever any higher-order component changes: `Major`, `Minor`, or `Build`. If the previously published version already carries the same `Major.Minor.Build` at revision `N`, the next published same-day update for that same function or script uses `N + 1`. This is repository policy, informed by Semantic Versioning's reset-by-higher-precedence pattern by analogy and applied to the lowest-precedence `System.Version` component.
 
 The **previously published version** is the most recent `.NOTES` version published for that same distributable function or script before the current change. In pull-request workflows, that means the version recorded on the base branch the change merges into. Because the base branch can receive other changes before a pull request merges, evaluate the value when finalizing the change rather than when starting branch work. If automated merge machinery, such as a merge queue, changes the target branch after finalization, treat any resulting provenance drift as follow-up work instead of complicating the author-facing rule. For a brand-new function or script, there is no previously published version, so `Revision` starts at `0`.
+
+Outside repository work, a delivery message that names the version, a retained copy of the sent file with its `.NOTES` version, or a local release note can provide the record of what was supplied. An author can keep that record with ordinary delivery materials.
 
 ---
 
