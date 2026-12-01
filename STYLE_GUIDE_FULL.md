@@ -55,7 +55,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Multi-line method parameters **MUST** have extra indentation → [Multi-line Method Indentation](#multi-line-method-indentation)
 - **[All]** Blank lines **SHOULD** be used sparingly: two around functions, one within → [Blank Line Usage](#blank-line-usage)
 - **[All]** Blank lines **MUST NOT** contain any whitespace (spaces or tabs) → [Blank Line Usage](#blank-line-usage)
-- **[All]** End nonempty text files with exactly one line terminator and apply the repository’s `.ps1` line-ending convention → [Final Newline and Script Line Endings](#final-newline-and-script-line-endings)
+- **[All]** Unless a byte-exact artifact contract applies, nonempty text files **MUST** end with exactly one line terminator. If a repository selects LF or CRLF for `.ps1` files, scripts **SHOULD** follow that convention consistently → [Final Newline and Script Line Endings](#final-newline-and-script-line-endings)
 - **[All]** Lines **MUST NOT** end with trailing whitespace → [Trailing Whitespace](#trailing-whitespace)
 - **[All]** Variables in strings **SHOULD** be delimited with `${}` or `-f` operator → [Variable Delimiting in Strings](#variable-delimiting-in-strings)
 - **[All]** Source `.ps1` files **MUST** be UTF-8 without BOM by default; see [File Encoding](#file-encoding) for the Windows PowerShell/non-ASCII exception
