@@ -5,7 +5,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261201.0
+**Version:** 2.35.20261201.0
 
 ## Metadata
 
@@ -79,8 +79,9 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 ### Documentation and Comments (Quick Reference)
 
-- **[All]** All functions **MUST** have full comment-based help → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
-- **[All]** Comment-based help **MUST** be placed inside function body, above param block → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Functions, script entry points, and distributable scripts **MUST** have full comment-based help with all applicable sections → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Function help **MUST** be placed inside the function body, immediately above the `param` block → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Script-level help **MUST** appear at the top of the file before any `using` statements or parameter declarations → [Script-Level Help Placement](#script-level-help-placement)
 - **[All]** Comment-based help **MUST** use single-line comments (#) with dotted keywords (.SYNOPSIS, .DESCRIPTION, etc.) → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
 - **[v1.0]** Block comments (`<# ... #>`) **MUST NOT** be used — they cause parser errors in PowerShell v1.0; use single-line comments (`#`) instead → [Help Format Options: Comparison](#help-format-options-comparison)
 - **[All]** Comment-based help **MUST** include sections: .SYNOPSIS, .DESCRIPTION, .PARAMETER (one per parameter, if any), .EXAMPLE, .INPUTS, .OUTPUTS, .NOTES → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
@@ -143,6 +144,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[Modern]** `throw "message"` and `throw ("fmt" -f $args)` **MUST NOT** be used in catch blocks intended to rethrow → [Rethrow Anti-Pattern](#rethrow-anti-pattern)
 - **[Modern]** Exception wrapping **SHOULD** use `$PSCmdlet.ThrowTerminatingError()` with the original as `InnerException` → [Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`](#wrapping-exceptions-with-pscmdletthrowterminatingerror)
 - **[Modern]** Variables referenced in `finally` that are assigned in `try` **MUST** be initialized before the `try` block → [Set-StrictMode Considerations for finally Blocks](#set-strictmode-considerations-for-finally-blocks)
+- **[Modern]** In standalone scripts executed in their own scope, `Set-StrictMode -Version Latest` **MUST** be the first executable statement at script scope → [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts)
 - **[Modern]** In files bundled into a module or other aggregate script artifact, `Set-StrictMode -Version Latest` **MUST** be placed at script scope as the first executable statement in the file, after any `#requires` comments, `using` statements, and any script-level `[CmdletBinding()]`/`param` block → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 - **[Modern]** In files intended to be dot-sourced directly into the caller's scope (test fixtures, ad-hoc scripts, build tooling), `Set-StrictMode -Version Latest` **MUST NOT** be placed at script scope; it **MUST** be placed inside the function body (as the first statement in `begin {}` when using a `begin/process/end` layout, or otherwise as the first statement in the function body) → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 
@@ -731,11 +733,13 @@ $strOutputPath = '.\output.txt'
 
 ### Comment-Based Help: Structure and Format
 
-All functions **MUST** include **full comment-based help** using **single-line comments** (`#`) with **dotted keywords** placed **inside the function**, **immediately above the `param` block**.
+All functions, script entry points, and distributable scripts **MUST** include **full comment-based help** using **single-line comments** (`#`) with **dotted keywords**. Illustrative fragments, non-entry-point library source, and disposable fixtures are outside the script-level requirement unless they also serve as script entry points or distributable scripts.
 
-**Required sections**: `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER` (one per declared parameter, if any), `.EXAMPLE` (multiple with input, output, and explanation), `.INPUTS`, `.OUTPUTS` (document all outputs; when integer status codes are used, include full mapping of codes to meanings), `.NOTES` (positional parameters, versioning).
+Function help **MUST** appear **inside the function**, **immediately above the `param` block**. For scripts, follow [Script-Level Help Placement](#script-level-help-placement).
 
-> **Note:** If a function declares no parameters in its `param()` block (excluding implicit common parameters), the `.PARAMETER` section is omitted entirely.
+**Required sections**: `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER` (one per declared parameter, if any), `.EXAMPLE` (multiple with input, output, and explanation), `.INPUTS`, `.OUTPUTS` (document all outputs; when integer status codes are used, include full mapping of codes to meanings), `.NOTES` (positional parameters, [versioning](#function-and-script-versioning)).
+
+> **Note:** If a function or script declares no parameters (excluding implicit common parameters), omit the `.PARAMETER` section.
 
 **Example of complete help block** (from [`ConvertFrom-ExampleText`](#positional-parameter-support)):
 
@@ -817,6 +821,35 @@ All functions **MUST** include **full comment-based help** using **single-line c
 > positional and at which positions. See
 > [Positional Parameter Support](#positional-parameter-support) for full
 > guidance.
+
+### Script-Level Help Placement
+
+Script-level help **MUST** appear at the top of the file. Only comments and empty lines **MAY** precede it. If a non-help comment precedes the help, including a `#requires` directive, there **MUST** be at least one empty line between that comment and the help. Top-of-file placement keeps the help in place when a signature block occupies the end of the file.
+
+Any `using` statements supported by the target runtime **MUST** follow the help and precede the script's parameter attributes and `param` block. If a function declaration immediately follows the help, there **MUST** be at least two empty lines between the help and the declaration so PowerShell attaches the help to the script. Count only empty lines. A line containing `#` is a comment.
+
+This fragment shows header order with `using namespace` on a host that supports it. The last line illustrates [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts).
+
+```powershell
+#requires -Version 5.1
+
+# .SYNOPSIS
+# Reads example data.
+#
+# .DESCRIPTION
+# Reads records from the example source.
+#
+# .NOTES
+# Version: 1.0.20000115.0
+
+using namespace System.Text
+
+[CmdletBinding()]
+[OutputType([string])]
+param ()
+
+Set-StrictMode -Version Latest
+```
 
 ### Comment-Based Help Spacing
 
@@ -2298,6 +2331,10 @@ try {
 In this example, `$objResource` is initialized to `$null` before the `try` block. If `[SomeDisposable]::Create()` throws before the assignment completes, the `finally` block can safely check `$null -ne $objResource` without triggering a `Set-StrictMode` violation.
 
 ---
+
+### Set-StrictMode Placement for Standalone Scripts
+
+**[Modern]** A standalone `.ps1` script intended to be executed in its own scope, such as by path (`.\Example.ps1`) or with the call operator (`& .\Example.ps1`), **MUST** put `Set-StrictMode -Version Latest` at script scope as its first executable statement. Place it after the file header, including any `#requires` directives, help, supported `using` statements, parameter attributes, and `param` block. See the [script header example](#script-level-help-placement).
 
 ### Set-StrictMode Placement for Dot-Sourced Files
 

@@ -29,6 +29,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Summary: Naming as Defensive Architecture](#summary-naming-as-defensive-architecture)
 - [Documentation Rationale](#documentation-rationale)
   - [Overview of Documentation Philosophy](#overview-of-documentation-philosophy)
+  - [Script-Level Help Placement](#script-level-help-placement)
   - [Comment-Based Help Spacing](#comment-based-help-spacing)
   - [Parameter Documentation Placement: Strategic Choice](#parameter-documentation-placement-strategic-choice)
   - [Help Format Options: Comparison](#help-format-options-comparison)
@@ -276,6 +277,14 @@ Every function—**including nested private helpers**—receives **identical tre
 3. **Code reviewers** (via complete behavioral contracts)
 
 ---
+
+### Script-Level Help Placement
+
+> For the rules and a header example, see [Script-Level Help Placement](STYLE_GUIDE.md#script-level-help-placement) in the main guide.
+
+An empty line separates leading non-help comments from the help topic. When a function declaration follows the help directly, two empty lines distinguish script help from help attached to the function. A line containing only `#` still belongs to the contiguous comment block. PowerShell can treat an adjacent directive after single-line help as part of the final help section. Keeping a leading `#requires` directive above the help and separated by an empty line avoids this. [Microsoft guidance on comment-based help](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comment_based_help?view=powershell-5.1)
+
+PowerShell allows comments above `using` statements, so script help can lead while `using` still precedes the parameter block. An Authenticode signature occupies the end of a signed script. Placing help in the header works with that layout. [Using statement order](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_using?view=powershell-5.1) · [Microsoft guidance on signing scripts](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-5.1)
 
 ### Comment-Based Help Spacing
 
