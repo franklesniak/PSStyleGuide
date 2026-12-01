@@ -7,7 +7,7 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.33.20261201.0
+**Version:** 2.34.20261201.0
 
 ## Metadata
 
@@ -19,14 +19,16 @@ description: "PowerShell coding standards"
 ## Applicability and Portability
 
 - This guide is self-contained and intended for standalone use or vendoring into another repository.
-- Apply each requirement according to its scope tag and any explicit conditions.
+- Use each item's scope tag and any explicit conditions to determine when it applies.
 - Requirements tied to an optional toolchain, file type, or repository feature apply when the adopting project uses or intentionally adopts that surface.
-- Additional repository-wide instructions in the adopting repository continue to apply; this guide creates no exception to them.
+- Applicable repository-wide instructions remain in force. This guide grants no exception to those instructions.
 - Resolve actual conflicts through the adopting repository's documented precedence rules.
 
 ## Keywords
 
-Per [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119): **MUST** / **SHALL** / **REQUIRED** = absolute requirement; **MUST NOT** / **SHALL NOT** = absolute prohibition; **SHOULD** / **RECOMMENDED** = strong recommendation (deviations require justification); **SHOULD NOT** / **NOT RECOMMENDED** = strong discouragement; **MAY** / **OPTIONAL** = truly optional.
+Use the meanings in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119). **MUST**, **SHALL**, and **REQUIRED** express an absolute requirement. **MUST NOT** and **SHALL NOT** express an absolute prohibition. **SHOULD** and **RECOMMENDED** express a strong recommendation. **SHOULD NOT** and **NOT RECOMMENDED** express strong discouragement. **MAY** and **OPTIONAL** leave the choice open.
+
+Departures from a **SHOULD** or **RECOMMENDED** practice require justification.
 
 <!-- rationale-anchor: keywords-extended-explanation -->
 
