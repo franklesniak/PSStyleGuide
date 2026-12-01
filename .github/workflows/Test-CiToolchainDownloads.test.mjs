@@ -3,16 +3,38 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { adaptedArguments, archiveInput, complete, declarations, digest, foundationTar,
   linuxCases, once, options, ordinary, ordinaryNativeTool, originalArguments, readBounded, readNativeToolBounded, verifySuite, windowsCases,
-  assertCurlWitness, assertRetryAfterRefusal, cancelOwnedChild, observeNativeChild, readCurlWitness } from './CiToolchainDownloadFixtures.mjs';
+  assertCurlWitness, assertRetryAfterRefusal, cancelOwnedChild, observeNativeChild, readCurlWitness,
+  repositoryOrigin, repositorySlug } from './CiToolchainDownloadFixtures.mjs';
 import { endpoint, instrument, withDownloadEndpoint } from './Test-CiToolchainDownloads.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const pins = declarations(root);
+
+test('fixture identity: fixed slug and bare HTTPS origin are independent of working directory and ambient identity', t => {
+  assert.equal(repositoryOrigin, `https://github.com/${repositorySlug}`);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fixture-identity-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const workspace = path.join(directory, 'other-workspace');
+  fs.mkdirSync(workspace);
+  const moduleUrl = new URL('./CiToolchainDownloadFixtures.mjs', import.meta.url).href;
+  const decoySlug = repositorySlug === 'fixture-owner/other-repository' ? 'fixture-owner/alternate-repository' : 'fixture-owner/other-repository';
+  const result = spawnSync(process.execPath, ['--input-type=module', '-', moduleUrl], {
+    cwd: directory,
+    env: { ...process.env, GITHUB_REPOSITORY: decoySlug, GITHUB_WORKSPACE: workspace },
+    input: 'const { repositorySlug, repositoryOrigin } = await import(process.argv[2]); console.log(JSON.stringify({ repositorySlug, repositoryOrigin }));',
+    encoding: 'utf8', timeout: 10000, windowsHide: true,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { repositorySlug, repositoryOrigin });
+});
 
 const changedStat = (value, changes) => Object.assign(Object.create(Object.getPrototypeOf(value)), value, changes);
 
