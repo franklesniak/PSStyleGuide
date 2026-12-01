@@ -1838,6 +1838,16 @@ repository/
 
 > **Note:** The selected test host floor is Windows PowerShell 5.1 with .NET Framework 4.6.2 or later, or PowerShell 7.4 or later. This host requirement does not change the declared runtime targets of the scripts under test.
 
+### Why Module Tests Verify the Intended Copy
+
+> For the actionable rule, see [Module Identity in Tests](STYLE_GUIDE.md#module-identity-in-tests) in the main guide.
+
+A name-only import can choose an installed copy from `PSModulePath`. A path import can add another copy even with `-Force`. For a simple module name, Pester 6.2.0 enumerates all loaded copies by name, filters to script and manifest modules, and refuses zero or multiple compatible matches. Verifying one compatible copy and matching it to an independently expected artifact also detects the sole wrong copy. Checking the module base helps identify the layout. The exact file check distinguishes two files in one directory, and comparing module objects ties the returned import, loaded scope, and exported command to the same instance. [Pester 6.2.0 module resolution](https://github.com/pester/Pester/blob/6.2.0/src/functions/InModuleScope.ps1#L185-L282)
+
+The public result exercises the interface consumers use. A private assertion can distinguish which copy the internal scope actually ran and provide a focused check for behavior that the public contract cannot isolate. Supplying the input explicitly keeps that assertion independent of the test script's caller scope. [Pester `InModuleScope` parameters](https://pester.dev/docs/commands/InModuleScope)
+
+Selective removal in a suite-owned session can clear conflicting commands while keeping other modules in place. The process can still hold an assembly or a class definition imported earlier. In particular, an existing caller can keep constructing the old PowerShell class after a later import supplies commands that construct the new class with the same name. Command identity and type identity therefore require separate checks when the test relies on types. A fresh process establishes a new type-loading context. [Microsoft `Remove-Module` documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/remove-module?view=powershell-7.5) · [Microsoft class reloading guidance](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_classes?view=powershell-7.5#load-newly-changed-code-during-development)
+
 ### PSScriptAnalyzer CI Diagnostic Output
 
 > For the actionable rule, see [PSScriptAnalyzer CI Diagnostic Output](STYLE_GUIDE.md#psscriptanalyzer-ci-diagnostic-output) in the main guide.

@@ -5,7 +5,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261201.0
+**Version:** 2.35.20261201.0
 
 ## Metadata
 
@@ -188,6 +188,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Tests asserting property names on `[pscustomobject]` **MUST** use order-insensitive comparisons → [Testing Property Names on PSCustomObject](#testing-property-names-on-pscustomobject)
 - **[All]** Tests asserting strongly-typed array properties **MUST** check non-emptiness first, then assert the exact array type with `-is`; **MUST NOT** permit `[object[]]` fallback → [Testing Strongly-Typed Array Properties](#testing-strongly-typed-array-properties)
 - **[All]** Test `BeforeAll` dot-sourcing **MUST** use the `Split-Path` + `Join-Path` two-step pattern; multi-segment `Join-Path` forms **MUST NOT** be used → [Test File Dot-Sourcing Pattern](#test-file-dot-sourcing-pattern)
+- **[All]** Module tests **SHOULD** load the intended artifact by an explicit path and verify its identity. Name-based internal scope **MUST NOT** silently select another copy → [Module Identity in Tests](#module-identity-in-tests)
 - **[All]** Tests iterating a returned collection with `foreach` **MUST** assert non-emptiness before the loop → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
 - **[All]** Tests accessing specific indices of a returned collection **MUST** assert count before any indexed access → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
 - **[All]** Tests asserting that a call does not throw **MUST** use `{ ... } | Should -Not -Throw` and **MUST NOT** rely on `try/catch` plus negated assertions on exception text → [Asserting Successful Execution With Should -Not -Throw](#asserting-successful-execution-with-should--not--throw)
@@ -2808,6 +2809,90 @@ BeforeAll {
 
 - Multi-segment `Join-Path` forms such as `Join-Path $PSScriptRoot '..' 'src' 'FunctionName.ps1'` rely on the `-AdditionalChildPath` parameter, which was introduced in PowerShell 6.0 and is **not available** in Windows PowerShell 5.1. Test files **MUST NOT** use this form.
 - For consistency and canonical style in test files, `$PSScriptRoot`-anchored `..` path forms such as `$PSScriptRoot/../src/...` or `Join-Path -Path $PSScriptRoot -ChildPath '../src/...'` **MUST NOT** be used; use the explicit parent-resolution pattern instead.
+
+---
+
+### Module Identity in Tests
+
+**[All]** A module test **SHOULD** import its intended source, build output, or installed artifact by explicit path. State which artifact the suite targets. For source and build output, use `$PSScriptRoot`, `Split-Path`, and two-argument `Join-Path` to derive paths from the documented test layout. Establish the expected artifact independently of the import candidate and the module it returns. Check the returned `PSModuleInfo` against the expected module base and file. A manifest that loads a root `.psm1` can report that root file in `Path`. Resolve the expected manifest and root according to the known artifact layout. Compare normalized absolute filesystem paths using the fixture filesystem's case rules. A directory match alone is insufficient.
+
+Prefer a fresh test process if another copy may already be loaded. In a reusable session the suite deliberately owns, remove only the conflicting module objects and account for suite-owned state. Repeat the identity checks after import. Refuse an uncontrolled conflict and preserve unrelated modules and caller-owned state. Removing module commands can leave assemblies and PowerShell class definitions loaded. Start a fresh process if the intended artifact needs different definitions. A reusable session **MUST NOT** proceed while the intended type identity remains uncertain.
+
+When entering a module by name with `InModuleScope`, the test **MUST NOT** proceed unless exactly one compatible script or manifest module resolves to the intended artifact. Nested-module notation selects a module hierarchy and still resolves the root by name. Use internal scope for a justified private check and retain tests of exported behavior. Supply external values using `-Parameters` or `-ArgumentList` because ordinary surrounding variables do not automatically enter module scope. Verify the exported command's `Module` in the scope that calls it. Keep module state stable between setup and use, or repeat the checks at the call site.
+
+This Pester 6.2.0 example uses a fresh, dedicated process. The test is in `tests/`. Its fixed source fixture is `source/MyModule.psd1` with root `source/MyModule.psm1` in the same directory. The fixture's export `Get-MyModuleValue` returns `source-public` and its private `Get-MyModulePrivateValue` returns `source-private`. The private result distinguishes the scope of this fixture from another copy. The comparison assumes ordinary case-insensitive Windows or case-sensitive Unix fixture directories with no links. Use the actual filesystem's case rules and account for links if the fixture permits them.
+
+```powershell
+Describe 'MyModule source artifact' {
+    BeforeAll {
+        $strFixtureRoot = Split-Path -Path $PSScriptRoot -Parent
+        $strSourceDirectory = Join-Path -Path $strFixtureRoot -ChildPath 'source'
+        $strExpectedModuleBase = (Resolve-Path -LiteralPath $strSourceDirectory -ErrorAction Stop).ProviderPath
+        $strExpectedRootPath = (Resolve-Path -LiteralPath (Join-Path -Path $strExpectedModuleBase -ChildPath 'MyModule.psm1') -ErrorAction Stop).ProviderPath
+        $strImportPath = (Resolve-Path -LiteralPath (Join-Path -Path $strSourceDirectory -ChildPath 'MyModule.psd1') -ErrorAction Stop).ProviderPath
+        $objPathComparison = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+            [System.StringComparison]::OrdinalIgnoreCase
+        } else {
+            [System.StringComparison]::Ordinal
+        }
+
+        $arrConflicts = @(Get-Module -Name 'MyModule' -All -ErrorAction Stop)
+        if ($arrConflicts.Count -ne 0) {
+            throw 'Start this module suite in a fresh test process.'
+        }
+        $arrImportedModules = @(Import-Module -Name $strImportPath -PassThru -ErrorAction Stop)
+        $arrCompatibleModules = @(Get-Module -Name 'MyModule' -All -ErrorAction Stop | Where-Object { $_.ModuleType -in 'Script', 'Manifest' })
+        if ($arrCompatibleModules.Count -ne 1) {
+            throw 'Expected one compatible loaded MyModule copy.'
+        }
+        if ($arrImportedModules.Count -ne 1) {
+            throw 'Expected one module object from Import-Module.'
+        }
+        $objUnderTest = $arrImportedModules[0]
+        $objLoadedModule = $arrCompatibleModules[0]
+        if (-not [object]::ReferenceEquals($objUnderTest, $objLoadedModule)) {
+            throw 'The compatible loaded copy is not the returned module.'
+        }
+        $strLoadedRootPath = (Resolve-Path -LiteralPath $objLoadedModule.Path -ErrorAction Stop).ProviderPath
+        $strLoadedModuleBase = (Resolve-Path -LiteralPath $objLoadedModule.ModuleBase -ErrorAction Stop).ProviderPath
+        if (-not [string]::Equals($strLoadedRootPath, $strExpectedRootPath, $objPathComparison) -or
+            -not [string]::Equals($strLoadedModuleBase, $strExpectedModuleBase, $objPathComparison)) {
+            throw 'The loaded MyModule copy is not the expected source artifact.'
+        }
+    }
+
+    It 'Gets the source value through the exported command' {
+        # Arrange
+        $objExportedCommand = Get-Command -Name 'Get-MyModuleValue' -ErrorAction Stop
+        if (-not [object]::ReferenceEquals($objExportedCommand.Module, $objUnderTest)) {
+            throw 'The exported command is not from the intended MyModule copy.'
+        }
+
+        # Act
+        $strActualValue = & $objExportedCommand
+
+        # Assert
+        $strActualValue | Should -BeExactly 'source-public'
+    }
+
+    It 'Gets the private source value with explicit test data' {
+        # Arrange
+        $strSuffix = 'probe'
+
+        # Act
+        $strActualValue = InModuleScope -ModuleName 'MyModule' -Parameters @{ Suffix = $strSuffix } -ScriptBlock {
+            param([string] $Suffix)
+
+            '{0}-{1}' -f (Get-MyModulePrivateValue), $Suffix
+        }
+
+        # Assert
+        $strActualValue | Should -BeExactly 'source-private-probe'
+    }
+}
+```
+
+<!-- RATIONALE: why-module-tests-verify-the-intended-copy -->
 
 ---
 
