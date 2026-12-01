@@ -2814,13 +2814,15 @@ BeforeAll {
 
 ### Module Identity in Tests
 
-**[All]** A module test **SHOULD** import its intended source, build output, or installed artifact by explicit path. State which artifact the suite targets. For source and build output, use `$PSScriptRoot`, `Split-Path`, and two-argument `Join-Path` to derive paths from the documented test layout. Establish the expected artifact independently of the import candidate and the module it returns. Check the returned `PSModuleInfo` against the expected module base and file. A manifest that loads a root `.psm1` can report that root file in `Path`. Resolve the expected manifest and root according to the known artifact layout. Compare normalized absolute filesystem paths using the fixture filesystem's case rules. A directory match alone is insufficient.
+**[All]** A module test **SHOULD** import its intended source, build output, or installed artifact by explicit path. State which artifact the suite targets. For source and build output, use `$PSScriptRoot`, `Split-Path`, and two-argument `Join-Path` to derive paths from the documented test layout. Establish the expected artifact independently of the import candidate and the module it returns. Check the returned `PSModuleInfo` against the expected module base and file. Compare normalized absolute filesystem paths using the fixture filesystem's case rules. A directory match alone is insufficient.
+
+When the intended artifact is a manifest, import the expected `.psd1` by path. If the suite accepts a separate import candidate, compare its normalized path with the expected manifest path before import. A manifest that loads a root `.psm1` can report that root file in `Path`. Check the manifest's declared root against the known layout and verify the loaded module's root file, GUID, and version against the expected artifact.
 
 Prefer a fresh test process if another copy may already be loaded. In a reusable session the suite deliberately owns, remove only the conflicting module objects and account for suite-owned state. Repeat the identity checks after import. Refuse an uncontrolled conflict and preserve unrelated modules and caller-owned state. Removing module commands can leave assemblies and PowerShell class definitions loaded. Start a fresh process if the intended artifact needs different definitions. A reusable session **MUST NOT** proceed while the intended type identity remains uncertain.
 
 When entering a module by name with `InModuleScope`, the test **MUST NOT** proceed unless exactly one compatible script or manifest module resolves to the intended artifact. Nested-module notation selects a module hierarchy and still resolves the root by name. Use internal scope for a justified private check and retain tests of exported behavior. Supply external values using `-Parameters` or `-ArgumentList` because ordinary surrounding variables do not automatically enter module scope. Verify the exported command's `Module` in the scope that calls it. Keep module state stable between setup and use, or repeat the checks at the call site.
 
-This Pester 6.2.0 example uses a fresh, dedicated process. The test is in `tests/`. Its fixed source fixture is `source/MyModule.psd1` with root `source/MyModule.psm1` in the same directory. The fixture's export `Get-MyModuleValue` returns `source-public` and its private `Get-MyModulePrivateValue` returns `source-private`. The private result distinguishes the scope of this fixture from another copy. The comparison assumes ordinary case-insensitive Windows or case-sensitive Unix fixture directories with no links. Use the actual filesystem's case rules and account for links if the fixture permits them.
+This Pester 6.2.0 example uses a fresh, dedicated process. The test is in `tests/`. Its static fixture `source/MyModule.psd1` declares `RootModule = 'MyModule.psm1'`, `GUID = '4d44cd2a-c988-43c4-9ea3-ecf5801e7dca'`, and `ModuleVersion = '1.2.3'`. The root file is in the same directory. The fixture's export `Get-MyModuleValue` returns `source-public` and its private `Get-MyModulePrivateValue` returns `source-private`. The private result distinguishes the scope of this fixture from another copy. The comparison assumes ordinary case-insensitive Windows or case-sensitive Unix fixture directories with no links. Use the actual filesystem's case rules and account for links if the fixture permits them.
 
 ```powershell
 Describe 'MyModule source artifact' {
@@ -2828,19 +2830,33 @@ Describe 'MyModule source artifact' {
         $strFixtureRoot = Split-Path -Path $PSScriptRoot -Parent
         $strSourceDirectory = Join-Path -Path $strFixtureRoot -ChildPath 'source'
         $strExpectedModuleBase = (Resolve-Path -LiteralPath $strSourceDirectory -ErrorAction Stop).ProviderPath
-        $strExpectedRootPath = (Resolve-Path -LiteralPath (Join-Path -Path $strExpectedModuleBase -ChildPath 'MyModule.psm1') -ErrorAction Stop).ProviderPath
-        $strImportPath = (Resolve-Path -LiteralPath (Join-Path -Path $strSourceDirectory -ChildPath 'MyModule.psd1') -ErrorAction Stop).ProviderPath
+        $strExpectedRootName = 'MyModule.psm1'
+        $strExpectedRootPath = (Resolve-Path -LiteralPath (Join-Path -Path $strExpectedModuleBase -ChildPath $strExpectedRootName) -ErrorAction Stop).ProviderPath
+        $strExpectedManifestPath = (Resolve-Path -LiteralPath (Join-Path -Path $strExpectedModuleBase -ChildPath 'MyModule.psd1') -ErrorAction Stop).ProviderPath
         $objPathComparison = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
             [System.StringComparison]::OrdinalIgnoreCase
         } else {
             [System.StringComparison]::Ordinal
         }
 
+        $hashtableExpectedManifest = Import-PowerShellDataFile -LiteralPath $strExpectedManifestPath -ErrorAction Stop
+        if (-not [string]::Equals($hashtableExpectedManifest.RootModule, $strExpectedRootName, $objPathComparison)) {
+            throw 'The source manifest must declare MyModule.psm1 as its root.'
+        }
+        $guidExpectedModule = [guid]::Empty
+        $versionExpectedModule = $null
+        if (-not [guid]::TryParse($hashtableExpectedManifest.GUID, [ref] $guidExpectedModule) -or
+            $guidExpectedModule -eq [guid]::Empty -or
+            -not [version]::TryParse($hashtableExpectedManifest.ModuleVersion, [ref] $versionExpectedModule) -or
+            $versionExpectedModule -eq [version]'0.0') {
+            throw 'The source manifest must declare a nonempty GUID and a nondefault module version.'
+        }
+
         $arrConflicts = @(Get-Module -Name 'MyModule' -All -ErrorAction Stop)
         if ($arrConflicts.Count -ne 0) {
             throw 'Start this module suite in a fresh test process.'
         }
-        $arrImportedModules = @(Import-Module -Name $strImportPath -PassThru -ErrorAction Stop)
+        $arrImportedModules = @(Import-Module -Name $strExpectedManifestPath -PassThru -ErrorAction Stop)
         $arrCompatibleModules = @(Get-Module -Name 'MyModule' -All -ErrorAction Stop | Where-Object { $_.ModuleType -in 'Script', 'Manifest' })
         if ($arrCompatibleModules.Count -ne 1) {
             throw 'Expected one compatible loaded MyModule copy.'
@@ -2858,6 +2874,9 @@ Describe 'MyModule source artifact' {
         if (-not [string]::Equals($strLoadedRootPath, $strExpectedRootPath, $objPathComparison) -or
             -not [string]::Equals($strLoadedModuleBase, $strExpectedModuleBase, $objPathComparison)) {
             throw 'The loaded MyModule copy is not the expected source artifact.'
+        }
+        if ($objLoadedModule.Guid -ne $guidExpectedModule -or $objLoadedModule.Version -ne $versionExpectedModule) {
+            throw 'The loaded MyModule GUID or version differs from the source manifest.'
         }
     }
 
