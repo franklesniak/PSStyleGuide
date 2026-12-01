@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync,
-  linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+import { chmodSync, closeSync, constants, cpSync, existsSync, fstatSync,
+  linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync,
   readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, posix as pathPosix } from 'node:path';
@@ -12,6 +12,244 @@ import test from 'node:test';
 const workflow = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(workflow, 'Get-SupplyFreezeDigest.mjs'), 'utf8');
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+const EXPECTATIONS_LIMIT = 64 * 1024;
+const OBJECT_ID = /^[0-9a-f]{40}$/u;
+const DIGEST = /^[0-9a-f]{64}$/u;
+const MANIFEST_PIN_TYPES = {
+  REVIEWED_PACKAGE_SHA256: DIGEST,
+  REVIEWED_LOCK_SHA256: DIGEST,
+  REVIEWED_PACKAGE_BLOB: OBJECT_ID,
+  REVIEWED_LOCK_BLOB: OBJECT_ID,
+};
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function exactKeys(value, keys, subject) {
+  assert.ok(isRecord(value) && Object.keys(value).length === keys.length
+    && keys.every((key) => Object.hasOwn(value, key)), `invalid ${subject} keys`);
+}
+
+function boundedInteger(value, minimum, maximum, subject) {
+  assert.ok(Number.isSafeInteger(value) && value >= minimum && value <= maximum,
+    `invalid ${subject} integer`);
+}
+
+function boundedList(value, minimum, maximum, subject) {
+  assert.ok(Array.isArray(value) && value.length >= minimum && value.length <= maximum,
+    `invalid ${subject} list`);
+}
+
+function matches(value, pattern, subject) {
+  assert.ok(typeof value === 'string' && pattern.exec(value)?.[0] === value, `invalid ${subject}`);
+}
+
+function assertDistinct(values, subject) {
+  assert.equal(new Set(values).size, values.length, `duplicate ${subject}`);
+}
+
+function parseExpectations(bytes) {
+  assert.ok(bytes.length <= EXPECTATIONS_LIMIT, 'historical expectations exceed 64 KiB');
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  const data = JSON.parse(text);
+  // Scan all complete strings after strict parsing. Only member names can precede a colon.
+  const declaredMembers = Array.from(text.matchAll(/"(?:[^"\\]|\\[\s\S])*"([ \t\r\n]*:)?/gu))
+    .filter((token) => token[1]).length;
+  const pending = [data];
+  let survivingMembers = 0;
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (isRecord(value)) survivingMembers += Object.keys(value).length;
+    if (isRecord(value) || Array.isArray(value)) {
+      for (const child of Object.values(value)) pending.push(child);
+    }
+  }
+  assert.equal(declaredMembers, survivingMembers, 'duplicate historical expectations member');
+  return data;
+}
+
+function loadExpectations() {
+  const path = join(realpathSync(workflow), 'Get-SupplyFreezeDigest.test.expectations.json');
+  const entry = lstatSync(path);
+  assert.ok(entry.isFile(), 'historical expectations must be a regular sibling file');
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = fstatSync(fd);
+    assert.ok(opened.isFile() && opened.dev === entry.dev && opened.ino === entry.ino,
+      'historical expectations file changed during open');
+    assert.ok(opened.size <= EXPECTATIONS_LIMIT, 'historical expectations exceed 64 KiB');
+    const bytes = Buffer.alloc(EXPECTATIONS_LIMIT + 1);
+    let size = 0;
+    while (size < bytes.length) {
+      const count = readSync(fd, bytes, size, bytes.length - size, null);
+      if (count === 0) break;
+      size += count;
+    }
+    const data = parseExpectations(bytes.subarray(0, size));
+    validateExpectations(data);
+    return data;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function validateProjection(projection) {
+  let leaves = 0;
+  function visit(record, depth) {
+    assert.ok(isRecord(record) && depth <= 8, 'invalid expected projection object or depth');
+    const entries = Object.entries(record);
+    assert.ok(entries.length > 0, 'empty expected projection object');
+    for (const [key, value] of entries) {
+      matches(key, /^[A-Za-z_][A-Za-z0-9_]{0,63}$/u, 'expected projection member');
+      assert.ok(!['__proto__', 'prototype', 'constructor'].includes(key),
+        'invalid expected projection member');
+      if (isRecord(value)) {
+        visit(value, depth + 1);
+      } else {
+        assert.ok(typeof value === 'boolean'
+          || (typeof value === 'string' && value.length > 0 && value.length <= 1024),
+        'invalid expected projection leaf');
+        leaves += 1;
+        assert.ok(leaves <= 64, 'expected projection exceeds 64 leaves');
+      }
+    }
+  }
+  visit(projection, 1);
+}
+
+function assertProjection(expected, actual, path = 'supplyFreeze') {
+  assert.ok(isRecord(actual), `expected object at ${path}`);
+  for (const [key, value] of Object.entries(expected)) {
+    const member = `${path}.${key}`;
+    assert.ok(Object.hasOwn(actual, key), `missing own member ${member}`);
+    if (isRecord(value)) {
+      assertProjection(value, actual[key], member);
+    } else {
+      assert.equal(actual[key], value, `unexpected value at ${member}`);
+    }
+  }
+}
+
+function validateExpectations(data) {
+  exactKeys(data, ['version', 'name', 'schema', 'tupleDigest', 'manifestPins', 'methodDocument',
+    'remote', 'history', 'omissions', 'verifierControls', 'success', 'acquisitionCalls',
+    'offlineCalls', 'nativeFailureCalls', 'wrongPathBlobCall', 'finalReadCall', 'expectedProjection'],
+  'historical expectations');
+  assert.equal(data.version, 1, 'unknown historical expectations version');
+  const label = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
+  matches(data.name, label, 'case label');
+  matches(data.schema, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u, 'schema identifier');
+  matches(data.tupleDigest, DIGEST, 'tuple digest');
+  matches(data.methodDocument, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.md$/u, 'method document basename');
+  matches(data.remote, /^https:\/\/[A-Za-z0-9.-]+(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)+\.git$/u,
+    'canonical HTTPS remote');
+  assert.ok(data.remote.length <= 1024 && new URL(data.remote).href === data.remote,
+    'invalid canonical HTTPS remote');
+  matches(data.success, /^[^\p{Cc}\u2028\u2029]{1,1024}\n$/u, 'success marker and terminal newline');
+  exactKeys(data.manifestPins, Object.keys(MANIFEST_PIN_TYPES), 'working-byte pins');
+  for (const [name, pattern] of Object.entries(MANIFEST_PIN_TYPES)) {
+    matches(data.manifestPins[name], pattern, name);
+  }
+
+  boundedList(data.history, 1, 64, 'history');
+  for (const group of data.history) {
+    exactKeys(group, ['commit', 'blobs'], 'history group');
+    matches(group.commit, OBJECT_ID, 'history commit');
+    boundedList(group.blobs, 1, 64, 'history blobs');
+    for (const blob of group.blobs) matches(blob, OBJECT_ID, 'history blob');
+  }
+  assert.equal(data.history[0].blobs.length, 2, 'baseline history must contain the ordered pair');
+  const blobs = data.history.flatMap((group) => group.blobs);
+  boundedList(blobs, 2, 64, 'all history blobs');
+  assertDistinct([...data.history.map((group) => group.commit), ...blobs], 'history identity');
+
+  const lastGroup = data.history.length - 1;
+  boundedList(data.omissions, lastGroup > 0 ? data.history.length : 0, data.history.length,
+    'omission groups');
+  for (const omission of data.omissions) {
+    exactKeys(omission, ['group', 'label'], 'omission');
+    boundedInteger(omission.group, 0, lastGroup, 'omission group');
+    matches(omission.label, label, 'omission label');
+    assert.ok(!['absent', 'trees', 'complete'].includes(omission.label.toLowerCase()),
+      'reserved omission label');
+  }
+  assertDistinct(data.omissions.map((omission) => omission.group), 'omission group');
+  assertDistinct(data.omissions.map((omission) => omission.label.toLowerCase()), 'omission label');
+
+  boundedList(data.verifierControls, 1, 64, 'verifier controls');
+  const targets = [];
+  for (const control of data.verifierControls) {
+    assert.ok(isRecord(control) && ['commit', 'blob', 'sha256', 'length'].includes(control.kind),
+      'invalid verifier control kind');
+    const { kind, group, value, blob } = control;
+    const scalar = kind === 'sha256' || kind === 'length';
+    exactKeys(control, scalar ? ['kind', 'group', 'value', 'blob'] : ['kind', 'group', 'value'],
+      'verifier control');
+    boundedInteger(group, 0, lastGroup, 'control group');
+    const evidence = data.history[group];
+    if (scalar) assert.ok(evidence.blobs.includes(blob), 'scalar control must belong to its group blob');
+    if (kind === 'length') {
+      boundedInteger(value, 1, Number.MAX_SAFE_INTEGER - 1, 'control length');
+    } else {
+      matches(value, kind === 'sha256' ? DIGEST : OBJECT_ID, 'control identity');
+      if (kind === 'commit') assert.equal(value, evidence.commit, 'control commit must belong to its group');
+      if (kind === 'blob') assert.ok(evidence.blobs.includes(value), 'control blob must belong to its group');
+    }
+    targets.push(`${kind}:${group}:${scalar ? blob : value}`);
+  }
+  assertDistinct(targets, 'verifier control target');
+
+  boundedInteger(data.offlineCalls, 5, Number.MAX_SAFE_INTEGER - 2, 'offline total');
+  assert.equal(data.acquisitionCalls, data.offlineCalls + 2, 'invalid acquisition call total');
+  assert.equal(data.finalReadCall, data.offlineCalls, 'invalid final read call');
+  boundedInteger(data.wrongPathBlobCall, 1, data.finalReadCall - 1, 'wrong-path blob call');
+  boundedList(data.nativeFailureCalls, 1, 64, 'native status probes');
+  for (const call of data.nativeFailureCalls) boundedInteger(call, 1, data.offlineCalls, 'native status probe');
+  assertDistinct(data.nativeFailureCalls, 'native status probe');
+  validateProjection(data.expectedProjection);
+}
+
+const historicalCase = loadExpectations();
+const historicalProfile = JSON.parse(readFileSync(join(workflow, 'historical-supply-profile.json'), 'utf8'));
+
+test('HISTORICAL-EXPECTATIONS: bounded JSON and independent projection values', () => {
+  assert.deepEqual(parseExpectations(Buffer.from('{"rows":[{"item":"x\\\":y"},{"item":false}]}')),
+    { rows: [{ item: 'x":y' }, { item: false }] });
+  for (const text of [
+    '{"one":1,"one":2}', '{"nest":[{"one":1,"o\\u006ee":2}]}', '{"item":{"other":1},"item":null}',
+  ]) assert.throws(() => parseExpectations(Buffer.from(text)), /duplicate historical expectations member/u);
+  assert.throws(() => parseExpectations(Buffer.from('{"item":}')), SyntaxError);
+  assert.throws(() => parseExpectations(Buffer.from([0x22, 0xff, 0x22])), TypeError);
+  assert.throws(() => parseExpectations(Buffer.alloc(EXPECTATIONS_LIMIT + 1)), /exceed 64 KiB/u);
+
+  const projection = { sample: { enabled: true, detail: { queued: false, color: 'green' } } };
+  validateProjection(projection);
+  assertProjection(projection, { sample: { enabled: true, detail: { queued: false, color: 'green' },
+    extra: 'allowed' } });
+  assert.throws(() => assertProjection(projection, { sample: { enabled: true, detail: { color: 'green' } } }),
+    /missing own member.*queued/u);
+  assert.throws(() => assertProjection(projection, { sample: Object.create(projection.sample) }),
+    /missing own member.*enabled/u);
+  for (const queued of [true, 'false']) {
+    const actual = structuredClone(projection);
+    actual.sample.detail.queued = queued;
+    assert.throws(() => assertProjection(projection, actual), /unexpected value.*queued/u);
+  }
+  for (const invalid of [{}, { item: {} }, { item: [] }, { item: null }, { item: 1 }, { item: '' },
+    { 'dotted.member': true }, { constructor: true }, { ['a'.repeat(65)]: true },
+    { item: 'a'.repeat(1025) }, Object.fromEntries(Array.from({ length: 65 }, (_, idx) => [`item${idx}`, true]))]) {
+    assert.throws(() => validateProjection(invalid), /expected projection/u);
+  }
+  let nested = { item: false };
+  for (let depth = 1; depth < 8; depth++) nested = { nested };
+  validateProjection(nested);
+  assert.throws(() => validateProjection({ nested }), /expected projection object or depth/u);
+});
+
+test('HISTORICAL-RECIPE-IDENTITY: authored inputs and identical verifiers match local expectations', () => {
+  historicalMethodBlocks();
+  assert.equal(historicalTupleFunctions(process).supplyFreezeTupleDigestOrRefuse(historicalProfile.supplyFreeze),
+    historicalCase.tupleDigest, 'profile tuple differs from local expectations');
+});
 
 function replaceUniquePinDeclaration(strSource, strName, strValue) {
   const expression = new RegExp(`const ${strName} = '[0-9a-f]+';`, 'gu');
@@ -24,15 +262,8 @@ function replaceUniquePinDeclaration(strSource, strName, strValue) {
     + strSource.slice(intStart + strDeclaration.length);
 }
 
-function assertHistoricalManifestPins(strSource, objSupplyFreeze) {
-  const objHistoricalPins = {
-    REVIEWED_PACKAGE_SHA256: objSupplyFreeze.reviewedWorkingBytes.packageJson.sha256,
-    REVIEWED_LOCK_SHA256: objSupplyFreeze.reviewedWorkingBytes.packageLockJson.sha256,
-    // These are the reviewed working-byte blobs, not the different baseline blobs.
-    REVIEWED_PACKAGE_BLOB: '84bd0421fcf17984220a408e42c5e0523ef65be6',
-    REVIEWED_LOCK_BLOB: 'c3f949822315ec5ff4cc1028922c31d0186cf9cf',
-  };
-  for (const [strName, strExpected] of Object.entries(objHistoricalPins)) {
+function assertHistoricalManifestPins(strSource) {
+  for (const [strName, strExpected] of Object.entries(historicalCase.manifestPins)) {
     const expression = new RegExp(`const ${strName} = '([0-9a-f]+)';`, 'gu');
     const arrMatches = Array.from(strSource.matchAll(expression));
     assert.equal(arrMatches.length, 1,
@@ -43,21 +274,22 @@ function assertHistoricalManifestPins(strSource, objSupplyFreeze) {
 }
 
 test('HISTORICAL-MANIFEST-PINS: unmodified production literals match historical identities', () => {
-  const objSupplyFreeze = JSON.parse(readFileSync(join(workflow,
-    'historical-supply-profile.json'))).supplyFreeze;
-  assert.doesNotThrow(() => assertHistoricalManifestPins(source, objSupplyFreeze));
+  const { reviewedWorkingBytes } = historicalProfile.supplyFreeze;
+  assert.equal(reviewedWorkingBytes.packageJson.sha256, historicalCase.manifestPins.REVIEWED_PACKAGE_SHA256);
+  assert.equal(reviewedWorkingBytes.packageLockJson.sha256, historicalCase.manifestPins.REVIEWED_LOCK_SHA256);
+  assert.doesNotThrow(() => assertHistoricalManifestPins(source));
   for (const [strName, intLength] of [
     ['REVIEWED_PACKAGE_SHA256', 64], ['REVIEWED_LOCK_SHA256', 64],
     ['REVIEWED_PACKAGE_BLOB', 40], ['REVIEWED_LOCK_BLOB', 40],
   ]) {
     const strChanged = replaceUniquePinDeclaration(source, strName, '0'.repeat(intLength));
-    assert.throws(() => assertHistoricalManifestPins(strChanged, objSupplyFreeze),
+    assert.throws(() => assertHistoricalManifestPins(strChanged),
       new RegExp(`${strName} must match the historical reviewed working-byte identity`, 'u'));
   }
   const strDeclaration = source.match(/const REVIEWED_PACKAGE_SHA256 = '[0-9a-f]+';/u)[0];
-  assert.throws(() => assertHistoricalManifestPins(source.replace(strDeclaration, ''), objSupplyFreeze),
+  assert.throws(() => assertHistoricalManifestPins(source.replace(strDeclaration, '')),
     /expected exactly one historical production literal.*found 0/u);
-  assert.throws(() => assertHistoricalManifestPins(`${source}\n${strDeclaration}`, objSupplyFreeze),
+  assert.throws(() => assertHistoricalManifestPins(`${source}\n${strDeclaration}`),
     /expected exactly one historical production literal.*found 2/u);
 });
 
@@ -549,7 +781,7 @@ test('INITIAL-SELF-SNAPSHOT: resolution and descriptor failures use fixed exit 3
 });
 
 test('INITIAL-SELF-SNAPSHOT: active module initializer refuses a post-load missing source', () => {
-  const temporary = mkdtempSync(join(tmpdir(), 'p1-active-initial-snapshot-'));
+  const temporary = mkdtempSync(join(tmpdir(), 'active-initial-snapshot-'));
   const recorder = join(temporary, 'TASK130_F37_PRIVATE_SOURCE.mjs');
   const loader = join(temporary, 'loader.mjs');
   const registration = join(temporary, 'register.mjs');
@@ -575,7 +807,7 @@ register(${JSON.stringify(pathToFileURL(loader).href)}, import.meta.url);
     assert.match(result.stderr, /initial snapshot/);
     assert.match(result.stderr, /ENOENT \(filesystem location withheld\)/);
     assert.doesNotMatch(result.stderr,
-      /TASK130_F37|PRIVATE_SOURCE|p1-active-initial-snapshot|Error:| at /);
+      /TASK130_F37|PRIVATE_SOURCE|active-initial-snapshot|Error:| at /);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -583,7 +815,7 @@ register(${JSON.stringify(pathToFileURL(loader).href)}, import.meta.url);
 
 test('INITIAL-SELF-SNAPSHOT: active module initializer refuses a post-load FIFO',
   { skip: process.platform !== 'linux' }, () => {
-    const temporary = mkdtempSync(join(tmpdir(), 'p1-active-initial-fifo-'));
+    const temporary = mkdtempSync(join(tmpdir(), 'active-initial-fifo-'));
     const recorder = join(temporary, 'TASK130_F37_PRIVATE_FIFO.mjs');
     const loader = join(temporary, 'loader.mjs');
     const registration = join(temporary, 'register.mjs');
@@ -614,7 +846,7 @@ register(${JSON.stringify(pathToFileURL(loader).href)}, import.meta.url);
       assert.equal(result.stdout, '');
       assert.match(result.stderr, /input role\s+script; path\/name withheld; is a FIFO/);
       assert.doesNotMatch(result.stderr,
-        /TASK130_F37|PRIVATE_FIFO|p1-active-initial-fifo|Error:| at /);
+        /TASK130_F37|PRIVATE_FIFO|active-initial-fifo|Error:| at /);
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
@@ -744,10 +976,17 @@ test('JSON-ROOT-GUARDS: production contract and strict config guards reject non-
     ['valid-object-control']);
 });
 
-test('RECURSIVE-COMPARISON-REFUSAL: contract and strict config boundaries translate recursion failure', () => {
+function historicalTupleFunctions(objProcess) {
   const canonicalFrom = source.indexOf('function canonicalize(');
   const tupleFunction = source.indexOf('function supplyFreezeTupleDigestOrRefuse(', canonicalFrom);
   const tupleTo = source.indexOf('\n}\n', tupleFunction) + 2;
+  assert.ok(canonicalFrom >= 0 && tupleFunction > canonicalFrom && tupleTo > tupleFunction);
+  return new Function('sha256', 'process',
+    `${source.slice(canonicalFrom, tupleTo)};
+return { canonicalize, supplyFreezeTupleDigestOrRefuse };`)(sha, objProcess);
+}
+
+test('RECURSIVE-COMPARISON-REFUSAL: contract and strict config boundaries translate recursion failure', () => {
   const contractFrom = source.indexOf('const objSupplyFreeze = objContract.supplyFreeze;');
   const contractTo = source.indexOf('\n\n\n// Round 29', contractFrom);
   const configFrom = source.indexOf('function normalizeConfigValue(');
@@ -757,7 +996,6 @@ test('RECURSIVE-COMPARISON-REFUSAL: contract and strict config boundaries transl
   const installTo = source.indexOf('\n  if (arrDrift.length > 0)', installFrom);
   const transportFrom = source.indexOf('if (!isPlainObject(objTransportEffective))');
   const transportTo = source.indexOf('\n    if (arrTransportDrift.length > 0)', transportFrom);
-  assert.ok(canonicalFrom >= 0 && tupleFunction > canonicalFrom && tupleTo > tupleFunction);
   assert.ok(contractFrom >= 0 && contractTo > contractFrom);
   assert.ok(configFrom >= 0 && configFunction > configFrom && configTo > configFunction);
   assert.ok(installFrom >= 0 && installTo > installFrom);
@@ -774,16 +1012,13 @@ test('RECURSIVE-COMPARISON-REFUSAL: contract and strict config boundaries transl
     return objValue;
   };
   const objDeep = nested(10000, 'TASK131_F2_PRIVATE_RECURSIVE_VALUE');
-  const objContract = JSON.parse(
-    readFileSync(join(workflow, 'historical-supply-profile.json'), 'utf8'));
+  const objContract = historicalProfile;
   let strDiagnostic = '';
   const objProcess = {
     stderr: { write(strValue) { strDiagnostic += strValue; } },
     exit(code) { throw Object.assign(new Error(`refusal:${code}`), { refusal: code }); },
   };
-  const objTupleFunctions = new Function('sha256', 'process',
-    `${source.slice(canonicalFrom, tupleTo)};
-return { canonicalize, supplyFreezeTupleDigestOrRefuse };`)(sha, objProcess);
+  const objTupleFunctions = historicalTupleFunctions(objProcess);
   const contractBoundary = new Function('objContract', 'isPlainObject',
     'supplyFreezeTupleDigestOrRefuse', 'sha256', 'canonicalize', 'process',
     `${source.slice(contractFrom, contractTo)};
@@ -791,8 +1026,6 @@ return objSupplyFreeze;`);
   const isPlainObject = (value) => value !== null
     && typeof value === 'object' && !Array.isArray(value);
 
-  assert.equal(objTupleFunctions.supplyFreezeTupleDigestOrRefuse(objContract.supplyFreeze),
-    '83c5138131de742734d22a818e21feb63d5ac11f8877adf52299809f04217362');
   assert.doesNotThrow(() => objTupleFunctions.supplyFreezeTupleDigestOrRefuse({
     retained: nested(20), unrelated: 'allowed',
   }));
@@ -1391,7 +1624,7 @@ test('NPM-RESPONSE-LIMIT: real child overflow uses the owning phase before a cat
     const runFrom = source.indexOf('function runNpm(');
     const runTo = source.indexOf('\nfunction runNpmOrRefuse(', runFrom);
     assert.ok(summaryFrom >= 0 && summaryTo > summaryFunction && runFrom >= 0 && runTo > runFrom);
-    const temporary = mkdtempSync(join(tmpdir(), 'p1-response-limit-'));
+    const temporary = mkdtempSync(join(tmpdir(), 'recorder-response-limit-'));
     const npmCli = join(temporary, 'npm-cli.cjs');
     const runner = join(temporary, 'runner.mjs');
     try {
@@ -1426,7 +1659,7 @@ try {
       assert.equal(result.stdout, '');
       assert.match(result.stderr, /npm ls exceeded the bounded response size/);
       assert.match(result.stderr, /truncated response cannot be parsed/);
-      assert.doesNotMatch(result.stderr, /catchable|truncated stdout reached decoder/);
+      assert.doesNotMatch(result.stderr, /catchable|truncated stdout reached decoder|recorder-response-limit/);
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
@@ -1620,13 +1853,97 @@ test('LS-PROBLEM-PRIVACY: production summary emits only allowlisted kinds and co
   }
 });
 
+function singleMatch(text, pattern, subject) {
+  const found = Array.from(text.matchAll(pattern));
+  assert.equal(found.length, 1, `expected one ${subject}`);
+  return found[0];
+}
+
+function verifierControlToken(payload, { kind, value }) {
+  const token = kind === 'length'
+    ? new RegExp(`(?<![.\\w$])${value}(?![.\\w$])`, 'gu')
+    : new RegExp(`(?<=['"])${value}(?=['"])`, 'gu');
+  return singleMatch(payload, token, `verifier ${kind} control literal`);
+}
+
+function assertVerifierScalar(section, group, { kind, blob, value }) {
+  // A scalar can belong to an inline record or to the only blob in a group.
+  const rows = Array.from(section.matchAll(/['"]([0-9a-f]{40})['"], ([1-9][0-9]*), ['"]([0-9a-f]{64})['"]/gu))
+    .filter((row) => row[1] === blob);
+  const scalar = kind === 'length' ? 2 : 3;
+  if (rows.length > 0) {
+    assert.equal(rows.length, 1, 'expected one verifier evidence record for control blob');
+    assert.equal(rows[0][scalar], String(value), `verifier ${kind} does not match control blob`);
+    return;
+  }
+  assert.equal(group.blobs.length, 1, 'standalone verifier control must have one evidence blob');
+  const pattern = kind === 'length'
+    ? /^assert\.equal\([\w$]+\.length, ([1-9][0-9]*)\);$/gmu
+    : /\bcreateHash\('sha256'\)\.update\([\w$]+\)\.digest\('hex'\),\s*'([0-9a-f]{64})',?\s*\);/gu;
+  assert.equal(singleMatch(section, pattern, `standalone verifier ${kind}`)[1], String(value),
+    `verifier ${kind} does not match its control group`);
+}
+
+function assertHistoricalProfile() {
+  const { supplyFreeze } = historicalProfile;
+  const [baseline] = historicalCase.history;
+  assert.equal(supplyFreeze.schema, historicalCase.schema, 'profile schema differs from local expectations');
+  assert.equal(supplyFreeze.reviewedCommit, baseline.commit, 'profile baseline commit differs');
+  assert.deepEqual([supplyFreeze.baseline.packageJson.blob, supplyFreeze.baseline.packageLockJson.blob],
+    baseline.blobs, 'profile baseline blob pair differs');
+  assertProjection(historicalCase.expectedProjection, supplyFreeze);
+}
+
+function assertHistoricalRecipe(acquisition, offline) {
+  const { history, remote, success, verifierControls } = historicalCase;
+  assert.equal(singleMatch(acquisition.shell, /^strCanonicalRemote='([^'\r\n]+)'$/gmu, 'canonical remote assignment')[1],
+    remote, 'authored canonical remote differs');
+  const fetch = singleMatch(acquisition.shell,
+    /^git fetch --no-tags --refetch "\$strCanonicalRemote" \\\n((?:  [0-9a-f]{40} \\\n)*  [0-9a-f]{40}) && \\$/gmu,
+    'authored fetch operand list');
+  assert.deepEqual(fetch[1].match(/[0-9a-f]{40}/gu), history.map(({ commit }) => commit),
+    'authored fetch commit order differs');
+  const payload = offline.payload;
+  assert.equal(singleMatch(payload, /^console\.log\('([^'\r\n]+)'\);$/gmu, 'verifier success marker')[1] + '\n',
+    success, 'authored verifier success stdout differs');
+
+  const identities = Array.from(payload.matchAll(/(['"])([0-9a-f]{40})\1/gu));
+  assert.deepEqual(identities.map((identity) => identity[2]),
+    history.flatMap(({ commit, blobs }) => [commit, ...blobs]), 'authored verifier history differs');
+  const offsets = new Map(identities.map((identity) => [identity[2], identity.index]));
+  for (const control of verifierControls) {
+    verifierControlToken(payload, control);
+    if (control.kind === 'sha256' || control.kind === 'length') {
+      const group = history[control.group];
+      const next = history[control.group + 1];
+      const section = payload.slice(offsets.get(group.commit), next ? offsets.get(next.commit) : payload.length);
+      assertVerifierScalar(section, group, control);
+    }
+  }
+}
+
 function historicalMethodBlocks() {
-  const strMethod = readFileSync(join(workflow, '..', '..', 'docs', 'P1-SUPPLY-FREEZE-v1.md'), 'utf8');
+  assertHistoricalProfile();
+  const project = realpathSync(join(workflow, '..', '..'));
+  const docs = realpathSync(join(project, 'docs'));
+  assert.equal(docs, join(project, 'docs'), 'historical method must use the local physical docs directory');
+  const method = realpathSync(join(docs, historicalCase.methodDocument));
+  assert.ok(dirname(method) === docs && lstatSync(method).isFile(), 'historical method must be a local docs file');
+  for (const pattern of [
+    /the reproduction steps in docs\/([^'\r\n]+)\\n'/gu,
+    /the verified Node and external cache command in docs\/([^'\r\n]+)\\n'/gu,
+  ]) {
+    assert.equal(singleMatch(source, pattern, 'recorder usage method reference')[1],
+      historicalCase.methodDocument, 'recorder usage must identify the selected method');
+  }
+  const strMethod = readFileSync(method, 'utf8');
   const extract = (strHeading) => {
-    const intStart = strMethod.indexOf(`### ${strHeading}\n`);
-    assert.ok(intStart >= 0);
-    const arrBlock = /```bash\n([\s\S]*?)\n```/u.exec(strMethod.slice(intStart));
-    assert.notEqual(arrBlock, null);
+    const heading = new RegExp(`^### ${strHeading}$`, 'gmu');
+    const { 0: title, index } = singleMatch(strMethod, heading, strHeading);
+    const rest = strMethod.slice(index + title.length);
+    const end = rest.search(/^#{2,3} /mu);
+    const section = end < 0 ? rest : rest.slice(0, end);
+    const arrBlock = singleMatch(section, /^```bash\n([\s\S]*?)\n```$/gmu, strHeading + ' shell block');
     const arrPayload = /<<'NODE'\n([\s\S]*?)\nNODE$/u.exec(arrBlock[1]);
     assert.notEqual(arrPayload, null);
     return { shell: arrBlock[1], payload: arrPayload[1] };
@@ -1635,19 +1952,19 @@ function historicalMethodBlocks() {
   const offline = extract('Verify offline');
   assert.equal(acquisition.payload, offline.payload,
     'both authored recipes must retain the same complete verifier');
+  assertHistoricalRecipe(acquisition, offline);
   return { acquisition, offline };
 }
 
-test('HISTORICAL-RECIPE-IDENTITY: paired and offline verifiers have identical payloads', () => {
-  historicalMethodBlocks();
-});
+const historicalCommits = historicalCase.history.map(({ commit }) => commit);
+const historicalBlobs = historicalCase.history.flatMap(({ blobs }) => blobs);
 
-test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native fetch success',
+test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native fetch success ('
+  + historicalCase.name + ')',
   { skip: process.platform !== 'linux' }, () => {
     const { acquisition, offline } = historicalMethodBlocks();
-    const strCommit = '4346310e7deebffb4159c75e30d9546263dfd649';
-    const arrBlobs = ['923106fc4ee5508b7a03930b3d8b774db9fcd009',
-      '7e96fd1fd41765ba31488762f60c2f74ba17d3a8'];
+    const arrCommits = historicalCommits;
+    const arrBlobs = historicalBlobs;
     const strProject = join(workflow, '..', '..');
     const temporary = mkdtempSync(join(tmpdir(), 'historical-acquisition-'));
     const objEnvironment = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1',
@@ -1664,7 +1981,7 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
     const objGitPath = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: objEnvironment });
     assert.equal(objGitPath.status, 0, objGitPath.stderr);
     const strGit = objGitPath.stdout.trim();
-    const strCanonicalRemote = 'https://github.com/franklesniak/PSStyleGuide.git';
+    const strCanonicalRemote = historicalCase.remote;
     const git = (cwd, args, input) => spawnSync(strGit, args, {
       cwd, input, env: objEnvironment, maxBuffer: 128 * 1024 * 1024,
     });
@@ -1674,10 +1991,23 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
       return objResult.stdout;
     };
     try {
-      const bufComplete = requireSuccess(git(strProject, ['pack-objects', '--revs', '--stdout'], `${strCommit}\n`));
+      const bufComplete = requireSuccess(git(strProject, ['pack-objects', '--revs', '--stdout'], `${arrCommits.join('\n')}\n`));
       const bufTreeIds = requireSuccess(git(strProject,
-        ['rev-list', '--objects', '--filter=blob:none', '--no-object-names', strCommit]));
+        ['rev-list', '--objects', '--filter=blob:none', '--no-object-names', ...arrCommits]));
       const bufTrees = requireSuccess(git(strProject, ['pack-objects', '--stdout'], bufTreeIds));
+      const objMissingGroups = new Map(historicalCase.omissions.map(({ group, label }, ordinal) => [
+        `missing-group-${ordinal + 1}`, { blobs: historicalCase.history[group].blobs, label },
+      ]));
+      const objGroupPacks = new Map();
+      if (objMissingGroups.size > 0) {
+        const arrAllObjectIds = requireSuccess(git(strProject,
+          ['rev-list', '--objects', '--no-object-names', ...arrCommits])).toString().trim().split('\n');
+        for (const [strGroup, { blobs: arrMissing }] of objMissingGroups) {
+          const arrRemaining = arrAllObjectIds.filter((strId) => !arrMissing.includes(strId));
+          objGroupPacks.set(strGroup, requireSuccess(git(strProject,
+            ['pack-objects', '--no-reuse-delta', '--stdout'], `${arrRemaining.join('\n')}\n`)));
+        }
+      }
       const strRewriteProbe = join(temporary, 'rewrite-probe');
       mkdirSync(strRewriteProbe);
       requireSuccess(git(strRewriteProbe, ['init', '-q']));
@@ -1688,7 +2018,7 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
       'file:///task-a09-synthetic-source/');
       const strPack = join(temporary, 'complete.pack');
       writeFileSync(strPack, bufComplete);
-      const objContract = JSON.parse(readFileSync(join(workflow, 'historical-supply-profile.json')));
+      const objContract = historicalProfile;
       const run = (strName, strInitial, intFetchStatus, strShell, boolBadHash = false,
         strEffectiveUrl = strCanonicalRemote, intPreflightStatus = 0) => {
         const strRepository = join(temporary, strName);
@@ -1698,11 +2028,16 @@ test('HISTORICAL-ACQUISITION: exact authored shell gates verification on native 
         mkdirSync(strBin);
         requireSuccess(git(strRepository, ['init', '-q']));
         if (strInitial !== 'absent') {
-          requireSuccess(git(strRepository, ['index-pack', '--stdin'], strInitial === 'complete' ? bufComplete : bufTrees));
-          requireSuccess(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]));
-        } else assert.notEqual(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]).status, 0);
+          const bufInitial = objGroupPacks.get(strInitial)
+            ?? (strInitial === 'complete' ? bufComplete : bufTrees);
+          requireSuccess(git(strRepository, ['index-pack', '--stdin'], bufInitial));
+          for (const strCommit of arrCommits) requireSuccess(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]));
+        } else for (const strCommit of arrCommits) assert.notEqual(git(strRepository, ['cat-file', '-e', `${strCommit}^{commit}`]).status, 0);
+        const objOmitted = objMissingGroups.get(strInitial);
         for (const strBlob of arrBlobs) {
-          assert.equal(git(strRepository, ['cat-file', '-e', strBlob]).status === 0, strInitial === 'complete');
+          const boolPresent = strInitial === 'complete' || (objOmitted && !objOmitted.blobs.includes(strBlob));
+          assert.equal(git(strRepository, ['cat-file', '-e', strBlob]).status === 0, Boolean(boolPresent),
+            `unexpected object presence for ${objOmitted?.label ?? strInitial}`);
         }
         const strContractDirectory = join(strRepository, '.github', 'workflows');
         mkdirSync(strContractDirectory, { recursive: true });
@@ -1725,7 +2060,7 @@ if (args[0] === 'ls-remote') {
 }
 if (args[0] === 'fetch') {
   assert.deepEqual(args, ['fetch', '--no-tags', '--refetch',
-    ${JSON.stringify(strCanonicalRemote)}, ${JSON.stringify(strCommit)}]);
+    ${JSON.stringify(strCanonicalRemote)}, ...${JSON.stringify(arrCommits)}]);
   if (${intFetchStatus} !== 0) process.exit(${intFetchStatus});
   const result = spawnSync(${JSON.stringify(strGit)}, ['index-pack', '--stdin'],
     { input: readFileSync(${JSON.stringify(strPack)}), env: process.env });
@@ -1749,13 +2084,13 @@ process.exit(result.status ?? 74);
         const calls = existsSync(strLog) ? readFileSync(strLog, 'utf8').trim().split('\n').map(JSON.parse) : [];
         return { result: objResult, calls, repository: strRepository };
       };
-      const strSuccess = 'Historical packageJson and packageLockJson blob, path, length, and SHA-256 verification completed.\n';
-      for (const strInitial of ['absent', 'trees', 'complete']) {
+      const strSuccess = historicalCase.success;
+      for (const strInitial of ['absent', 'trees', 'complete', ...objMissingGroups.keys()]) {
         const objRun = run(`acquire-${strInitial}`, strInitial, 0, acquisition.shell);
         assert.equal(objRun.result.status, 0, objRun.result.stderr);
         assert.equal(objRun.result.stdout, strSuccess);
         assert.equal(objRun.calls.filter((args) => args[0] === 'fetch').length, 1);
-        assert.equal(objRun.calls.length, 7);
+        assert.equal(objRun.calls.length, historicalCase.acquisitionCalls);
         for (const strBlob of arrBlobs) requireSuccess(git(objRun.repository, ['cat-file', '-e', strBlob]));
       }
       for (const strInitial of ['absent', 'trees', 'complete']) {
@@ -1774,23 +2109,28 @@ process.exit(result.status ?? 74);
       assert.equal(objPreflightFailure.result.status, 72, objPreflightFailure.result.stderr);
       assert.equal(objPreflightFailure.result.stdout, '');
       assert.deepEqual(objPreflightFailure.calls.map((args) => args[0]), ['ls-remote']);
-      const objLateFailure = run('late-verification-fails', 'absent', 0, acquisition.shell, true);
-      assert.notEqual(objLateFailure.result.status, 0);
-      assert.equal(objLateFailure.result.stdout, '');
-      assert.equal(objLateFailure.calls.length, 7);
+      const objPackageLockFailure = run('baseline-package-lock-digest-mismatch', 'absent', 0, acquisition.shell, true);
+      assert.notEqual(objPackageLockFailure.result.status, 0);
+      assert.equal(objPackageLockFailure.result.stdout, '');
+      // Two acquisition calls precede the verifier's baseline commit, path and blob checks.
+      const expectedCallsThroughBaselineLockRead = 7;
+      assert.equal(objPackageLockFailure.calls.length, expectedCallsThroughBaselineLockRead);
+      assert.deepEqual(objPackageLockFailure.calls.at(-1), [
+        '--no-replace-objects', 'cat-file', 'blob', historicalCase.history[0].blobs[1],
+      ]);
       const objOffline = run('offline-complete', 'complete', 73, offline.shell);
       assert.equal(objOffline.result.status, 0, objOffline.result.stderr);
       assert.equal(objOffline.result.stdout, strSuccess);
-      assert.equal(objOffline.calls.length, 5);
+      assert.equal(objOffline.calls.length, historicalCase.offlineCalls);
       assert.equal(objOffline.calls.some((args) => args[0] === 'fetch'), false);
-      for (const strInitial of ['absent', 'trees']) {
+      for (const strInitial of ['absent', 'trees', ...objMissingGroups.keys()]) {
         const objRun = run(`offline-${strInitial}`, strInitial, 73, offline.shell);
         assert.notEqual(objRun.result.status, 0);
         assert.equal(objRun.result.stdout, '');
         assert.equal(objRun.calls.some((args) => args[0] === 'fetch'), false);
       }
       const strMutant = acquisition.shell.replace(
-        `  ${strCommit} && \\\n`, `  ${strCommit};\n`);
+        `  ${arrCommits.at(-1)} && \\\n`, `  ${arrCommits.at(-1)};\n`);
       assert.notEqual(strMutant, acquisition.shell);
       const objMutant = run('ungated-mutant', 'complete', 73, strMutant);
       assert.equal(objMutant.result.status, 0, objMutant.result.stderr);
@@ -1812,11 +2152,11 @@ process.exit(result.status ?? 74);
     }
   });
 
-test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only after both blobs pass',
+test('HISTORICAL-VERIFICATION: authored block reports success only after all pinned objects pass ('
+  + historicalCase.name + ')',
   { skip: process.platform !== 'linux' }, () => {
     const strVerifier = historicalMethodBlocks().offline.payload;
-    const strExpectedSuccess =
-      'Historical packageJson and packageLockJson blob, path, length, and SHA-256 verification completed.\n';
+    const strExpectedSuccess = historicalCase.success;
     const strProjectRoot = join(workflow, '..', '..');
     const temporary = mkdtempSync(join(tmpdir(), 'historical-verification-'));
     const strFixtureRepository = join(temporary, 'repository');
@@ -1834,7 +2174,7 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
     });
     assert.equal(objInit.status, 0, objInit.stderr);
     const objHistoricalPack = spawnSync('git', ['pack-objects', '--revs', '--stdout'], {
-      cwd: strProjectRoot, input: '4346310e7deebffb4159c75e30d9546263dfd649\n',
+      cwd: strProjectRoot, input: `${historicalCommits.join('\n')}\n`,
       encoding: null, env: objSetupEnvironment, maxBuffer: 128 * 1024 * 1024,
     });
     assert.equal(objHistoricalPack.status, 0, objHistoricalPack.stderr.toString());
@@ -1843,16 +2183,23 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
       encoding: 'utf8', env: objSetupEnvironment,
     });
     assert.equal(objIndexPack.status, 0, objIndexPack.stderr);
-    const objHistoricalObject = spawnSync('git', ['cat-file', '-e',
-      '4346310e7deebffb4159c75e30d9546263dfd649^{commit}'], {
-      cwd: strFixtureRepository, encoding: 'utf8', env: objSetupEnvironment,
-    });
-    assert.equal(objHistoricalObject.status, 0, objHistoricalObject.stderr);
+    const arrRequiredObjects = [
+      ...historicalCommits.map((commit) => commit + '^{commit}'),
+      ...historicalBlobs,
+    ];
+    for (const strObject of arrRequiredObjects) {
+      const objHistoricalObject = spawnSync('git', ['cat-file', '-e', strObject], {
+        cwd: strFixtureRepository, encoding: 'utf8', env: objSetupEnvironment,
+      });
+      assert.equal(objHistoricalObject.status, 0,
+        `${historicalCase.name} requires historical Git object ${strObject}: ${objHistoricalObject.stderr}`);
+    }
     const strContractDirectory = join(strFixtureRepository, '.github', 'workflows');
     const strContractPath = join(strContractDirectory, 'historical-supply-profile.json');
-    const objContract = JSON.parse(readFileSync(join(workflow, 'historical-supply-profile.json')));
+    const objContract = historicalProfile;
     mkdirSync(strContractDirectory, { recursive: true });
-    const invokeVerifier = (objCandidate, objExtraEnv = {}, arrDeletedEnvironment = []) => {
+    const invokeVerifier = (objCandidate, objExtraEnv = {}, arrDeletedEnvironment = [],
+      strCandidateVerifier = strVerifier) => {
       writeFileSync(strContractPath, JSON.stringify(objCandidate));
       const objEnvironment = {
         ...process.env,
@@ -1868,7 +2215,7 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
       for (const strKey of arrDeletedEnvironment) delete objEnvironment[strKey];
       return spawnSync(process.execPath, ['--input-type=module'], {
         cwd: strFixtureRepository,
-        input: strVerifier,
+        input: strCandidateVerifier,
         encoding: 'utf8',
         env: objEnvironment,
       });
@@ -1932,19 +2279,38 @@ test('HISTORICAL-VERIFICATION: authored JavaScript block reports success only af
       assert.notEqual(objBlobFailure.status, 0);
       assert.equal(objBlobFailure.stdout, '');
 
+      for (const control of historicalCase.verifierControls) {
+        const { index, 0: literal } = verifierControlToken(strVerifier, control);
+        const zeros = '0'.repeat(literal.length);
+        const alternative = control.kind === 'length' ? String(control.value + 1)
+          : literal === zeros ? '1' + zeros.slice(1) : zeros;
+        const candidate = strVerifier.slice(0, index) + alternative + strVerifier.slice(index + literal.length);
+        assert.notEqual(candidate, strVerifier, 'verifier control must change its intended literal');
+        const objCandidate = structuredClone(objContract);
+        if (control.kind === 'commit' && control.group === 0) {
+          objCandidate.supplyFreeze.reviewedCommit = alternative;
+        }
+        const objFailure = invokeVerifier(objCandidate, {}, [], candidate);
+        assert.notEqual(objFailure.status, 0);
+        assert.equal(objFailure.signal, null);
+        assert.equal(objFailure.stdout, '');
+      }
+
       const objGitPath = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' });
       assert.equal(objGitPath.status, 0, objGitPath.stderr);
       const strWrapperDirectory = join(temporary, 'native-failure-bin');
       const strWrapperPath = join(strWrapperDirectory, 'git');
       const strCountPath = join(temporary, 'git-call-count');
       mkdirSync(strWrapperDirectory);
-      writeFileSync(strWrapperPath, `#!/usr/bin/env node
+      for (const intCall of historicalCase.nativeFailureCalls) {
+        writeFileSync(strCountPath, '0');
+        writeFileSync(strWrapperPath, `#!${process.execPath}
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const countPath = ${JSON.stringify(strCountPath)};
 const count = fs.existsSync(countPath) ? Number(fs.readFileSync(countPath, 'utf8')) + 1 : 1;
 fs.writeFileSync(countPath, String(count));
-if (count === 4) {
+if (count === ${intCall}) {
   process.stderr.write('TASK130_F24_INJECTED_NATIVE_STATUS_73\\n');
   process.exit(73);
 }
@@ -1952,18 +2318,21 @@ const result = spawnSync(${JSON.stringify(objGitPath.stdout.trim())}, process.ar
   { stdio: 'inherit', env: process.env });
 process.exit(result.status ?? 74);
 `);
-      chmodSync(strWrapperPath, 0o755);
-      const objNativeFailure = invokeVerifier(objContract, {
-        PATH: `${strWrapperDirectory}${delimiter}${process.env.PATH}`,
-      });
-      assert.notEqual(objNativeFailure.status, 0);
-      assert.equal(objNativeFailure.stdout, '');
-      assert.equal(readFileSync(strCountPath, 'utf8'), '4');
-      assert.match(objNativeFailure.stderr, /TASK130_F24_INJECTED_NATIVE_STATUS_73/);
+        chmodSync(strWrapperPath, 0o755);
+        const objNativeFailure = invokeVerifier(objContract, {
+          PATH: `${strWrapperDirectory}${delimiter}${process.env.PATH}`,
+        });
+        assert.notEqual(objNativeFailure.status, 0);
+        assert.equal(objNativeFailure.signal, null);
+        assert.equal(objNativeFailure.stdout, '');
+        assert.equal(readFileSync(strCountPath, 'utf8'), String(intCall));
+        assert.match(objNativeFailure.stderr, /TASK130_F24_INJECTED_NATIVE_STATUS_73/);
+      }
 
       for (const [strCase, intCall, strAction] of [
-        ['wrong-path-blob', 4, "process.stdout.write('0'.repeat(40) + '\\n'); process.exit(0);"],
-        ['final-native-read', 5, 'process.exit(73);'],
+        ['wrong-path-blob', historicalCase.wrongPathBlobCall,
+          "process.stdout.write('0'.repeat(40) + '\\n'); process.exit(0);"],
+        ['final-native-read', historicalCase.finalReadCall, 'process.exit(73);'],
       ]) {
         const strCaseDirectory = join(temporary, strCase);
         const strCaseCounter = join(temporary, `${strCase}-count`);
@@ -2300,12 +2669,9 @@ function fingerprint(root) {
     links: rows.filter((row) => row[4] === 'L').length };
 }
 
-// Independent historical identities: the npm fold/count come from the pinned Node archive.
+// The npm fold and count come from the common pinned Node archive.
 const AUDIT_WIRING_PINS = Object.freeze({
-  REVIEWED_PACKAGE_SHA256: '59e676d981cffa350cb72e7ea4b1aeec2c49d56621958a095aa0e76733ec2cd9',
-  REVIEWED_LOCK_SHA256: '5efc1286025cdc3ad03796c5f4e44cc697e674a30e61de05e299b2a30abad1a2',
-  REVIEWED_PACKAGE_BLOB: '84bd0421fcf17984220a408e42c5e0523ef65be6',
-  REVIEWED_LOCK_BLOB: 'c3f949822315ec5ff4cc1028922c31d0186cf9cf',
+  ...historicalCase.manifestPins,
   REVIEWED_NPM_TREE_SHA256: 'f58556342f8abc9245e168904a6579b9b09e7dc10606df7a52fcd454ccec8231',
   REVIEWED_NPM_TREE_FILES: 1916,
 });
@@ -2575,7 +2941,7 @@ test('AUDIT-WHOLE-PROCESS: strict synthetic audit reaches the published observat
 
 test('LINUX: current historical-pin refusal, synthetic manifest control, and refusal properties',
   { skip: process.platform !== 'linux' || process.arch !== 'x64' }, () => {
-    const temporary = mkdtempSync(join(tmpdir(), 'p1-recorder-tests-'));
+    const temporary = mkdtempSync(join(tmpdir(), 'supply-recorder-tests-'));
     const checkout = join(temporary, 'TASK131_F31_PRIVATE_PATH');
     const fixture = join(checkout, '.github', 'workflows');
     mkdirSync(fixture, { recursive: true });
@@ -2611,54 +2977,61 @@ test('LINUX: current historical-pin refusal, synthetic manifest control, and ref
       assert.equal(result.stdout, '');
     };
     try {
-      const objCurrentManifestRefusal = invoke([], {
-        npm_config_cache: join(checkout, 'forbidden-cache'),
-        npm_config_logs_dir: join(checkout, 'forbidden-logs'),
-        npm_config_timing: 'true',
-      });
-      refuse(objCurrentManifestRefusal, 4);
-      assert.match(objCurrentManifestRefusal.stderr,
-        /These files do not match this historical profile\. Use current locked-install and parser-integrity checks for routine validation\. A dependency change does not require a new historical profile\./);
-
-      // SYNTHETIC TEST FIXTURE ONLY: the unmodified production helper above
-      // refuses the current package bytes against its immutable historical pins.
-      // Rebind only the private copy's four manifest identity literals so the
-      // remaining Linux property cases can reach their independent guards.
-      // The comparison/refusal code and historical profile stay byte-identical;
-      // this fixture is not historical installed-byte evidence or a policy pass.
-      assertHistoricalManifestPins(source, contract.supplyFreeze);
+      assertHistoricalManifestPins(source);
       const packageBytesForFixture = readFileSync(join(fixture, 'package.json'));
       const lockBytesForFixture = readFileSync(join(fixture, 'package-lock.json'));
       const gitBlobForFixture = (bytes) => createHash('sha1')
-        .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-      const objSyntheticManifestPins = {
+        .update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+      const currentPins = {
         REVIEWED_PACKAGE_SHA256: sha(packageBytesForFixture),
         REVIEWED_LOCK_SHA256: sha(lockBytesForFixture),
         REVIEWED_PACKAGE_BLOB: gitBlobForFixture(packageBytesForFixture),
         REVIEWED_LOCK_BLOB: gitBlobForFixture(lockBytesForFixture),
       };
-      let strSyntheticRecorderSource = source;
-      for (const [name, value] of Object.entries(objSyntheticManifestPins)) {
-        strSyntheticRecorderSource = replaceUniquePinDeclaration(strSyntheticRecorderSource,
-          name, value);
-      }
-      assert.notEqual(strSyntheticRecorderSource, source);
-      writeFileSync(join(fixture, 'Get-SupplyFreezeDigest.mjs'), strSyntheticRecorderSource);
-
-      const before = fingerprint(checkout);
-      const success = invoke(['--no-audit'], {
+      const currentMatchesHistoricalPins = Object.entries(currentPins)
+        .every(([name, value]) => value === historicalCase.manifestPins[name]);
+      const historicalManifestMismatch =
+        /These files do not match this historical profile\. Use current locked-install and parser-integrity checks for routine validation\. A dependency change does not require a new historical profile\./;
+      const fixtureEnvironment = {
         npm_config_cache: join(checkout, 'forbidden-cache'),
         npm_config_logs_dir: join(checkout, 'forbidden-logs'),
         npm_config_timing: 'true',
-      });
+      };
+      let fixtureRecorderSource = source;
+      if (!currentMatchesHistoricalPins) {
+        const currentManifestRefusal = invoke([], fixtureEnvironment);
+        refuse(currentManifestRefusal, 4);
+        assert.match(currentManifestRefusal.stderr, historicalManifestMismatch);
+
+        // Bind only the disposable recorder to the current working bytes for the fixture checks.
+        for (const [name, value] of Object.entries(currentPins)) {
+          fixtureRecorderSource = replaceUniquePinDeclaration(fixtureRecorderSource, name, value);
+        }
+        writeFileSync(join(fixture, 'Get-SupplyFreezeDigest.mjs'), fixtureRecorderSource);
+      }
+      assert.equal(fixtureRecorderSource === source, currentMatchesHistoricalPins);
+
+      const before = fingerprint(checkout);
+      const success = invoke(['--no-audit'], fixtureEnvironment);
       assert.equal(success.status, 0, success.stderr);
       const result = JSON.parse(success.stdout);
-      // Synthetic output-schema control only; these private temp pins are not historical-byte evidence.
+      assert.equal(result.currentObservation.script.sha256, sha(fixtureRecorderSource));
+      assert.equal(result.currentObservation.matchesReviewedManifest, true);
+      assert.deepEqual(result.currentObservation.manifest, {
+        'package.json': currentPins.REVIEWED_PACKAGE_SHA256,
+        'package-lock.json': currentPins.REVIEWED_LOCK_SHA256,
+      });
+      assert.deepEqual(result.currentObservation.manifestBlobs, {
+        'package.json': currentPins.REVIEWED_PACKAGE_BLOB,
+        'package-lock.json': currentPins.REVIEWED_LOCK_BLOB,
+      });
+      // The strict fixture run verifies the local bytes used in this observation.
       assert.deepEqual(result.provenance.verifiedCurrentBytes, ['supplyFreeze.reviewedWorkingBytes']);
       assert.equal(result.currentObservation.complete, false);
       assert.deepEqual(result.supplyFreeze, contract.supplyFreeze);
       assert.equal(result.currentObservation.toolchain.platform, 'linux');
-      assert.equal(result.supplyFreeze.producer.platform, 'win32-x64');
+      assert.equal(result.supplyFreeze.schema, historicalCase.schema);
+      assertProjection(historicalCase.expectedProjection, result.supplyFreeze);
       assert.match(result.currentObservation.installedTreeSha256, /^[0-9a-f]{64}$/u);
       assert.equal(result.currentObservation.auditSha256, null);
       assert.equal(result.currentObservation.auditCounts, null);
@@ -2743,7 +3116,7 @@ const realpathSync = (strPath, ...arrArguments) => {
       refuse(objNpmrcRefusal, 13);
       assert.match(objNpmrcRefusal.stderr, /project npm configuration that is not a regular file/);
       assert.doesNotMatch(objNpmrcRefusal.stderr,
-        /TASK130_F33|PRIVATE_NPMRC_CHECKOUT|p1-recorder-tests/);
+        /TASK130_F33|PRIVATE_NPMRC_CHECKOUT|supply-recorder-tests/);
 
       const strMissingToolchain = join(temporary, 'TASK130_F33_BEARER_SECRET', 'bin');
       mkdirSync(strMissingToolchain, { recursive: true });
@@ -2852,7 +3225,7 @@ const realpathSync = (strPath, ...arrArguments) => {
       const problemRefusal = invokeFrom(problemFixture, ['--no-audit']);
       refuse(problemRefusal, 7);
       assert.doesNotMatch(problemRefusal.stderr,
-        /TASK130_F22_PRIVATE_PATH|minimatch@|required by glob|balanced-match@|brace-expansion@|p1-recorder-tests/u);
+        /TASK130_F22_PRIVATE_PATH|minimatch@|required by glob|balanced-match@|brace-expansion@|supply-recorder-tests/u);
       assert.match(problemRefusal.stderr, /problem count\s+[1-9][0-9]*/);
       assert.match(problemRefusal.stderr, /problem categories\s+missing \d+, invalid \d+, extraneous \d+, other \d+/);
       const startupTargets = ['node-cache', 'node-coverage', 'node-warnings'].map((name) => join(checkout, name));
@@ -2910,15 +3283,27 @@ const realpathSync = (strPath, ...arrArguments) => {
       assert.equal(partial.currentObservation.installedTreeSha256, result.currentObservation.installedTreeSha256);
 
       const packagePath = join(fixture, 'package.json');
+      const lockPathForFixture = join(fixture, 'package-lock.json');
       const packageBytes = readFileSync(packagePath);
-      writeFileSync(packagePath, Buffer.concat([packageBytes, Buffer.from('\n')]));
-      refuse(invoke(['--no-audit']), 4);
-      const diagnostic = invoke(['--no-audit', '--any-toolchain']);
-      assert.equal(diagnostic.status, 0, diagnostic.stderr);
-      const diagnosticRecord = JSON.parse(diagnostic.stdout);
-      assert.equal(diagnosticRecord.currentObservation.complete, false);
-      assert.deepEqual(diagnosticRecord.provenance.verifiedCurrentBytes, []);
-      writeFileSync(packagePath, packageBytes);
+      const mismatchingPackageBytes = Buffer.concat([packageBytes, Buffer.from('\n')]);
+      assert.deepEqual(JSON.parse(mismatchingPackageBytes), JSON.parse(packageBytes));
+      assert.notEqual(sha(mismatchingPackageBytes), currentPins.REVIEWED_PACKAGE_SHA256);
+      assert.notEqual(gitBlobForFixture(mismatchingPackageBytes), currentPins.REVIEWED_PACKAGE_BLOB);
+      try {
+        writeFileSync(packagePath, mismatchingPackageBytes);
+        const mismatch = invoke(['--no-audit']);
+        refuse(mismatch, 4);
+        assert.match(mismatch.stderr, historicalManifestMismatch);
+        const diagnostic = invoke(['--no-audit', '--any-toolchain']);
+        assert.equal(diagnostic.status, 0, diagnostic.stderr);
+        const diagnosticRecord = JSON.parse(diagnostic.stdout);
+        assert.equal(diagnosticRecord.currentObservation.complete, false);
+        assert.equal(diagnosticRecord.currentObservation.matchesReviewedManifest, false);
+        assert.deepEqual(diagnosticRecord.provenance.verifiedCurrentBytes, []);
+        assert.deepEqual(readFileSync(lockPathForFixture), lockBytesForFixture);
+      } finally {
+        writeFileSync(packagePath, packageBytes);
+      }
 
       const objPackageUnicode = JSON.parse(packageBytes);
       objPackageUnicode.task130F18 = 'valid 雪';
