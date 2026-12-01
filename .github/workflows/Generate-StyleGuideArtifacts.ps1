@@ -1686,7 +1686,23 @@ function Get-FullGuideRationale {
     $strSummaryKey = $hashtableSummary.Key
     if ($strSummaryKey.Length -eq 0 -or $objSections.ContainsKey($strSummaryKey) -or
         @($listTopSections | Where-Object { $objComparer.Equals($_.Key, $strSummaryKey) }).Count -ne 1) {
-        Stop-FullGuideComposition -Id 'ambiguous-summary-key' -At $hashtableSummary.Heading
+        $hashtableRelated = $null
+        if ($strSummaryKey.Length -gt 0) {
+            for ($intIndex = 0; $intIndex -lt $Rows.Count; $intIndex++) {
+                $hashtableRow = $Rows[$intIndex]
+                if ($Roles[$intIndex] -cnotin @('H2', 'H3') -or
+                    $hashtableRow.Line -eq $hashtableSummary.Heading.Line) {
+                    continue
+                }
+                $strTitle = $hashtableRow.Text.Substring($hashtableRow.Text.IndexOf(' ') + 1)
+                $strKey = Get-FullGuideAnchor -Title $strTitle
+                if ($objComparer.Equals($strKey, $strSummaryKey)) {
+                    $hashtableRelated = $hashtableRow
+                    break
+                }
+            }
+        }
+        Stop-FullGuideComposition -Id 'ambiguous-summary-key' -At $hashtableSummary.Heading -Related $hashtableRelated
     }
     foreach ($hashtableSection in (@($objSections.Values) + $listTopSections.ToArray())) {
         $hashtableSection.CleanBody = [hashtable[]]@(ConvertTo-RationaleBody -Rows $hashtableSection.Body.ToArray())

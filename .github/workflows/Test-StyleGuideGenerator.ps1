@@ -660,6 +660,7 @@ try {
     $strPrivateTitle = 'PRIVATE_FIXTURE_TITLE'
     $strDiagnosticRationale = @('## Summary', $strDeclaration, 'summary', $strZone, ('## ' + $strPrivateTitle), 'appendix') -join "`n"
     $strCollisionDiagnostic = 'Full guide appendix-collision STYLE_GUIDE_RATIONALE.md:5, STYLE_GUIDE.md:2. Give the appendix a title distinct from the other heading.'
+    $strSummaryKeyRemedy = ' Give the selected summary a unique nonempty rationale key.'
     $arrDiagnosticCases = @(
         @{
             Guide = $strClosingGuide
@@ -680,6 +681,19 @@ try {
             Guide = '## Version--Requirements'
             Rationale = $strDiagnosticRationale.Replace('Version Requirements', 'Version--Requirements')
             Diagnostic = 'Full guide summary-boundary-title STYLE_GUIDE_RATIONALE.md:2. Use a boundary title without leading or trailing whitespace, control characters, angle brackets or consecutive hyphens.'
+        },
+        @{
+            Guide = $strGuideBoundary
+            Rationale = @('## SU!MMARY', 'earlier body', '## Summary', $strDeclaration, 'summary',
+                '### SU!MMARY', 'later body', $strZone) -join "`n"
+            Diagnostic = 'Full guide ambiguous-summary-key STYLE_GUIDE_RATIONALE.md:3, STYLE_GUIDE_RATIONALE.md:1.' +
+                $strSummaryKeyRemedy
+        },
+        @{
+            Guide = $strGuideBoundary
+            Rationale = @('## Summary', $strDeclaration, 'summary', '### SU!MMARY', 'leaf body', $strZone) -join "`n"
+            Diagnostic = 'Full guide ambiguous-summary-key STYLE_GUIDE_RATIONALE.md:1, STYLE_GUIDE_RATIONALE.md:4.' +
+                $strSummaryKeyRemedy
         }
     )
     try {
