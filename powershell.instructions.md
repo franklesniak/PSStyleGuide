@@ -7,7 +7,7 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261201.0
+**Version:** 2.34.20261201.1
 
 ## Metadata
 
@@ -217,7 +217,7 @@ Bracing **MUST** strictly adhere to the "One True Brace Style" (OTBS): opening b
 
 ### Exception: catch, finally, and else Keywords
 
-> **Exception for `catch`, `finally`, and `else`:** These keywords are the major exception to this rule. To be syntactically valid, the `catch`, `finally`, and `else` (or `elseif`) keywords **MUST** follow the closing brace (`}`) of the preceding block on the **same line**.
+> The `catch`, `finally`, `else` and `elseif` keywords **MUST** follow the preceding block’s closing brace (`}`) on the **same line**. This gives connected clauses a consistent layout and keeps an `else` or `elseif` attached to its `if` when code is entered or pasted one line at a time at an interactive prompt. A complete script permits a newline before each of these keywords.
 >
 > **Compliant `if/else`:**
 >
