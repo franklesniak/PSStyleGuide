@@ -78,7 +78,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 - **[All]** Functions, script entry points, and distributable scripts **MUST** have full comment-based help with all applicable sections → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
 - **[All]** Function help **MUST** be placed inside the function body, immediately above the `param` block → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
-- **[All]** Script-level help **MUST** appear at the top of the file before any `using` statements or parameter declarations → [Script-Level Help Placement](#script-level-help-placement)
+- **[All]** Script-level help **MUST** appear at the top of the file before any `using` statements or parameter declarations. Separate a following `#requires` directive from the help with at least one physically empty line → [Script-Level Help Placement](#script-level-help-placement)
 - **[All]** Comment-based help **MUST** use single-line comments (#) with dotted keywords (.SYNOPSIS, .DESCRIPTION, etc.) → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
 - **[v1.0]** Block comments (`<# ... #>`) **MUST NOT** be used — they cause parser errors in PowerShell v1.0; use single-line comments (`#`) instead → [Help Format Options: Comparison](#help-format-options-comparison)
 - **[All]** Comment-based help **MUST** include sections: .SYNOPSIS, .DESCRIPTION, .PARAMETER (one per parameter, if any), .EXAMPLE, .INPUTS, .OUTPUTS, .NOTES → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
@@ -141,7 +141,8 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[Modern]** `throw "message"` and `throw ("fmt" -f $args)` **MUST NOT** be used in catch blocks intended to rethrow → [Rethrow Anti-Pattern](#rethrow-anti-pattern)
 - **[Modern]** Exception wrapping **SHOULD** use `$PSCmdlet.ThrowTerminatingError()` with the original as `InnerException` → [Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`](#wrapping-exceptions-with-pscmdletthrowterminatingerror)
 - **[Modern]** Variables referenced in `finally` that are assigned in `try` **MUST** be initialized before the `try` block → [Set-StrictMode Considerations for finally Blocks](#set-strictmode-considerations-for-finally-blocks)
-- **[Modern]** In standalone scripts executed in their own scope, `Set-StrictMode -Version Latest` **MUST** be the first executable statement at script scope → [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts)
+- **[Modern]** In standalone scripts intended only for independent execution, `Set-StrictMode -Version Latest` **MUST** be the first executable statement at script scope after the header and parameter constructs. With named blocks, place it first in `begin` and add `begin` if needed → [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts)
+- **[Modern]** Nonbundled files that support both independent execution and direct dot-sourcing **MUST** follow the dot-sourced-file rule → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 - **[Modern]** In files bundled into a module or other aggregate script artifact, `Set-StrictMode -Version Latest` **MUST** be placed at script scope as the first executable statement in the file, after any `#requires` comments, `using` statements, and any script-level `[CmdletBinding()]`/`param` block → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 - **[Modern]** In files intended to be dot-sourced directly into the caller's scope (test fixtures, ad-hoc scripts, build tooling), `Set-StrictMode -Version Latest` **MUST NOT** be placed at script scope; it **MUST** be placed inside the function body (as the first statement in `begin {}` when using a `begin/process/end` layout, or otherwise as the first statement in the function body) → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 
@@ -821,7 +822,7 @@ Function help **MUST** appear **inside the function**, **immediately above the `
 
 ### Script-Level Help Placement
 
-Script-level help **MUST** appear at the top of the file. Only comments and empty lines **MAY** precede it. If a non-help comment precedes the help, including a `#requires` directive, there **MUST** be at least one empty line between that comment and the help. Top-of-file placement keeps the help in place when a signature block occupies the end of the file.
+Script-level help **MUST** appear at the top of the file. Only comments and empty lines **MAY** precede it. If a non-help comment precedes the help, including a `#requires` directive, there **MUST** be at least one empty line between that comment and the help. A `#requires` directive that follows the help in the header **MUST** be separated from the help by at least one physically empty line. Top-of-file placement keeps the help in place when a signature block occupies the end of the file.
 
 Any `using` statements supported by the target runtime **MUST** follow the help and precede the script's parameter attributes and `param` block. If a function declaration immediately follows the help, there **MUST** be at least two empty lines between the help and the declaration so PowerShell attaches the help to the script. Count only empty lines. A line containing `#` is a comment.
 
@@ -2331,7 +2332,12 @@ In this example, `$objResource` is initialized to `$null` before the `try` block
 
 ### Set-StrictMode Placement for Standalone Scripts
 
-**[Modern]** A standalone `.ps1` script intended to be executed in its own scope, such as by path (`.\Example.ps1`) or with the call operator (`& .\Example.ps1`), **MUST** put `Set-StrictMode -Version Latest` at script scope as its first executable statement. Place it after the file header, including any `#requires` directives, help, supported `using` statements, parameter attributes, and `param` block. See the [script header example](#script-level-help-placement).
+**[Modern]** A standalone `.ps1` script intended only for execution in its own scope, such as by path (`.\Example.ps1`) or with the call operator (`& .\Example.ps1`), **MUST** place `Set-StrictMode -Version Latest` as follows.
+
+- In a script without named blocks, put the call at script scope as its first executable statement after the file header, including any `#requires` directives, help, supported `using` statements, parameter attributes, and `param` block. See the [script header example](#script-level-help-placement).
+- In a script with named blocks, put the call first in `begin`. Add a `begin` block if the script has none. This placement applies to script processing after parameter binding.
+
+**[Modern]** A nonbundled file that supports both independent execution and direct dot-sourcing **MUST** follow the [dot-sourced-file rule](#set-strictmode-placement-for-dot-sourced-files).
 
 ### Set-StrictMode Placement for Dot-Sourced Files
 
