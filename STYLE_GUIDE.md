@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261201.0
+**Version:** 2.35.20261201.0
 
 ## Metadata
 
@@ -41,6 +41,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Multi-line method parameters **MUST** have extra indentation → [Multi-line Method Indentation](#multi-line-method-indentation)
 - **[All]** Blank lines **SHOULD** be used sparingly: two around functions, one within → [Blank Line Usage](#blank-line-usage)
 - **[All]** Blank lines **MUST NOT** contain any whitespace (spaces or tabs) → [Blank Line Usage](#blank-line-usage)
+- **[All]** End nonempty text files with exactly one line terminator and apply the repository’s `.ps1` line-ending convention → [Final Newline and Script Line Endings](#final-newline-and-script-line-endings)
 - **[All]** Lines **MUST NOT** end with trailing whitespace → [Trailing Whitespace](#trailing-whitespace)
 - **[All]** Variables in strings **SHOULD** be delimited with `${}` or `-f` operator → [Variable Delimiting in Strings](#variable-delimiting-in-strings)
 - **[All]** Source `.ps1` files **MUST** be UTF-8 without BOM by default; see [File Encoding](#file-encoding) for the Windows PowerShell/non-ASCII exception
@@ -260,7 +261,7 @@ When a method call (like `.Add()`) is wrapped (e.g., in a `[void]` cast) and its
 
 ### Blank Line Usage
 
-Blank lines **SHOULD** be used sparingly but effectively: two **SHOULD** surround function definitions for visual separation, and single blanks **SHOULD** group related logic within functions (e.g., before a block comment or between setup and main logic). Files **MUST** end with a single blank line. Regions (#region ... #endregion) **SHOULD** logically group elements like licenses or helper sections, improving navigability in larger scripts.
+Blank lines **SHOULD** be used sparingly but effectively: two **SHOULD** surround function definitions for visual separation, and single blanks **SHOULD** group related logic within functions (e.g., before a block comment or between setup and main logic). Regions (#region ... #endregion) **SHOULD** logically group elements like licenses or helper sections, improving navigability in larger scripts.
 
 Blank lines **MUST** be completely empty—they **MUST NOT** contain any whitespace characters (spaces or tabs).
 
@@ -289,6 +290,20 @@ The `␠` marker below illustrates a space on an otherwise blank line; it is not
 ### Trailing Whitespace
 
 **Lines MUST NOT end with trailing whitespace** (spaces or tabs). Most modern editors can be configured to automatically remove trailing whitespace on save, which is **RECOMMENDED**.
+
+### Final Newline and Script Line Endings
+
+A nonempty text file **MUST** end with exactly one line terminator after its last line of content. Use one LF for LF text or one CRLF pair for CRLF text. Do not add empty or whitespace-only lines at the end. Apply the adopting repository’s empty-file policy to intentionally empty files.
+
+An adopting repository **MAY** select LF or CRLF for `.ps1` source files. It **SHOULD** apply the selected convention consistently. A separate byte-exact artifact contract governs that artifact’s final bytes. Preserve its line-ending, encoding, and BOM requirements.
+
+| Ending after the last content character | LF text | CRLF text |
+| --- | --- | --- |
+| No terminator | Fail | Fail |
+| One LF (`0A` in an ASCII-compatible encoding) | Pass | Fail |
+| One CRLF pair (`0D 0A` in an ASCII-compatible encoding) | Fail | Pass |
+| Two LF terminators or two CRLF pairs | Fail | Fail |
+| A trailing whitespace-only line | Fail | Fail |
 
 ### Variable Delimiting in Strings
 
