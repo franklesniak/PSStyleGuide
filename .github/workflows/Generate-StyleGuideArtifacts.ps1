@@ -10,13 +10,13 @@ fixed destination. Serialization is UTF-8 without a BOM and normalizes CRLF
 and lone CR to LF at the final payload boundary.
 
 .NOTES
-Version: 2.0.20261005.0
+Version: 2.0.20261201.0
 #>
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:strGeneratorVersion = '2.0.20261005.0'
+$script:strGeneratorVersion = '2.0.20261201.0'
 $script:strGeneratorResultSchema = 'StyleGuide.GeneratorResult.v2'
 # BEGIN LANGUAGE DESCRIPTOR
 $script:hashtableLanguage = @{
@@ -1702,7 +1702,7 @@ function Write-StyleGuideArtifact {
     # surface. Parameters, return shape, and positional contract may change
     # without notice.
     #
-    # Version: 2.0.20261005.0
+    # Version: 2.0.20261201.0
     #
     # This function supports positional parameters
     # (internal-caller contract only; subject to change):
@@ -1917,7 +1917,7 @@ function Write-StyleGuideArtifact {
         # or final-byte-drift under ReplacementStateUncertain, so a substitution fails
         # closed with truthful evidence. The window requires a concurrent second
         # writer racing a sub-second interval, which the single-actor CI trust root
-        # (docs/decisions/0001) does not have,
+        # (PSStyleGuide's docs/decisions/0001-accept-in-repository-trust-root.md) does not have,
         # and such a writer already has directory write access and so gains nothing
         # beyond a truthfully reported failure it could cause by writing directly.
         $strPhase = 'publish-destination'
