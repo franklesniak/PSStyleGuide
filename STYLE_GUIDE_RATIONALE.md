@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainer (@franklesniak)
-- **Last Updated:** 2026-12-01
+- **Last Updated:** 2026-12-02
 - **Scope:** Explains the rationale, design philosophy, and historical context behind the normative rules in `STYLE_GUIDE.md`. It does not define normative rules.
 - **Related:** [PowerShell Writing Style](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -106,6 +106,14 @@ Applicable instructions normally accumulate: matching or complementary rules can
 ## Code Layout and Formatting Rationale
 
 > For the formatting rules themselves, see [Code Layout and Formatting](STYLE_GUIDE.md#code-layout-and-formatting) in the main guide.
+
+### Brace and Assignment Alignment Checks
+
+> For the actionable settings, see [Brace Enforcement with PSScriptAnalyzer](STYLE_GUIDE.md#brace-enforcement-with-psscriptanalyzer) in the main guide.
+
+PSScriptAnalyzer 1.24.0's `CodeFormattingOTBS` preset ignores one-line blocks in both brace rules and enables assignment alignment. Setting `IgnoreOneLineBlock = $false` makes the rules report common one-line statement bodies. With `NewLineAfter = $false`, the closing-brace rule accepts a connected keyword on the same line. The brace rules can miss a keyword separated by a comment, a misaligned closing brace, or a one-line script block passed to a command. Review these cases against the guide's rules. [OTBS preset](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Engine/Settings/CodeFormattingOTBS.psd1) · [Opening-brace rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/PlaceOpenBrace.cs) · [Closing-brace rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/PlaceCloseBrace.cs)
+
+The same preset can request padding in an unaligned multiline hashtable. Disabling or excluding the assignment-alignment rule suppresses that diagnostic. In PSScriptAnalyzer 1.24.0, the optional settings in the guide leave existing assignment padding intact. Check operator spacing separately when reviewing formatter output. [Assignment-alignment rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/AlignAssignmentStatement.cs)
 
 ### File Encoding
 
