@@ -2,13 +2,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261201.0
+**Version:** 2.35.20261202.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-01
+- **Last Updated:** 2026-12-02
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -128,6 +128,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Polymorphic parameters (multiple incompatible types) **SHOULD** be left un-typed or [object] → [Parameter Block Design: Detailed Analysis](#parameter-block-design-detailed-analysis)
 - **[All]** [ref] **MUST** be used exclusively for output requiring write-back to caller scope → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
 - **[All]** [ref] **MUST NOT** be used for complex objects that don't need modification → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
+- **[All]** Functions **SHOULD NOT** change caller-owned objects unless mutation is their documented purpose. Keep incidental metadata in an owned result or working structure → [Caller-Owned Objects and Derived Metadata](#caller-owned-objects-and-derived-metadata)
 - **[Modern]** When code creates a long-lived closure, it **SHOULD** do so in a narrow child scope that contains only the application state the closure needs. Code **SHOULD** avoid a closure per item in a large collection when a parameterized operation or shared immutable capture preserves behavior and lifetime → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
 - **[Modern]** Code **MUST NOT** share a mutable capture when each item needs independent state. Code **MUST NOT** parse or evaluate PowerShell source text in place of a closure solely to reduce the number of closures → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
 
@@ -1344,6 +1345,39 @@ Functions **MUST** use **`[ref]` parameters** to return complex data only when w
 ```
 
 [ref] **SHOULD NOT** be used for passing complex objects that do not require modification, as PowerShell passes object references by default.
+
+---
+
+### Caller-Owned Objects and Derived Metadata
+
+**[All]** A function **SHOULD NOT** add, replace, change, or remove members of a caller-owned input unless that mutation is part of its documented purpose. This applies to ordinary object parameters and to pipeline input on targets that support it. A function **SHOULD** keep incidental metadata in a result or working structure it owns, or use a copy appropriate to the operation. A wrapper owns its new members and can still hold a reference to the caller's object. A shallow copy can share nested objects with the input. Edits through a shared reference can reach caller data. Copy the fields the function needs to change. A deep copy is optional.
+
+A function whose purpose includes in-place mutation **MUST** document in its comment-based help which members it changes, how it handles collisions, and what happens on repeated calls. Repeated calls **SHOULD** behave predictably. The contract can preserve an existing member, deliberately replace it, or report a clear error. Use `Add-Member -Force` only when the contract authorizes replacement. For inputs that `Add-Member` extends in place, `-PassThru` emits the extended object and the caller's reference still sees the change.
+
+Choose how to associate metadata with the input. One wrapper per input occurrence preserves duplicates and stream order. A reference-identity map keeps one entry per distinct instance. A value-keyed map can share one entry across equal values. An ordinary hashtable with object keys can combine distinct instances whose equality and hash codes agree. When the contract requires reference identity, use a reference-aware mechanism on the declared runtime target. Follow [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity) when using string keys.
+
+This PowerShell 3 or later fragment streams one new result for each input occurrence. For an item with `Name = 'Ada'` and `Key = 'caller-value'`, the result has `DerivedKey = 'Ada'` and its `InputObject` field refers to the item, which keeps its original `Key`.
+
+```powershell
+foreach ($objItem in $arrInput) {
+    [pscustomobject]@{
+        InputObject = $objItem
+        DerivedKey = $objItem.Name
+    }
+}
+```
+
+This PowerShell 3 or later fragment puts the helper `Key` on the caller's custom object. A second call with the same object reports a duplicate if the first call added the property. With `-Force`, the first call can replace a caller's existing `Key`.
+
+```powershell
+foreach ($objItem in $arrInput) {
+    $objItem | Add-Member -NotePropertyName Key -NotePropertyValue $objItem.Name
+}
+```
+
+For older targets, construct the owned object with syntax and APIs the target supports and retain its existing output conventions. PowerShell v1.0 functions retain their [status-code](#return-semantics-explicit-status-codes) and [reference-output](#inputoutput-contract-reference-parameters) conventions.
+
+<!-- rationale-anchor: caller-owned-objects-and-derived-metadata-rationale -->
 
 ---
 
