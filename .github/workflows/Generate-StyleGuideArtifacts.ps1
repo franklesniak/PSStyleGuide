@@ -9,14 +9,20 @@ Builds every complete payload from the two fixed sources before replacing any
 fixed destination. Serialization is UTF-8 without a BOM and normalizes CRLF
 and lone CR to LF at the final payload boundary.
 
+.PARAMETER ExplainCompositionFailure
+Adds a fixed composition diagnostic to native stderr when composition fails.
+
 .NOTES
-Version: 2.0.20261202.0
+Version: 3.0.20261202.0
 #>
+
+[CmdletBinding(PositionalBinding = $false)]
+param ([switch]$ExplainCompositionFailure)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:strGeneratorVersion = '2.0.20261202.0'
+$script:strGeneratorVersion = '3.0.20261202.0'
 $script:strGeneratorResultSchema = 'StyleGuide.GeneratorResult.v2'
 # BEGIN LANGUAGE DESCRIPTOR
 $script:hashtableLanguage = @{
@@ -26,11 +32,6 @@ $script:hashtableLanguage = @{
     Description = 'PowerShell coding standards'
     ChatTitle = '# PowerShell Writing Style Guide - Formatted for Copy-Paste Into LLM Chat'
     GuideAnchor = 'powershell-writing-style'
-    SummaryHeading = 'Executive Summary: Author Profile'
-    SummaryAnchor = 'executive-summary-author-profile'
-    SummaryBefore = ''
-    Composition = 'HeadingLinked'
-    AppendStandalone = $false
 }
 # END LANGUAGE DESCRIPTOR
 
@@ -1168,265 +1169,929 @@ function New-ChatPayload {
         "markdown`n$strContent`n$strOuterFence`n"
 }
 
-function ConvertTo-RationaleBody {
+function Stop-FullGuideComposition {
     # .SYNOPSIS
-    # Cleans one rationale body for inclusion in the full guide.
+    # Refuses a composition input and retains safe source locations.
     #
     # .DESCRIPTION
-    # Removes source backlinks, rewrites guide links and trims boundary spacing.
-    # Internal spacing and ordinary blockquotes remain unchanged.
+    # Throws an invalid-data exception with a fixed refusal ID and the source
+    # locations needed for an optional diagnostic.
     #
-    # .PARAMETER Lines
-    # The parsed body, including any nested headings.
+    # .PARAMETER Id
+    # Fixed identifier for the refused condition.
+    #
+    # .PARAMETER At
+    # Source row or a source location without a line number.
+    #
+    # .PARAMETER Related
+    # Optional second source location.
     #
     # .EXAMPLE
-    # $arrBody = @(ConvertTo-RationaleBody -Lines @('', 'text', '---'))
+    # Stop-FullGuideComposition -Id 'heading-format' -At $hashtableRow
     #
-    # # Returns one line, text.
+    # # Throws with the heading's source location.
+    #
+    # .EXAMPLE
+    # Stop-FullGuideComposition -Id 'fence-close-prefix' -At $hashtableCloser -Related $hashtableOpener
+    #
+    # # Throws with the locations of both the candidate closer and its opener.
     #
     # .INPUTS
     # None. Pipeline input is not supported.
     #
     # .OUTPUTS
-    # System.String. Streams cleaned body lines; an empty body emits no lines.
-    #
-    # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not public API. Parameters, return shape and
-    # positional contract may change without notice. All parameters are named.
-    #
-    # Version: 2.0.20261005.0
-    [CmdletBinding(PositionalBinding = $false)]
-    [OutputType([string])]
-    param ([AllowEmptyCollection()][string[]]$Lines)
-
-    $arrConverted = @($Lines | Where-Object { $_ -notmatch '^> For .+\(STYLE_GUIDE\.md#' } |
-        ForEach-Object {
-            $_ -replace 'STYLE_GUIDE\.md#', '#' -replace '\[([^\]]+)\]\(STYLE_GUIDE\.md\)',
-                ('[$1](#' + $script:hashtableLanguage.GuideAnchor + ')')
-        })
-    $intStart = 0
-    $intEnd = $arrConverted.Count - 1
-    while ($intStart -le $intEnd -and $arrConverted[$intStart].Trim() -eq '') {
-        $intStart++
-    }
-    while ($intEnd -ge $intStart -and $arrConverted[$intEnd].Trim() -in @('', '---')) {
-        $intEnd--
-    }
-    for ($intIndex = $intStart; $intIndex -le $intEnd; $intIndex++) {
-        $arrConverted[$intIndex]
-    }
-}
-
-function New-FullPayload {
-    # .SYNOPSIS
-    # Builds the full style guide by combining normative and rationale content.
-    #
-    # .DESCRIPTION
-    # Indexes rationale sections by normalized heading anchors, removes
-    # repository-only cross-references and boundary markers, injects matching
-    # rationale at explicit markers and headings, and normalizes excess blank lines.
-    #
-    # .PARAMETER GuideContent
-    # Complete decoded normative style-guide text that defines output ordering.
-    #
-    # .PARAMETER RationaleContent
-    # Complete decoded rationale text whose indexed sections are injected.
-    #
-    # .EXAMPLE
-    # $strFull = New-FullPayload -GuideContent $strGuideContent -RationaleContent $strRationaleContent
-    #
-    # # Returns the combined newline-terminated full style guide.
-    #
-    # .EXAMPLE
-    # New-FullPayload -GuideContent '<!-- rationale-anchor: absent -->' -RationaleContent '## Other'
-    #
-    # # Throws 'missing-rationale-anchor' for an explicit marker without a matching section.
-    #
-    # .INPUTS
-    # None. You can't pipe objects to this function.
-    #
-    # .OUTPUTS
-    # System.String. The combined full-guide payload with LF-oriented text and one
-    # final LF. Throws 'missing-rationale-anchor' for an unresolved explicit
-    # rationale marker; parameter-binding, regex, collection, and string-operation
-    # failures propagate.
+    # None. Always throws before publication.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API
     # surface. Parameters, return shape, and positional contract may change
-    # without notice.
+    # without notice. All parameters are named.
     #
-    # Version: 2.0.20261005.0
-    #
-    # This function supports positional parameters
-    # (internal-caller contract only; subject to change):
-    #
-    #   Position 0: GuideContent
-    #   Position 1: RationaleContent
+    # Version: 2.1.20261130.0
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute(
         'PSUseShouldProcessForStateChangingFunctions',
         '',
-        Justification = 'Builds an in-memory value and changes no system state; ShouldProcess does not apply.'
+        Justification = 'Throws an exception without changing system state.'
     )]
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
     param (
-        [Parameter(Mandatory = $true)]
-        [string]$GuideContent,
-
-        [Parameter(Mandatory = $true)]
-        [string]$RationaleContent
+        [string]$Id,
+        [hashtable]$At,
+        [hashtable]$Related
     )
 
-    # One parse supplies both leaf insertion and top-level standalone emission.
-    $hashtableSections = @{}
-    $listTopSections = New-Object 'System.Collections.Generic.List[hashtable]'
-    $hashtableLeaf = $null
-    $hashtableTop = $null
-    foreach ($strLine in ($RationaleContent -split '\r?\n')) {
-        if ($strLine -match '^(#{2,3}) (.+)$') {
-            $intLevel = $Matches[1].Length
-            $strHeading = $Matches[2]
-            $strAnchor = $strHeading.ToLowerInvariant() -replace '[^a-z0-9 -]', '' -replace ' ', '-'
-            $strAnchor = $strAnchor -replace '-+', '-' -replace '^-|-$', ''
-            $hashtableLeaf = $null
-            $hashtableSection = @{
-                Heading = ('#' * $intLevel) + ' ' + $strHeading
-                Title = $strHeading
-                Body = New-Object 'System.Collections.Generic.List[string]'
-            }
-            if ($intLevel -eq 2) {
-                $hashtableTop = $hashtableSection
-                $listTopSections.Add($hashtableTop)
-                if ($strHeading -eq $script:hashtableLanguage.SummaryHeading) {
-                    $hashtableSections[$script:hashtableLanguage.SummaryAnchor] = $hashtableTop
+    $objException = [System.IO.InvalidDataException]::new($Id)
+    $objException.Data['CompositionId'] = $Id
+    $objException.Data['CompositionAt'] = $At
+    $objException.Data['CompositionRelated'] = $Related
+    throw $objException
+}
+
+
+function Get-FullGuideLineRole {
+    # .SYNOPSIS
+    # Classifies physical lines using the supported Full guide source grammar.
+    #
+    # .DESCRIPTION
+    # Checks fence and comment state before admitting headings, declaration
+    # comments, guide commands and navigation rows. A refusal retains the source
+    # locations carried by the input rows, including after composition.
+    #
+    # .PARAMETER Rows
+    # Source or emitted rows with Text, Path and Line fields.
+    #
+    # .PARAMETER Context
+    # Guide, rationale or standalone fragment interpretation.
+    #
+    # .EXAMPLE
+    # $arrRows = @(Get-FullGuideSourceRow -Content '## Topic' -Path 'STYLE_GUIDE.md')
+    # $arrRoles = @(Get-FullGuideLineRole -Rows $arrRows -Context Guide)
+    #
+    # # $arrRoles contains one H2 role.
+    #
+    # .EXAMPLE
+    # $arrRows = @(Get-FullGuideSourceRow -Content '## Topic ##' -Path 'STYLE_GUIDE.md')
+    # Get-FullGuideLineRole -Rows $arrRows -Context Guide
+    #
+    # # Throws heading-format because the heading has closing hashes.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # System.String. One role for each input row, in order.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261130.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param (
+        [AllowEmptyCollection()][hashtable[]]$Rows,
+        [ValidateSet('Guide', 'Rationale', 'Fragment')][string]$Context
+    )
+
+    $objFenceOpener = $null
+    $objCommentOpener = $null
+    $strFencePrefix = ''
+    $strFenceCharacter = ''
+    $intFenceWidth = 0
+    $boolFindFirstCommentToken = $false
+    $strCommands = '(?:full-guide|(?:rationale-anchor|rationale-toc|rationale)\s*:)'
+    $objKeywordOptions = [System.Text.RegularExpressions.RegexOptions]'IgnoreCase,CultureInvariant'
+
+    foreach ($hashtableRow in $Rows) {
+        $strLine = $hashtableRow.Text
+        if ($null -ne $objFenceOpener) {
+            $objCloser = [regex]::Match($strLine, '^([> \t]*)(`+|~+)[ \t]*$')
+            if ($objCloser.Success -and $objCloser.Groups[2].Value.StartsWith($strFenceCharacter, [StringComparison]::Ordinal) -and
+                $objCloser.Groups[2].Length -ge $intFenceWidth) {
+                if (-not $objCloser.Groups[1].Value.Equals($strFencePrefix, [StringComparison]::Ordinal)) {
+                    Stop-FullGuideComposition -Id 'fence-close-prefix' -At $hashtableRow -Related $objFenceOpener
                 }
-            } else {
-                $hashtableLeaf = $hashtableSection
-                $hashtableSections[$strAnchor] = $hashtableLeaf
-                if ($null -ne $hashtableTop) {
-                    $hashtableTop.Body.Add($strLine)
-                }
-            }
-        } else {
-            if ($null -ne $hashtableLeaf) {
-                $hashtableLeaf.Body.Add($strLine)
-            }
-            if ($null -ne $hashtableTop) {
-                $hashtableTop.Body.Add($strLine)
-            }
-        }
-    }
-    foreach ($hashtableSection in @($hashtableSections.Values) + $listTopSections.ToArray()) {
-        $hashtableSection.CleanBody = @(ConvertTo-RationaleBody -Lines $hashtableSection.Body.ToArray())
-    }
-    $listOutputLines = New-Object 'System.Collections.Generic.List[string]'
-    $intSummaryScanIndex = 0
-    $boolSummaryTextSeen = $false
-    $boolSummaryHeadingSeen = $false
-    foreach ($strLine in ($GuideContent -split '\r?\n')) {
-        if ($strLine.Trim() -eq '*This section intentionally left blank.*') {
-            continue
-        }
-        if ($strLine -match '^\s*<!--\s*rationale-toc:\s*(.+?)\s*-->\s*$') {
-            $listOutputLines.Add($Matches[1].Trim())
-            continue
-        }
-        if ($strLine -match '^\s*<!--\s*(rationale-anchor|RATIONALE):\s*(.+?)\s*-->\s*$') {
-            $boolIncludeHeading = $Matches[1] -eq 'rationale-anchor'
-            $strAnchor = $Matches[2].Trim()
-            if (-not $hashtableSections.ContainsKey($strAnchor) -or
-                $hashtableSections[$strAnchor].CleanBody.Count -eq 0) {
-                throw 'missing-rationale-anchor'
-            }
-            if ($boolIncludeHeading) {
-                $listOutputLines.Add('')
-                $listOutputLines.Add($hashtableSections[$strAnchor].Heading)
-                $listOutputLines.Add('')
-            }
-            foreach ($strBodyLine in $hashtableSections[$strAnchor].CleanBody) {
-                $listOutputLines.Add($strBodyLine)
-            }
-            continue
-        }
-        if ($script:hashtableLanguage.SummaryBefore -ne '' -and
-            $hashtableSections.ContainsKey($script:hashtableLanguage.SummaryAnchor)) {
-            $strSummaryHeading = $script:hashtableLanguage.SummaryHeading
-            $strSummaryAnchor = $script:hashtableLanguage.SummaryAnchor
-            $boolSummaryTocBoundary = $strLine -match ('^- \[' + [regex]::Escape($script:hashtableLanguage.SummaryBefore) + '\]')
-            $boolSummarySectionBoundary = $strLine -match ('^## ' + [regex]::Escape($script:hashtableLanguage.SummaryBefore))
-            if ($boolSummaryTocBoundary -or $boolSummarySectionBoundary) {
-                # Include guide, marker and rationale output already emitted.
-                # Each line is inspected once, even with repeated boundaries.
-                while ($intSummaryScanIndex -lt $listOutputLines.Count) {
-                    $strObservedLine = $listOutputLines[$intSummaryScanIndex]
-                    if ($strObservedLine -match [regex]::Escape($strSummaryHeading)) {
-                        $boolSummaryTextSeen = $true
-                    }
-                    if ($strObservedLine -match ('^## ' + [regex]::Escape($strSummaryHeading))) {
-                        $boolSummaryHeadingSeen = $true
-                    }
-                    $intSummaryScanIndex++
-                }
-            }
-            if ($boolSummaryTocBoundary -and -not $boolSummaryTextSeen) {
-                $listOutputLines.Add(('- [{0}](#{1})' -f $strSummaryHeading, $strSummaryAnchor))
-                $boolSummaryTextSeen = $true
-            }
-            if ($boolSummarySectionBoundary -and -not $boolSummaryHeadingSeen) {
-                while ($listOutputLines.Count -gt 0 -and
-                    $listOutputLines[$listOutputLines.Count - 1].Trim() -in @('', '---')) {
-                    $listOutputLines.RemoveAt($listOutputLines.Count - 1)
-                }
-                $intSummaryScanIndex = [Math]::Min($intSummaryScanIndex, $listOutputLines.Count)
-                $listOutputLines.Add('')
-                $listOutputLines.Add('## ' + $strSummaryHeading)
-                $boolSummaryTextSeen = $true
-                $boolSummaryHeadingSeen = $true
-                $listOutputLines.Add('')
-                foreach ($strBodyLine in $hashtableSections[$strSummaryAnchor].CleanBody) {
-                    $listOutputLines.Add($strBodyLine)
-                }
-                $listOutputLines.Add('')
-                $listOutputLines.Add('---')
-                $listOutputLines.Add('')
-            }
-        }
-        $listOutputLines.Add($strLine)
-        if ($script:hashtableLanguage.Composition -eq 'HeadingLinked' -and $strLine -match '^(#{2,3}) (.+)$') {
-            $strHeading = $Matches[2]
-            $strAnchor = $strHeading.ToLowerInvariant() -replace '[^a-z0-9 -]', '' -replace ' ', '-'
-            $strAnchor = $strAnchor -replace '-+', '-' -replace '^-|-$', ''
-            if ($hashtableSections.ContainsKey($strAnchor) -and $hashtableSections[$strAnchor].CleanBody.Count -gt 0) {
-                $listOutputLines.Add('')
-                foreach ($strBodyLine in $hashtableSections[$strAnchor].CleanBody) {
-                    $listOutputLines.Add($strBodyLine)
-                }
-            }
-        }
-    }
-    if ($script:hashtableLanguage.AppendStandalone) {
-        $arrExistingHeadings = @($listOutputLines | Where-Object { $_ -match '^## ' } |
-            ForEach-Object { ($_ -replace '^## ', '').Trim() })
-        foreach ($hashtableSection in $listTopSections) {
-            if ($hashtableSection.Title -eq 'Table of Contents' -or
-                $hashtableSection.Title -match '^Executive Summary|Rationale$' -or
-                $arrExistingHeadings -contains $hashtableSection.Title) {
+                $objFenceOpener = $null
+                'Fence'
                 continue
             }
-            $listOutputLines.Add('')
-            $listOutputLines.Add($hashtableSection.Heading)
-            if ($hashtableSection.CleanBody.Count -gt 0) {
-                $listOutputLines.Add('')
-                foreach ($strBodyLine in $hashtableSection.CleanBody) {
-                    $listOutputLines.Add($strBodyLine)
+
+            if (-not $strLine.StartsWith($strFencePrefix, [StringComparison]::Ordinal)) {
+                $boolQuoted = $strFencePrefix.Contains('>')
+                $boolAllowedBlank = if ($boolQuoted) {
+                    $strLine.TrimEnd([char[]]@(' ', [char]9)).Equals($strFencePrefix.TrimEnd(), [StringComparison]::Ordinal)
+                } else {
+                    $strLine -cmatch '^[ \t]*$'
+                }
+                if (-not $boolAllowedBlank) {
+                    Stop-FullGuideComposition -Id 'fence-dedent' -At $hashtableRow -Related $objFenceOpener
+                }
+            }
+            'Literal'
+            continue
+        }
+
+        $strCandidate = [regex]::Replace($strLine, '^(?:(?:[ \t]+|> ?|[-+*][ \t]+|[0-9]{1,9}[.)][ \t]+))+', '')
+        $boolCommand = [regex]::IsMatch($strCandidate, ('^<!--\s*' + $strCommands), $objKeywordOptions)
+        if ($null -ne $objCommentOpener) {
+            if ($boolFindFirstCommentToken -and $strLine.Trim().Length -gt 0) {
+                if ([regex]::IsMatch($strLine.TrimStart(), ('^' + $strCommands), $objKeywordOptions)) {
+                    Stop-FullGuideComposition -Id 'multiline-command' -At $hashtableRow -Related $objCommentOpener
+                }
+                $boolFindFirstCommentToken = $false
+            }
+            if ($boolCommand) {
+                Stop-FullGuideComposition -Id 'nested-command' -At $hashtableRow -Related $objCommentOpener
+            }
+            $intTerminator = $strLine.IndexOf('-->', [StringComparison]::Ordinal)
+            if ($intTerminator -ge 0) {
+                if ($strLine.Substring($intTerminator + 3).Trim().Length -gt 0) {
+                    Stop-FullGuideComposition -Id 'comment-tail' -At $hashtableRow
+                }
+                $objCommentOpener = $null
+            }
+            'Comment'
+            continue
+        }
+
+        $objOpener = [regex]::Match($strLine, '^((?:> )* *)(`{3,}|~{3,})(.*)$')
+        if ($objOpener.Success) {
+            $strFencePrefix = $objOpener.Groups[1].Value
+            $strFenceRun = $objOpener.Groups[2].Value
+            $strFenceCharacter = $strFenceRun.Substring(0, 1)
+            $intFenceWidth = $strFenceRun.Length
+            if ($strFenceCharacter -ceq '`' -and $objOpener.Groups[3].Value.Contains('`')) {
+                Stop-FullGuideComposition -Id 'fence-info' -At $hashtableRow
+            }
+
+            $objFenceOpener = $hashtableRow
+            'Fence'
+            continue
+        }
+        if ($strCandidate -cmatch '^(`{3,}|~{3,})') {
+            Stop-FullGuideComposition -Id 'unsupported-fence-prefix' -At $hashtableRow
+        }
+        if ($strCandidate -cmatch '^<(?:/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|\?|![A-Za-z]|!\[CDATA\[)') {
+            Stop-FullGuideComposition -Id 'raw-html' -At $hashtableRow
+        }
+
+        if ($strCandidate.StartsWith('<!--', [StringComparison]::Ordinal)) {
+            $intTerminator = $strCandidate.IndexOf('-->', [StringComparison]::Ordinal)
+            if (-not $strCandidate.Equals($strLine, [StringComparison]::Ordinal) -and ($boolCommand -or $intTerminator -lt 0)) {
+                Stop-FullGuideComposition -Id 'container-comment' -At $hashtableRow
+            }
+            if ($intTerminator -lt 0) {
+                if ($boolCommand) {
+                    Stop-FullGuideComposition -Id 'multiline-command' -At $hashtableRow
+                }
+                $objCommentOpener = $hashtableRow
+                $boolFindFirstCommentToken = $strCandidate.Substring(4).Trim().Length -eq 0
+                'Comment'
+                continue
+            }
+            if ($strCandidate.Substring($intTerminator + 3).Trim().Length -gt 0) {
+                Stop-FullGuideComposition -Id 'comment-tail' -At $hashtableRow
+            }
+            if ($boolCommand -and [regex]::IsMatch($strCandidate, '^<!--\s*full-guide', $objKeywordOptions)) {
+                if ($Context -ceq 'Guide') {
+                    Stop-FullGuideComposition -Id 'reserved-guide' -At $hashtableRow
+                }
+                if ($Context -ceq 'Rationale') {
+                    'Declaration'
+                    continue
+                }
+            } elseif ($boolCommand -and $Context -ceq 'Guide') {
+                'Legacy'
+                continue
+            }
+            'Comment'
+            continue
+        }
+
+        if ($strCandidate -cmatch '^(#{2,3})[ \t]') {
+            if (-not $strCandidate.Equals($strLine, [StringComparison]::Ordinal)) {
+                Stop-FullGuideComposition -Id 'container-heading' -At $hashtableRow
+            }
+            $objHeading = [regex]::Match($strLine, '^(#{2,3}) ([^ \t].*)$')
+            if (-not $objHeading.Success -or $objHeading.Groups[2].Value -cmatch '\s$|[ \t]#+$') {
+                Stop-FullGuideComposition -Id 'heading-format' -At $hashtableRow
+            }
+            if ($objHeading.Groups[1].Length -eq 2) {
+                'H2'
+            } else {
+                'H3'
+            }
+        } elseif ($strLine.StartsWith('- [', [StringComparison]::Ordinal)) {
+            'Navigation'
+        } else {
+            'Plain'
+        }
+    }
+
+    if ($null -ne $objFenceOpener) {
+        Stop-FullGuideComposition -Id 'unclosed-fence' -At $objFenceOpener
+    }
+    if ($null -ne $objCommentOpener) {
+        Stop-FullGuideComposition -Id 'unclosed-comment' -At $objCommentOpener
+    }
+}
+
+
+function Get-FullGuideAnchor {
+    # .SYNOPSIS
+    # Computes the native, culture-invariant rationale key for a title.
+    #
+    # .DESCRIPTION
+    # Converts the title to invariant lowercase, removes characters outside ASCII
+    # letters, digits, spaces and hyphens, and normalizes hyphens.
+    #
+    # .PARAMETER Title
+    # Literal heading title.
+    #
+    # .EXAMPLE
+    # Get-FullGuideAnchor -Title 'Version Requirements'
+    #
+    # # Returns 'version-requirements'.
+    #
+    # .EXAMPLE
+    # Get-FullGuideAnchor -Title '!!!'
+    #
+    # # Returns an empty string because the title has no key characters.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # System.String. The normalized key, which can be empty.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261130.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param ([string]$Title)
+
+    $strAnchor = [regex]::Replace($Title.ToLowerInvariant(), '[^a-z0-9 -]', '').Replace(' ', '-')
+    return [regex]::Replace($strAnchor, '-+', '-').Trim('-')
+}
+
+
+function ConvertTo-RationaleBody {
+    # .SYNOPSIS
+    # Cleans rationale body rows while preserving their original locations.
+    #
+    # .DESCRIPTION
+    # Removes source-only cross-references and surrounding blank lines or trailing
+    # separators. Rewrites guide links for the combined output and keeps row origins.
+    #
+    # .PARAMETER Rows
+    # Body rows, including nested headings.
+    #
+    # .EXAMPLE
+    # $hashtableRow = @{ Text = '[Topic](STYLE_GUIDE.md#topic)'; Path = 'STYLE_GUIDE_RATIONALE.md'; Line = 4 }
+    # $arrBody = @(ConvertTo-RationaleBody -Rows $hashtableRow)
+    #
+    # # The row text is '[Topic](#topic)' and the source line remains 4.
+    #
+    # .EXAMPLE
+    # $hashtableRow = @{ Text = '---'; Path = 'STYLE_GUIDE_RATIONALE.md'; Line = 4 }
+    # $arrBody = @(ConvertTo-RationaleBody -Rows $hashtableRow)
+    #
+    # # The trailing separator is removed and $arrBody is empty.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # System.Collections.Hashtable. Emits one row per retained line.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261130.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([hashtable])]
+    param ([AllowEmptyCollection()][hashtable[]]$Rows)
+
+    $listClean = New-Object 'System.Collections.Generic.List[hashtable]'
+    foreach ($hashtableRow in $Rows) {
+        if ($hashtableRow.Text -match '^> For .+\(STYLE_GUIDE\.md#') {
+            continue
+        }
+        $strText = $hashtableRow.Text -replace 'STYLE_GUIDE\.md#', '#' -replace '\[([^\]]+)\]\(STYLE_GUIDE\.md\)',
+            ('[$1](#' + $script:hashtableLanguage.GuideAnchor + ')')
+        if ($listClean.Count -eq 0 -and $strText.Trim().Length -eq 0) {
+            continue
+        }
+        $listClean.Add(@{ Text = $strText; Path = $hashtableRow.Path; Line = $hashtableRow.Line })
+    }
+    while ($listClean.Count -gt 0 -and $listClean[$listClean.Count - 1].Text.Trim() -in @('', '---')) {
+        $listClean.RemoveAt($listClean.Count - 1)
+    }
+    foreach ($hashtableRow in $listClean) {
+        $hashtableRow
+    }
+}
+
+
+function Get-FullGuideSourceRow {
+    # .SYNOPSIS
+    # Splits one source into physical lines with one-based locations.
+    #
+    # .DESCRIPTION
+    # Splits decoded text at LF, CRLF or CR line endings. Associates each line
+    # with the supplied path and counts empty lines in its numbering.
+    #
+    # .PARAMETER Content
+    # Decoded Markdown source.
+    #
+    # .PARAMETER Path
+    # Fixed repository-relative source path.
+    #
+    # .EXAMPLE
+    # $arrRows = @(Get-FullGuideSourceRow -Content '## Topic' -Path 'STYLE_GUIDE.md')
+    #
+    # # The single row contains the heading and line number 1.
+    #
+    # .EXAMPLE
+    # $arrRows = @(Get-FullGuideSourceRow -Content "Title`r`n`r`nBody" -Path 'STYLE_GUIDE_RATIONALE.md')
+    #
+    # # The second row is empty and the Body row has line number 3.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # System.Collections.Hashtable. Streams rows in source order.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261130.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([hashtable])]
+    param ([string]$Content, [string]$Path)
+
+    $intLine = 0
+    foreach ($strLine in ($Content -split '\r\n|\r|\n')) {
+        $intLine++
+        @{ Text = $strLine; Path = $Path; Line = $intLine }
+    }
+}
+
+
+function Get-FullGuideRationale {
+    # .SYNOPSIS
+    # Reads both declarations and indexes the sections used in the Full guide.
+    #
+    # .DESCRIPTION
+    # Validates the summary and appendix declarations. Returns the boundary,
+    # summary, section lookup and appendix occurrences for the composer.
+    #
+    # .PARAMETER Rows
+    # Complete rationale source rows.
+    #
+    # .PARAMETER Roles
+    # Classification of every source row, in the same order.
+    #
+    # .EXAMPLE
+    # $arrRoles = @(Get-FullGuideLineRole -Rows $arrRationale -Context Rationale)
+    # $hashtableRationale = Get-FullGuideRationale -Rows $arrRationale -Roles $arrRoles
+    #
+    # # Valid source returns the boundary, summary, sections and appendices.
+    #
+    # .EXAMPLE
+    # Get-FullGuideRationale -Rows @() -Roles @()
+    #
+    # # Throws missing-declaration because no controls are present.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # System.Collections.Hashtable. Contains the boundary, summary and indexes.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261201.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([hashtable])]
+    param ([hashtable[]]$Rows, [string[]]$Roles)
+
+    $objComparer = [StringComparer]::OrdinalIgnoreCase
+    $objSections = [System.Collections.Generic.Dictionary[string, hashtable]]::new($objComparer)
+    $listTopSections = New-Object 'System.Collections.Generic.List[hashtable]'
+    $hashtableSummary = $null
+    $hashtableZone = $null
+    $hashtableTop = $null
+    $hashtableLeaf = $null
+    $strBoundary = ''
+    for ($intIndex = 0; $intIndex -lt $Rows.Count; $intIndex++) {
+        $hashtableRow = $Rows[$intIndex]
+        $strRole = $Roles[$intIndex]
+        if ($strRole -ceq 'Declaration') {
+            $objDeclaration = [regex]::Match($hashtableRow.Text, '^<!-- full-guide-v1 summary-before=(.+) -->$')
+            if ($objDeclaration.Success) {
+                $strTitle = $objDeclaration.Groups[1].Value
+                if ($null -ne $hashtableZone -or $null -ne $hashtableSummary -or
+                    $intIndex -eq 0 -or $Roles[$intIndex - 1] -cne 'H2') {
+                    Stop-FullGuideComposition -Id 'summary-declaration' -At $hashtableRow
+                }
+                if ($strTitle -cmatch '^\s|\s$|[\p{Cc}<>]|--') {
+                    Stop-FullGuideComposition -Id 'summary-boundary-title' -At $hashtableRow
+                }
+                $hashtableSummary = $hashtableTop
+                $strBoundary = $strTitle
+            } elseif ($hashtableRow.Text.Equals('<!-- full-guide-v1 appendices-start -->', [StringComparison]::Ordinal)) {
+                if ($null -ne $hashtableZone) {
+                    Stop-FullGuideComposition -Id 'duplicate-zone' -At $hashtableRow -Related $hashtableZone
+                }
+                $intNext = $intIndex + 1
+                while ($intNext -lt $Rows.Count -and $Rows[$intNext].Text.Trim().Length -eq 0) {
+                    $intNext++
+                }
+                if ($intNext -lt $Rows.Count -and $Roles[$intNext] -cne 'H2') {
+                    Stop-FullGuideComposition -Id 'zone-location' -At $hashtableRow -Related $Rows[$intNext]
+                }
+                $hashtableZone = $hashtableRow
+            } else {
+                Stop-FullGuideComposition -Id 'malformed-declaration' -At $hashtableRow
+            }
+            continue
+        }
+        if ($strRole -cin @('H2', 'H3')) {
+            $strTitle = $hashtableRow.Text.Substring($hashtableRow.Text.IndexOf(' ') + 1)
+            $hashtableSection = @{
+                Title = $strTitle
+                Key = Get-FullGuideAnchor -Title $strTitle
+                Heading = $hashtableRow
+                IsAppendix = ($null -ne $hashtableZone)
+                Body = New-Object 'System.Collections.Generic.List[hashtable]'
+                CleanBody = @()
+            }
+            if ($strRole -ceq 'H2') {
+                $hashtableTop = $hashtableSection
+                $hashtableLeaf = $null
+                $listTopSections.Add($hashtableSection)
+                continue
+            }
+            if ($hashtableSection.Key.Length -eq 0) {
+                Stop-FullGuideComposition -Id 'empty-leaf-key' -At $hashtableRow
+            }
+            $hashtableLeaf = $hashtableSection
+            $objSections[$hashtableLeaf.Key] = $hashtableLeaf
+        } elseif ($null -ne $hashtableLeaf) {
+            $hashtableLeaf.Body.Add($hashtableRow)
+        }
+        if ($null -ne $hashtableTop) {
+            $hashtableTop.Body.Add($hashtableRow)
+        }
+    }
+
+    if ($null -eq $hashtableSummary -or $null -eq $hashtableZone) {
+        Stop-FullGuideComposition -Id 'missing-declaration' -At @{ Path = 'STYLE_GUIDE_RATIONALE.md'; Line = 0 }
+    }
+    $strSummaryKey = $hashtableSummary.Key
+    if ($strSummaryKey.Length -eq 0 -or $objSections.ContainsKey($strSummaryKey) -or
+        @($listTopSections | Where-Object { $objComparer.Equals($_.Key, $strSummaryKey) }).Count -ne 1) {
+        $hashtableRelated = $null
+        if ($strSummaryKey.Length -gt 0) {
+            for ($intIndex = 0; $intIndex -lt $Rows.Count; $intIndex++) {
+                $hashtableRow = $Rows[$intIndex]
+                if ($Roles[$intIndex] -cnotin @('H2', 'H3') -or
+                    $hashtableRow.Line -eq $hashtableSummary.Heading.Line) {
+                    continue
+                }
+                $strTitle = $hashtableRow.Text.Substring($hashtableRow.Text.IndexOf(' ') + 1)
+                $strKey = Get-FullGuideAnchor -Title $strTitle
+                if ($objComparer.Equals($strKey, $strSummaryKey)) {
+                    $hashtableRelated = $hashtableRow
+                    break
                 }
             }
         }
+        Stop-FullGuideComposition -Id 'ambiguous-summary-key' -At $hashtableSummary.Heading -Related $hashtableRelated
     }
-    $strOutput = $listOutputLines.ToArray() -join "`n"
-    while ($strOutput -match "`n`n`n") {
-        $strOutput = $strOutput -replace "`n`n`n", "`n`n"
+    foreach ($hashtableSection in (@($objSections.Values) + $listTopSections.ToArray())) {
+        $hashtableSection.CleanBody = [hashtable[]]@(ConvertTo-RationaleBody -Rows $hashtableSection.Body.ToArray())
     }
-    return $strOutput.TrimEnd("`n") + "`n"
+    if ($hashtableSummary.CleanBody.Count -eq 0) {
+        Stop-FullGuideComposition -Id 'empty-summary' -At $hashtableSummary.Heading
+    }
+    $objSections[$strSummaryKey] = $hashtableSummary
+    return @{
+        Boundary = $strBoundary
+        Summary = $hashtableSummary
+        Sections = $objSections
+        Appendices = @($listTopSections | Where-Object { $_.IsAppendix })
+    }
+}
+
+
+function Add-FullGuideSection {
+    # .SYNOPSIS
+    # Validates a rationale fragment and appends it with its provenance.
+    #
+    # .DESCRIPTION
+    # Checks the cleaned body as a standalone fragment before changing the list.
+    # The requested mode controls whether the function adds a heading or blank lines.
+    #
+    # .PARAMETER Output
+    # Mutable list of emitted guide rows.
+    #
+    # .PARAMETER Section
+    # Indexed rationale section.
+    #
+    # .PARAMETER Mode
+    # Heading with body, body alone, or an inferred body after a separator.
+    #
+    # .EXAMPLE
+    # Add-FullGuideSection -Output $listOutput -Section $hashtableSection -Mode Heading
+    #
+    # # The list receives the heading and cleaned body with blank lines.
+    #
+    # .EXAMPLE
+    # Add-FullGuideSection -Output $listOutput -Section $hashtableSection -Mode Body
+    #
+    # # The list receives only the cleaned body rows with their original locations.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # None. Adds safe, provenance-bearing rows to Output.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261130.0
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSUseShouldProcessForStateChangingFunctions',
+        '',
+        Justification = 'Changes an in-memory list only.'
+    )]
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param (
+        [AllowEmptyCollection()][System.Collections.Generic.List[hashtable]]$Output,
+        [hashtable]$Section,
+        [ValidateSet('Heading', 'Body', 'Inferred')][string]$Mode
+    )
+
+    $null = Get-FullGuideLineRole -Rows $Section.CleanBody -Context Fragment
+    $hashtableBlank = @{ Text = ''; Path = $Section.Heading.Path; Line = $Section.Heading.Line }
+    if ($Mode -cne 'Body') {
+        $Output.Add($hashtableBlank)
+    }
+    if ($Mode -ceq 'Heading') {
+        $Output.Add($Section.Heading)
+        if ($Section.CleanBody.Count -gt 0) {
+            $Output.Add($hashtableBlank)
+        }
+    }
+    $Output.AddRange($Section.CleanBody)
+}
+
+
+function New-FullPayload {
+    # .SYNOPSIS
+    # Builds the Full guide using local rationale declarations.
+    #
+    # .DESCRIPTION
+    # Honors explicit placements, inserts matching rationale leaves and the
+    # declared summary, and appends the declared top-level appendix zone.
+    # Validates source, fragments and emitted roles before returning Markdown.
+    #
+    # .PARAMETER GuideContent
+    # Complete decoded normative style guide.
+    #
+    # .PARAMETER RationaleContent
+    # Complete decoded rationale with local placement declarations.
+    #
+    # .EXAMPLE
+    # $strFull = New-FullPayload -GuideContent $strGuideContent -RationaleContent $strRationaleContent
+    #
+    # # Valid sources return the combined Markdown with one final LF.
+    #
+    # .EXAMPLE
+    # New-FullPayload -GuideContent '## Topic' -RationaleContent '## Summary'
+    #
+    # # Throws missing-declaration because the rationale lacks both controls.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # System.String. Combined LF-only Markdown with one final LF.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261130.0
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSUseShouldProcessForStateChangingFunctions',
+        '',
+        Justification = 'Builds an in-memory value and changes no system state.'
+    )]
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param (
+        [Parameter(Mandatory = $true)][string]$GuideContent,
+        [Parameter(Mandatory = $true)][string]$RationaleContent
+    )
+
+    $arrGuide = @(Get-FullGuideSourceRow -Content $GuideContent -Path 'STYLE_GUIDE.md')
+    $arrRationale = @(Get-FullGuideSourceRow -Content $RationaleContent -Path 'STYLE_GUIDE_RATIONALE.md')
+    $arrGuideRoles = @(Get-FullGuideLineRole -Rows $arrGuide -Context Guide)
+    $arrRationaleRoles = @(Get-FullGuideLineRole -Rows $arrRationale -Context Rationale)
+    $hashtableRationale = Get-FullGuideRationale -Rows $arrRationale -Roles $arrRationaleRoles
+    $hashtableSummary = $hashtableRationale.Summary
+    $objSections = $hashtableRationale.Sections
+    $strSummaryKey = $hashtableSummary.Key
+    $strSummaryTitle = $hashtableSummary.Title
+    $objComparer = [StringComparer]::OrdinalIgnoreCase
+    $objExplicitKeys = [System.Collections.Generic.HashSet[string]]::new($objComparer)
+    $hashtableMarkers = @{}
+    $intBoundary = -1
+    $boolExplicitSummaryHeading = $false
+
+    for ($intIndex = 0; $intIndex -lt $arrGuide.Count; $intIndex++) {
+        $hashtableRow = $arrGuide[$intIndex]
+        $strRole = $arrGuideRoles[$intIndex]
+        if ($strRole -ceq 'Legacy') {
+            $objMarker = [regex]::Match(
+                $hashtableRow.Text,
+                '^<!--\s*(rationale-anchor|rationale-toc|rationale):\s*(.+?)\s*-->\s*$',
+                [System.Text.RegularExpressions.RegexOptions]'IgnoreCase,CultureInvariant'
+            )
+            $strArgument = $objMarker.Groups[2].Value.Trim()
+            if (-not $objMarker.Success -or $strArgument.Length -eq 0) {
+                Stop-FullGuideComposition -Id 'malformed-marker' -At $hashtableRow
+            }
+            $strVerb = $objMarker.Groups[1].Value
+            $boolToc = $objComparer.Equals($strVerb, 'rationale-toc')
+            $boolHeading = $objComparer.Equals($strVerb, 'rationale-anchor')
+            $hashtableMarkers[$intIndex] = @{ Argument = $strArgument; IsToc = $boolToc; HasHeading = $boolHeading }
+            if (-not $boolToc) {
+                if (-not $objSections.ContainsKey($strArgument) -or $objSections[$strArgument].CleanBody.Count -eq 0) {
+                    Stop-FullGuideComposition -Id 'missing-rationale-anchor' -At $hashtableRow
+                }
+                [void]$objExplicitKeys.Add($strArgument)
+                if ($boolHeading -and $objComparer.Equals($strArgument, $strSummaryKey)) {
+                    $boolExplicitSummaryHeading = $true
+                }
+            }
+        } elseif ($strRole -ceq 'H2' -and $objComparer.Equals($hashtableRow.Text.Substring(3), $hashtableRationale.Boundary)) {
+            if ($intBoundary -ge 0) {
+                Stop-FullGuideComposition -Id 'duplicate-boundary' -At $hashtableRow -Related $arrGuide[$intBoundary]
+            }
+            $intBoundary = $intIndex
+        }
+    }
+    if ($intBoundary -lt 0) {
+        Stop-FullGuideComposition -Id 'missing-boundary' -At @{ Path = 'STYLE_GUIDE.md'; Line = 0 }
+    }
+
+    $boolExplicitSummary = $objExplicitKeys.Contains($strSummaryKey)
+    $strNavigationPrefix = '- [' + $hashtableRationale.Boundary + ']'
+    $listOutput = New-Object 'System.Collections.Generic.List[hashtable]'
+    $intTitleScanIndex = 0
+    $boolTitleMentioned = $false
+
+    for ($intIndex = 0; $intIndex -lt $arrGuide.Count; $intIndex++) {
+        $hashtableRow = $arrGuide[$intIndex]
+        $strRole = $arrGuideRoles[$intIndex]
+        if ($strRole -ceq 'Plain' -and $objComparer.Equals($hashtableRow.Text.Trim(), '*This section intentionally left blank.*')) {
+            continue
+        }
+        if ($hashtableMarkers.ContainsKey($intIndex)) {
+            $hashtableMarker = $hashtableMarkers[$intIndex]
+            $strArgument = $hashtableMarker.Argument
+            if ($hashtableMarker.IsToc) {
+                $hashtableToc = @{ Text = $strArgument; Path = $hashtableRow.Path; Line = $hashtableRow.Line }
+                $null = Get-FullGuideLineRole -Rows @($hashtableToc) -Context Fragment
+                $listOutput.Add($hashtableToc)
+            } else {
+                $strMode = if ($hashtableMarker.HasHeading) { 'Heading' } else { 'Body' }
+                Add-FullGuideSection -Output $listOutput -Section $objSections[$strArgument] -Mode $strMode
+            }
+            continue
+        }
+
+        if ($strRole -ceq 'Navigation' -and (-not $boolExplicitSummary -or $boolExplicitSummaryHeading) -and
+            $hashtableRow.Text.StartsWith($strNavigationPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            while (-not $boolTitleMentioned -and $intTitleScanIndex -lt $listOutput.Count) {
+                $boolTitleMentioned = $listOutput[$intTitleScanIndex].Text.IndexOf(
+                    $strSummaryTitle, [StringComparison]::OrdinalIgnoreCase
+                ) -ge 0
+                $intTitleScanIndex++
+            }
+            if (-not $boolTitleMentioned) {
+                $listOutput.Add(@{
+                    Text = ('- [{0}](#{1})' -f $strSummaryTitle, $strSummaryKey)
+                    Path = $hashtableSummary.Heading.Path
+                    Line = $hashtableSummary.Heading.Line
+                })
+                $boolTitleMentioned = $true
+            }
+        }
+        if ($intIndex -eq $intBoundary -and -not $boolExplicitSummary) {
+            $arrPriorRoles = @(Get-FullGuideLineRole -Rows $listOutput.ToArray() -Context Fragment)
+            $boolSummaryEmitted = $false
+            for ($intPrior = 0; $intPrior -lt $listOutput.Count; $intPrior++) {
+                if ($arrPriorRoles[$intPrior] -ceq 'H2' -and $objComparer.Equals($listOutput[$intPrior].Text.Substring(3), $strSummaryTitle)) {
+                    $boolSummaryEmitted = $true
+                    break
+                }
+            }
+            if (-not $boolSummaryEmitted) {
+                while ($listOutput.Count -gt 0 -and $listOutput[$listOutput.Count - 1].Text.Trim() -in @('', '---')) {
+                    $listOutput.RemoveAt($listOutput.Count - 1)
+                }
+                $intTitleScanIndex = [Math]::Min($intTitleScanIndex, $listOutput.Count)
+                Add-FullGuideSection -Output $listOutput -Section $hashtableSummary -Mode Heading
+                foreach ($strSeparator in @('', '---', '')) {
+                    $listOutput.Add(@{
+                        Text = $strSeparator
+                        Path = $hashtableSummary.Heading.Path
+                        Line = $hashtableSummary.Heading.Line
+                    })
+                }
+            }
+        }
+        $listOutput.Add($hashtableRow)
+        if ($strRole -cin @('H2', 'H3')) {
+            $strTitle = $hashtableRow.Text.Substring($hashtableRow.Text.IndexOf(' ') + 1)
+            $strAnchor = Get-FullGuideAnchor -Title $strTitle
+            if ($strAnchor.Length -gt 0 -and -not $objComparer.Equals($strAnchor, $strSummaryKey) -and
+                -not $objExplicitKeys.Contains($strAnchor) -and $objSections.ContainsKey($strAnchor) -and
+                $objSections[$strAnchor].CleanBody.Count -gt 0) {
+                Add-FullGuideSection -Output $listOutput -Section $objSections[$strAnchor] -Mode Inferred
+            }
+        }
+    }
+
+    $arrEmittedRoles = @(Get-FullGuideLineRole -Rows $listOutput.ToArray() -Context Fragment)
+    $objPublishedHeadings = [System.Collections.Generic.Dictionary[string, hashtable]]::new($objComparer)
+    for ($intIndex = 0; $intIndex -lt $listOutput.Count; $intIndex++) {
+        if ($arrEmittedRoles[$intIndex] -ceq 'H2') {
+            $objPublishedHeadings[$listOutput[$intIndex].Text.Substring(3)] = $listOutput[$intIndex]
+        }
+    }
+    foreach ($hashtableAppendix in $hashtableRationale.Appendices) {
+        if ($objPublishedHeadings.ContainsKey($hashtableAppendix.Title)) {
+            Stop-FullGuideComposition -Id 'appendix-collision' -At $hashtableAppendix.Heading `
+                -Related $objPublishedHeadings[$hashtableAppendix.Title]
+        }
+        $objPublishedHeadings[$hashtableAppendix.Title] = $hashtableAppendix.Heading
+        Add-FullGuideSection -Output $listOutput -Section $hashtableAppendix -Mode Heading
+    }
+    $null = Get-FullGuideLineRole -Rows $listOutput.ToArray() -Context Fragment
+
+    # Retain row origins while applying the native LF and blank-line cleanup.
+    $listNormalized = New-Object 'System.Collections.Generic.List[hashtable]'
+    $intConsecutiveBlanks = 0
+    $intAllowedBlanks = 2
+    foreach ($hashtableRow in $listOutput) {
+        if ($hashtableRow.Text.Length -gt 0) {
+            $listNormalized.Add($hashtableRow)
+            $intConsecutiveBlanks = 0
+            $intAllowedBlanks = 1
+        } elseif ($intConsecutiveBlanks -lt $intAllowedBlanks) {
+            $listNormalized.Add($hashtableRow)
+            $intConsecutiveBlanks++
+        }
+    }
+    while ($listNormalized.Count -gt 0 -and $listNormalized[$listNormalized.Count - 1].Text.Length -eq 0) {
+        $listNormalized.RemoveAt($listNormalized.Count - 1)
+    }
+    $null = Get-FullGuideLineRole -Rows $listNormalized.ToArray() -Context Fragment
+    $arrOutputText = @($listNormalized | ForEach-Object { $_.Text })
+    return ($arrOutputText -join "`n") + "`n"
+}
+
+
+function Write-FullGuideDiagnosis {
+    # .SYNOPSIS
+    # Writes a fixed composition remedy and its source locations to stderr.
+    #
+    # .DESCRIPTION
+    # Writes one line for a recognized refusal ID. Uses a fixed message and
+    # known source locations from exception data.
+    #
+    # .PARAMETER Exception
+    # A composition refusal with fixed identifier and row origins.
+    #
+    # .EXAMPLE
+    # Write-FullGuideDiagnosis -Exception $objCompositionException
+    #
+    # # A recognized refusal writes its ID, source locations and remedy to stderr.
+    #
+    # .EXAMPLE
+    # Write-FullGuideDiagnosis -Exception ([System.Exception]::new())
+    #
+    # # Writes nothing when the exception has no recognized composition ID.
+    #
+    # .INPUTS
+    # None. Pipeline input is not supported.
+    #
+    # .OUTPUTS
+    # None. The diagnostic is written to the native stderr stream.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API
+    # surface. Parameters, return shape, and positional contract may change
+    # without notice. All parameters are named.
+    #
+    # Version: 2.1.20261201.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param ([System.Exception]$Exception)
+
+    $strId = [string]$Exception.Data['CompositionId']
+    $hashtableRemedies = @{
+        'fence-close-prefix' = 'Close the fence with the opening prefix.'
+        'fence-dedent' = 'Keep the opening fence prefix through its closer.'
+        'fence-info' = 'Remove backticks from the backtick fence information.'
+        'unsupported-fence-prefix' = 'Use a separate indented fence or a quote followed by a space.'
+        'unclosed-fence' = 'Close the fence before the next section.'
+        'raw-html' = 'Move literal block markup into a supported fence.'
+        'multiline-command' = 'Put the complete command on one column-zero line.'
+        'nested-command' = 'Move the command outside the comment.'
+        'comment-tail' = 'Move content after the comment onto another line.'
+        'container-comment' = 'Start a command or multiline comment at column zero.'
+        'reserved-guide' = 'Put Full guide declarations in the rationale source.'
+        'unclosed-comment' = 'Close the comment before the next section.'
+        'container-heading' = 'Start a composition heading at column zero.'
+        'heading-format' = 'Use one space and a title without closing hashes.'
+        'summary-declaration' = 'Place one summary declaration immediately after its heading and before the appendices.'
+        'summary-boundary-title' = 'Use a boundary title without leading or trailing whitespace, control characters, angle brackets or consecutive hyphens.'
+        'duplicate-zone' = 'Keep one appendix declaration.'
+        'zone-location' = 'Put the appendix declaration before its first H2 or at end of file.'
+        'malformed-declaration' = 'Use the exact full-guide-v1 declaration format.'
+        'missing-declaration' = 'Add both required full-guide-v1 declarations.'
+        'empty-leaf-key' = 'Give the rationale heading a key containing an ASCII letter or digit.'
+        'ambiguous-summary-key' = 'Give the selected summary a unique nonempty rationale key.'
+        'empty-summary' = 'Write a nonempty summary body.'
+        'malformed-marker' = 'Use the complete rationale marker and its argument.'
+        'missing-rationale-anchor' = 'Refer to an existing rationale section with a nonempty body.'
+        'duplicate-boundary' = 'Keep exactly one guide H2 matching the declared boundary.'
+        'missing-boundary' = 'Declare the exact title of an existing guide H2.'
+        'appendix-collision' = 'Give the appendix a title distinct from the other heading.'
+    }
+    if (-not $hashtableRemedies.ContainsKey($strId)) {
+        return
+    }
+
+    $listLocations = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($hashtableLocation in @($Exception.Data['CompositionAt'], $Exception.Data['CompositionRelated'])) {
+        if ($null -eq $hashtableLocation -or $hashtableLocation.Path -cnotin @('STYLE_GUIDE.md', 'STYLE_GUIDE_RATIONALE.md')) {
+            continue
+        }
+        $strPath = $hashtableLocation.Path
+        if ($hashtableLocation.Line -gt 0) {
+            $listLocations.Add(('{0}:{1}' -f $strPath, $hashtableLocation.Line))
+        } else {
+            $listLocations.Add($strPath)
+        }
+    }
+    [Console]::Error.WriteLine(('Full guide {0} {1}. {2}' -f $strId, ($listLocations.ToArray() -join ', '), $hashtableRemedies[$strId]))
 }
 
 
@@ -2234,6 +2899,9 @@ try {
     }
     if ($strResultCategory -eq 'tool-failure') {
         $strResultCategory = 'validation-failure'
+    }
+    if ($ExplainCompositionFailure -and $_.Exception.Data.Contains('CompositionId')) {
+        Write-FullGuideDiagnosis -Exception $_.Exception
     }
     $strNativeOutcome = $_.Exception.GetType().FullName
     $intExitCode = 1
