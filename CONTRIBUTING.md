@@ -55,7 +55,7 @@ Run the generator with both source documents from the same checkout. The rationa
 Summary text.
 ```
 
-Without an explicit summary placement, the generator inserts the rationale summary before the boundary. If the assembled guide already has an active `##` heading before the boundary with the same full title, the generator uses that section and skips the rationale summary. The title comparison ignores case. To insert the rationale body under the existing heading, add a body-only marker such as `<!-- RATIONALE: executive-summary -->` at the insertion point.
+Without an explicit summary placement, the generator inserts the rationale summary before the boundary. If the assembled guide already has an active `##` heading before the boundary with the same full title, the generator uses that section and skips the rationale summary. The title comparison ignores case. To insert the rationale body under the existing heading, add a body-only marker such as `<!-- RATIONALE: executive-summary -->` on its own line in `STYLE_GUIDE.md` where the body should appear.
 
 Put `<!-- full-guide-v1 appendices-start -->` before the first appendix `##` heading, or at the end of the rationale when there are no appendices. The generator publishes each appendix in source order. Give each appendix a distinct `##` title. The generator rejects a matching `##` title in the assembled guide or an earlier appendix, without regard to case.
 
