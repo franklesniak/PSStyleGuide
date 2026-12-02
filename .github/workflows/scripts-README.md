@@ -5,7 +5,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-11-29
+- **Last Updated:** 2026-12-01
 - **Scope:** Describes repository-owned workflow scripts, supported local entry points, setup, and Markdown lint behavior. It does not define repository-wide documentation policy.
 - **Related:** [Nested Markdown Linting Implementation Summary](MARKDOWN-LINTING-IMPLEMENTATION.md), [Documentation Writing Style](../instructions/docs.instructions.md)
 
@@ -40,7 +40,7 @@ This table lists the workflow tools and helpers in this directory. It excludes `
 | `Test-AgentInstructions.ps1` | Validates governed instruction capacity, operative policy, final-state metadata, staged-input matching, and behavioral mutation controls. | `npm run test:agent-instructions` |
 | `Test-CheckoutCredentials.ps1` | Verifies the anonymous checkout's origin and credential policy. | Called by CI and shared helpers after anonymous acquisition; requires PowerShell 7.3 or later (exactly 7.6.5 on Windows), the expected origin, and credential-free Linux or supported Windows x64 runner context. |
 | `Test-CiToolchainDownloads.mjs` | Runs the ten Windows or five Linux whole-initializer download cases with explicit official archive inputs. | `node .github/workflows/Test-CiToolchainDownloads.mjs --archive-directory ABSOLUTE_ARCHIVE_DIRECTORY --powershell ABSOLUTE_POWERSHELL_EXECUTABLE` |
-| `CiToolchainDownloadFixtures.mjs` | Supplies bounded archive, process, argument and result helpers for the native download CLI and hermetic tests. | Imported by the test entry points; no standalone invocation. |
+| `CiToolchainDownloadFixtures.mjs` | Defines the local test repository slug and its HTTPS origin and supplies bounded archive, process, argument and result helpers. | Imported by the test entry points; no standalone invocation. |
 | `Test-StyleGuideArtifacts.ps1` | Runs the blank-line semantic child, generation and committed-artifact checks. | Called by the build workflow; requires its Linux runner environment. |
 | `Test-StyleGuideGenerator.ps1` | Exercises actual generation, golden bytes, publication, and focused composition and identity controls in disposable repositories. | Run directly in Windows PowerShell 5.1 or PowerShell 7. Hosted cells pass `-ExpectedHost WindowsPowerShell51`, `WindowsPowerShell7`, or `LinuxPowerShell7`; Linux requires native ext4 for source and scratch storage. |
 | `Test-BlankLineExamples.ps1` | Checks the published PowerShell blank-line examples and their focused mutation controls. | `pwsh -NoLogo -NoProfile -File .github/workflows/Test-BlankLineExamples.ps1` (no parameters). |
@@ -59,7 +59,7 @@ The instruction entry point loads `Test-AgentInstructions.SelfTest.ps1` for `-Se
 
 ## Native download tests
 
-The explicit native CLI requires the preferred Node version from root `package.json`, native x64 Windows or Linux, an absolute PowerShell executable, and an ordinary archive directory. Windows uses exactly PowerShell 7.6.5 and the declared preferred official Node ZIP. Linux uses reviewed PowerShell 7 and the declared official recovery Node 22 archive. Archive names, versions and SHA256 identities come from `package.json` and `ci-toolchain.json`; missing, aliased or wrong archives fail. The CLI never downloads missing inputs and has no skip switch. It preserves the complete initializer and credential helper in private fixture copies, changing only the unique download invocation and bounded phase observations. Production URLs and guards remain unchanged.
+The explicit native CLI requires the preferred Node version from root `package.json`, native x64 Windows or Linux, an absolute PowerShell executable, and an ordinary archive directory. Windows uses exactly PowerShell 7.6.5 and the declared preferred official Node ZIP. Linux uses reviewed PowerShell 7 and the declared official recovery Node 22 archive. Archive names, versions and SHA256 identities come from `package.json` and `ci-toolchain.json`; missing, aliased or wrong archives fail. The CLI never downloads missing inputs and has no skip switch. It preserves the complete initializer and credential helper in private fixture copies, changing only the unique download invocation and bounded phase observations. The fixture module defines `repositorySlug` in its repository-local block and derives the bare GitHub HTTPS origin from it. The workflow acquisition and checkout credential controls keep their own expected values and check the fixture inputs against them.
 
 Windows exercises connection and attempt caps, both Retry-After forms, transient and exhausted retries, partial-body recovery, short EOF and digest refusal. Successful Windows cases execute the official extracted runtime. Linux completes a controlled preferred runtime first, then exercises five recovery outcomes. Its successful recovery executes the official Node 22 runtime; the preferred runtime is explicitly controlled. The wrong-version case uses a finite controlled recovery archive with a matching private digest. No controlled archive is represented as vendor proof.
 
