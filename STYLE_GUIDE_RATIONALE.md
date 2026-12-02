@@ -368,6 +368,10 @@ The `.NOTES` version is consumed by `[System.Version]` comparison and used as pr
 
 The **previously published version** is the most recent `.NOTES` version published for that same distributable function or script before the current change. In pull-request workflows, that means the version recorded on the base branch the change merges into. Because the base branch can receive other changes before a pull request merges, evaluate the value when finalizing the change rather than when starting branch work. If automated merge machinery, such as a merge queue, changes the target branch after finalization, treat any resulting provenance drift as follow-up work instead of complicating the author-facing rule. For a brand-new function or script, there is no previously published version, so `Revision` starts at `0`.
 
+For a direct release versioned without a repository target branch, a delivery message that names the version, a retained copy of the sent file with its `.NOTES` version, or a local release note can provide the record of what was supplied. An author can keep that record with ordinary delivery materials.
+
+An unlanded copy supplied for use and a different same-day update can receive the same version if both are calculated from the same target-branch baseline and use the same `Major.Minor.Build`. A record of the early delivery identifies what was sent and leaves the target-branch baseline unchanged. If consumers use one version history for repository and direct deliveries, you can avoid this collision by supplying the exact copy from the target branch after the change lands.
+
 ---
 
 ### Summary: Documentation as Complete Specification
