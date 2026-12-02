@@ -1972,6 +1972,14 @@ Pester's `-BeOfType` assertion receives its input through the PowerShell pipelin
 
 A workaround exists: the unary comma operator (`, $x | Should -BeOfType [string[]]`) wraps the array in a single-element wrapper array so that the original array survives pipeline unrolling as a single object. However, this idiom is obscure and error-prone; contributors unfamiliar with the trick may remove the comma or misunderstand the intent. The `-is` operator pattern (`($x -is [string[]]) | Should -BeTrue`) avoids pipeline unrolling entirely, is self-documenting, and is consistent across all array-type assertions.
 
+### Behavioral and Structural Assertions Rationale
+
+> For the corresponding rules, see [Behavioral and Structural Assertions](STYLE_GUIDE.md#behavioral-and-structural-assertions) in the main guide.
+
+The getter's output establishes what callers receive. A private variable name cannot establish what the getter retains. A rename can make a name-based check pass even when the same objects remain captured. A new array can hold the original row references. The observation in the guide compares reference identity, so it recognizes the same rows in the tested module's variables, including one level of list or array elements.
+
+A getter without a closure module can still use its argument, another object, or static state. A zero count in this fixture means no known row appeared among the inspected values. It describes that bounded observation. Heap size or reachability through other roots needs evidence specific to that requirement.
+
 ### Defensive Assertions Before Iteration and Indexing
 
 > For the normative rules, see [Defensive Assertions Before Iteration and Indexing](STYLE_GUIDE.md#defensive-assertions-before-iteration-and-indexing) in the main guide.
