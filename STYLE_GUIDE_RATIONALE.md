@@ -29,6 +29,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Summary: Naming as Defensive Architecture](#summary-naming-as-defensive-architecture)
 - [Documentation Rationale](#documentation-rationale)
   - [Overview of Documentation Philosophy](#overview-of-documentation-philosophy)
+  - [Script-Level Help Placement](#script-level-help-placement)
   - [Comment-Based Help Spacing](#comment-based-help-spacing)
   - [Parameter Documentation Placement: Strategic Choice](#parameter-documentation-placement-strategic-choice)
   - [Help Format Options: Comparison](#help-format-options-comparison)
@@ -276,6 +277,14 @@ Every function—**including nested private helpers**—receives **identical tre
 3. **Code reviewers** (via complete behavioral contracts)
 
 ---
+
+### Script-Level Help Placement
+
+> For the rules and a header example, see [Script-Level Help Placement](STYLE_GUIDE.md#script-level-help-placement) in the main guide.
+
+An empty line separates leading non-help comments from the help topic. When a function declaration follows the help directly, two empty lines distinguish script help from help attached to the function. A line containing only `#` still belongs to the contiguous comment block. PowerShell can treat an adjacent `#requires` directive after single-line help as part of the final help section. An empty line breaks the contiguous comment block and keeps the directive out of the help text. [Microsoft guidance on comment-based help](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comment_based_help?view=powershell-5.1)
+
+PowerShell allows comments above `using` statements, so script help can lead while `using` still precedes the parameter block. An Authenticode signature occupies the end of a signed script. Placing help in the header works with that layout. [Using statement order](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_using?view=powershell-5.1) · [Microsoft guidance on signing scripts](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-5.1)
 
 ### Comment-Based Help Spacing
 
@@ -1345,6 +1354,14 @@ if ($boolErrorOccurred) {
     $objLastError = $Error[0]
 }
 ```
+
+### Set-StrictMode Placement for Standalone Scripts
+
+> For the startup rule, see [Set-StrictMode Placement for Standalone Scripts](STYLE_GUIDE.md#set-strictmode-placement-for-standalone-scripts) in the main guide.
+
+A statement before the named blocks can make PowerShell interpret the blocks as commands. Placing strict mode first in `begin` covers subsequent processing even when an empty pipeline skips `process`. PowerShell evaluates `dynamicparam` during parameter binding before `begin`. [Microsoft guidance on named blocks](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_functions_advanced_methods?view=powershell-7.6)
+
+When a nonbundled file supports both independent execution and direct dot-sourcing, function-local strict mode protects the caller in either invocation mode. Dot-sourcing runs script-scope statements in the caller's scope. [Microsoft guidance on PowerShell scopes](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_scopes?view=powershell-7.6)
 
 ### Set-StrictMode Placement for Dot-Sourced Files
 
