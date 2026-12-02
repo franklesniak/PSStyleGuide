@@ -44,6 +44,41 @@ For example, a change to `STYLE_GUIDE.md` requires regeneration so that the four
 
 The build workflow checks deterministic generation without repository write credentials. After validation, a separate job uploads the four committed files from the triggering revision. That publisher does not run repository generator code or commit generated changes. Pull-request uploads are previews from the pull request's merge revision. A `main` push publishes the landed files; identify them by the workflow run's repository, event, and commit, and check the applicable review and merge record separately. An uploaded preview does not establish accepted-main publication.
 
+### Full guide assembly
+
+Run the generator with both source documents from the same checkout. The rationale source declares where the summary goes and where the appendix section starts. In `STYLE_GUIDE_RATIONALE.md`, put the summary declaration immediately after the selected `##` heading. Use the full title of a single `##` heading in `STYLE_GUIDE.md` as the boundary. Use a title without leading or trailing whitespace, control characters, angle brackets, or two consecutive hyphens. The heading and any matching navigation row are compared without regard to case.
+
+```markdown
+## Executive Summary
+<!-- full-guide-v1 summary-before=Version Requirements -->
+
+Summary text.
+```
+
+Without an explicit summary placement, the generator inserts the rationale summary before the boundary. If the assembled guide already has an active `##` heading before the boundary with the same full title, the generator uses that section and skips the rationale summary. The title comparison ignores case. To insert the rationale body under the existing heading, add a body-only marker such as `<!-- RATIONALE: executive-summary -->` on its own line in `STYLE_GUIDE.md` where the body should appear.
+
+Put `<!-- full-guide-v1 appendices-start -->` before the first appendix `##` heading, or at the end of the rationale when there are no appendices. The generator publishes each appendix in source order. Give each appendix a distinct `##` title. The generator rejects a matching `##` title in the assembled guide or an earlier appendix, without regard to case.
+
+A guide `##` or `###` heading can receive the nonempty body of a matching rationale `###` heading. When several ordinary rationale headings map to the same key, the last heading supplies the body. The summary key must be unique. An explicit placement for a key suppresses inferred placements for that key. A rationale heading inside an appendix can supply an inferred body and still appear in its appendix.
+
+Write composition headings at the start of a line with one space after `##` or `###`. Close a code fence with its opening indentation and quote prefix. For example, if a quoted fence opens with a greater-than sign, one space, and three tildes, close it with the same prefix and tildes.
+
+A source line that begins with raw HTML or tag-like text outside a code fence can stop generation. This unfenced example triggers the `raw-html` diagnostic.
+
+```text
+<Verb>-<Noun>
+```
+
+To show the pattern as literal text, put it inside a supported code fence.
+
+If generation refuses a source, rerun with local diagnostics.
+
+```powershell
+pwsh -NoProfile -File ./.github/workflows/Generate-StyleGuideArtifacts.ps1 -ExplainCompositionFailure
+```
+
+Use the file and line numbers to repair the declaration, heading, or fence and rerun generation. Keep literal command and heading examples inside supported fences. For an example containing a line that looks like a fence closer, use a longer outer fence or the other fence character. When a pipe-bearing line and a table delimiter can be read as a table by another renderer, separate the lines or change the example so the fence or heading is unambiguous.
+
 ## Where to place new content
 
 - **Normative rules, requirements, prohibitions, and concise examples** belong in `STYLE_GUIDE.md`.
