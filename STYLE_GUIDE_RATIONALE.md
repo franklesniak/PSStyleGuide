@@ -16,6 +16,7 @@ This companion document preserves the extended rationale, design philosophy, and
 - [Applicability and Portability Rationale](#applicability-and-portability-rationale)
   - [Applicability and Portability](#applicability-and-portability)
 - [Code Layout and Formatting Rationale](#code-layout-and-formatting-rationale)
+  - [Brace and Assignment Alignment Checks](#brace-and-assignment-alignment-checks)
   - [File Encoding](#file-encoding)
   - [Programmatic File Writing Encoding](#programmatic-file-writing-encoding)
   - [Line Endings for Byte-Exact Text Artifacts](#line-endings-for-byte-exact-text-artifacts)
@@ -114,6 +115,8 @@ Applicable instructions normally accumulate: matching or complementary rules can
 PSScriptAnalyzer 1.24.0's `CodeFormattingOTBS` preset ignores one-line blocks in both brace rules and enables assignment alignment. Setting `IgnoreOneLineBlock = $false` makes the rules report common one-line statement bodies. With `NewLineAfter = $false`, the closing-brace rule accepts a connected keyword on the same line. The brace rules can miss a keyword separated by a comment, a misaligned closing brace, or a one-line script block passed to a command. Review these cases against the guide's rules. [OTBS preset](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Engine/Settings/CodeFormattingOTBS.psd1) · [Opening-brace rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/PlaceOpenBrace.cs) · [Closing-brace rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/PlaceCloseBrace.cs)
 
 The same preset can request padding in an unaligned multiline hashtable. Disabling or excluding the assignment-alignment rule suppresses that diagnostic. In PSScriptAnalyzer 1.24.0, the optional settings in the guide leave existing assignment padding intact. Check operator spacing separately when reviewing formatter output. [Assignment-alignment rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/AlignAssignmentStatement.cs)
+
+In VS Code 1.147.0 with PowerShell extension 2025.4.0 and bundled PSScriptAnalyzer 1.24.0, Format Document used OTBS with `ignoreOneLineBlock = false` and `alignPropertyValuePairs = false`. The default pipeline indentation was `NoIndentation`. It removed continuation indentation from two published trailing-pipe examples. The change persisted through two formatting and whitespace-cleanup passes.
 
 ### File Encoding
 
