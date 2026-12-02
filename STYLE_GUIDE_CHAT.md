@@ -1957,7 +1957,7 @@ function ConvertTo-ExampleType {
 
 **Key guarantees**:
 
-- Operation is **isolated** — error cannot affect caller
+- **A failed cast does not stop the caller.** PowerShell records the cast error in `$Error`.
 - **State is restored** — preference reset
 - **Result is an integer status code.** `0` reports full success and `-1` reports complete conversion failure.
 - **Caller output is preserved on failure.** A failed conversion leaves the value in the caller's output reference unchanged.
