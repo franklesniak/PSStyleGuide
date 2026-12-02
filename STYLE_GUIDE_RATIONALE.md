@@ -78,6 +78,7 @@ This companion document preserves the extended rationale, design philosophy, and
 ---
 
 ## Executive Summary: Author Profile
+<!-- full-guide-v1 summary-before=Code Layout and Formatting -->
 
 > For the actionable rules derived from this profile, see the [Quick Reference Checklist](STYLE_GUIDE.md#quick-reference-checklist) in the main guide.
 
@@ -2015,3 +2016,5 @@ Tests that verify a *specific expected failure* are the inverse problem: their p
 #### Motivating case
 
 This rule was added in response to a review thread on [franklesniak/PSStyleGuide#37](https://github.com/franklesniak/PSStyleGuide/pull/37) (review comment `r3121685195`), which surfaced Pester success-case tests written as `try/catch` with `Should -Not -Match` assertions on `$e.Exception.Message`. In that context, a regression that caused the function under test to throw an unrelated exception would still have produced a green test result, because the negated message assertion was satisfied by any message that did not happen to contain the forbidden substring. Codifying the `{ ... } | Should -Not -Throw` requirement prevents that silent-pass class of test from recurring.
+
+<!-- full-guide-v1 appendices-start -->
