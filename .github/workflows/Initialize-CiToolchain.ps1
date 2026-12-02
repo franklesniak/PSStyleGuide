@@ -1,4 +1,5 @@
 #Requires -Version 7.3
+
 # .SYNOPSIS
 # Acquires reviewed Linux/Windows x64 runtimes and requested locked dependencies.
 #
@@ -33,7 +34,7 @@
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261010.0
+# Version: 1.0.20261202.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
 param(

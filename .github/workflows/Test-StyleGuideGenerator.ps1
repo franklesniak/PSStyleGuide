@@ -1,4 +1,5 @@
 #Requires -Version 5.1
+
 # .SYNOPSIS
 # Exercises actual generation and focused composition/publication controls.
 #
@@ -22,7 +23,7 @@
 # System.String. A final summary; a failed assertion terminates the script.
 #
 # .NOTES
-# All parameters are named. Version: 1.1.20261201.0
+# All parameters are named. Version: 1.1.20261202.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
 param (
