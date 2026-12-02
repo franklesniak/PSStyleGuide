@@ -7,7 +7,7 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261202.0
+**Version:** 2.35.20261202.0
 
 ## Metadata
 
@@ -178,6 +178,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Generic collections **MUST** provide specific type T (List[PSCustomObject], not List[object]) → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** Code **MUST NOT** grow PowerShell arrays with `+=` inside accumulation loops; use `System.Collections.Generic.List[T]` when an in-memory collection is required → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** String comparisons for identity, deduplication, or lookup **MUST** use an explicit comparison when the comparison rule affects results; **MUST NOT** rely on PowerShell defaults. Preserve the intended-case-insensitivity exemption and use the exact-comparison examples and target-version conditions in [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity).
+- **[All]** Code **MUST** use literal matching for a single non-path member or property name. Prefer a literal API or a validated expression. For pattern-only consumers, verify that escaping preserves the intended comparison. → [Literal Non-Path Names](#literal-non-path-names)
 
 ### Testing (Quick Reference)
 
@@ -3807,6 +3808,83 @@ Remove-Item -Path 'C:\Temp\*.tmp' -Force
 ```
 
 **[All] On Windows, `GetFullPath` and FileSystem provider path operations can normalize trailing periods or spaces; for example, `dir.` can address `dir`.** Code that walks a directory tree **MUST** build each relative path from the original listed entry names. Before passing the joined path to a provider cmdlet or a .NET file API, code **MUST** apply the [Windows component checks](#path-and-scope-handling) to each listed name in its original form, including the check for a trailing period or space. Report an unsafe listed name using its original spelling.
+
+### Literal Non-Path Names
+
+**[All]** Code **MUST** use literal matching when a non-path name identifies one member or property. Code **SHOULD** use an exact-name API such as `$objRow.PSObject.Members[$strName]`. A replacement lookup **MUST** cover the member kinds the contract requires. Use `Properties` when the contract is limited to properties. For a contract that also covers methods, use `Members`. Preserve the intended comparison behavior when replacing pattern matching. See [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity).
+
+For the `-Property` forms below, code **SHOULD** read the named property in an expression and **MUST NOT** rely on `WildcardPattern.Escape()`. With `Select-Object`, code **SHOULD** preserve the output property name and **MUST** supply a `[string]` when it uses the `Name` entry. A `Compare-Object` or `Group-Object` calculated-property hashtable **MUST** contain only `Expression`. `Measure-Object` does not accept a calculated-property hashtable. For Windows PowerShell 5.1, measure the selected values with `Measure-Object`. On PowerShell 7 with scriptblock-property support, `Measure-Object` can also take a scriptblock. Use the scriptblock directly for that form.
+
+Each retained expression **MUST** keep its own intended name. Capture it in a narrow child scope as described in [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures). Cast a `Select-Object` calculated property's `Name` to `[string]` when it comes from wrapped metadata.
+
+For literal names passed to `Get-Variable -Name`, `Get-Command -Name` or `-like`, code **SHOULD** use a supported literal lookup or equality comparison that fits the contract. When a consumer requires a wildcard pattern, code **SHOULD** use `[System.Management.Automation.WildcardPattern]::Escape()` only after verifying that the consumer and runtime preserve the intended literal characters and comparison. Include backticks in that verification when names can contain them. Keep intentional wildcard patterns and any applicable filesystem-specific rules.
+
+The **[All]** rule applies on every target. Use only APIs available on the declared target runtime.
+
+**Compliant examples for Windows PowerShell 5.1 and PowerShell 7.** A row with `Price[USD] = 1` and `PriceU = 2` has a literal `Price[USD]` property with value `1`.
+
+```powershell
+$strName = 'Price[USD]'
+$objMember = $objRow.PSObject.Members[$strName]
+$arrSelected = @(
+    $arrRows | Select-Object -Property @{
+        Name = [string]$strName
+        Expression = {
+            $_.$strName
+        }
+    }
+)
+$arrDifferences = @(
+    Compare-Object -ReferenceObject $arrLeft -DifferenceObject $arrRight -Property @{
+        Expression = {
+            $_.$strName
+        }
+    }
+)
+$arrGroups = @(
+    $arrRows | Group-Object -Property @{
+        Expression = {
+            $_.$strName
+        }
+    }
+)
+$objSum = $arrRows | ForEach-Object {
+    $_.$strName
+} | Measure-Object -Sum
+```
+
+**PowerShell 7 scriptblock-property example.**
+
+```powershell
+$objSum = $arrRows | Measure-Object -Property {
+    $_.$strName
+} -Sum
+```
+
+**Non-compliant example.** When the name is literal, `Get-Member -Name` can match the decoy `PriceU`.
+
+```powershell
+$objMember = $objRow | Get-Member -Name $strName
+```
+
+**Compliant retained selectors for Windows PowerShell 5.1 and PowerShell 7.** The two expressions keep their own names even when selection happens after the loop.
+
+```powershell
+$arrSelectors = foreach ($strPropertyName in @('Price[USD]', 'PriceU')) {
+    & {
+        $strCapturedName = [string]$strPropertyName
+        @{
+            Name = $strCapturedName
+            Expression = {
+                $_.$strCapturedName
+            }.GetNewClosure()
+        }
+    }
+}
+$objSelected = $objRow | Select-Object -Property $arrSelectors
+```
+
+<!-- rationale-anchor: literal-non-path-names-rationale -->
 
 ### Symlink Targets and Repository Containment
 
