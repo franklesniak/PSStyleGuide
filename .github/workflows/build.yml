@@ -20,8 +20,10 @@ jobs:
           if (Test-Path Variable:PSNativeCommandUseErrorActionPreference) {
               $PSNativeCommandUseErrorActionPreference = $false
           }
-          if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-              $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
               throw 'Unexpected acquisition repository.'
           }
           foreach ($strName in @('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
@@ -59,7 +61,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Git hook exclusion failed.' }
           & $strGitPath config --local core.autocrlf false
           if ($LASTEXITCODE -ne 0) { throw 'Git byte-preserving checkout configuration failed.' }
-          & $strGitPath remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+          & $strGitPath remote add origin "https://github.com/$strRepository"
           if ($LASTEXITCODE -ne 0) { throw 'git remote add failed.' }
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
               & $strGitPath -c credential.helper= -c http.extraheader= fetch --depth 1 --no-tags --no-recurse-submodules origin $strRevision
@@ -85,7 +87,7 @@ jobs:
           }
           $arrOrigin = @(& $strGitPath remote get-url --all origin)
           if ($LASTEXITCODE -ne 0 -or $arrOrigin.Count -ne 1 -or
-              $arrOrigin[0] -cne 'https://github.com/franklesniak/PSStyleGuide') {
+              -not [string]::Equals($arrOrigin[0], "https://github.com/$strRepository", [StringComparison]::Ordinal)) {
               throw 'credential-policy: origin is not the exact credential-free repository'
           }
           foreach ($strPattern in @('^credential\..*', '^http\..*extraheader$', '^include(if\..*)?\.path$')) {
@@ -148,8 +150,10 @@ jobs:
           if (Test-Path Variable:PSNativeCommandUseErrorActionPreference) {
               $PSNativeCommandUseErrorActionPreference = $false
           }
-          if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-              $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
               throw 'Unexpected acquisition repository.'
           }
           foreach ($strName in @('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
@@ -187,7 +191,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Git hook exclusion failed.' }
           & $strGitPath config --local core.autocrlf false
           if ($LASTEXITCODE -ne 0) { throw 'Git byte-preserving checkout configuration failed.' }
-          & $strGitPath remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+          & $strGitPath remote add origin "https://github.com/$strRepository"
           if ($LASTEXITCODE -ne 0) { throw 'git remote add failed.' }
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
               & $strGitPath -c credential.helper= -c http.extraheader= fetch --depth 1 --no-tags --no-recurse-submodules origin $strRevision
@@ -213,7 +217,7 @@ jobs:
           }
           $arrOrigin = @(& $strGitPath remote get-url --all origin)
           if ($LASTEXITCODE -ne 0 -or $arrOrigin.Count -ne 1 -or
-              $arrOrigin[0] -cne 'https://github.com/franklesniak/PSStyleGuide') {
+              -not [string]::Equals($arrOrigin[0], "https://github.com/$strRepository", [StringComparison]::Ordinal)) {
               throw 'credential-policy: origin is not the exact credential-free repository'
           }
           foreach ($strPattern in @('^credential\..*', '^http\..*extraheader$', '^include(if\..*)?\.path$')) {
@@ -274,8 +278,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-              $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
               throw 'Unexpected acquisition repository.'
           }
           foreach ($strName in @('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
@@ -298,7 +304,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git init failed.' }
           & /usr/bin/git config --local core.autocrlf false
           if ($LASTEXITCODE -ne 0) { throw 'Git byte-preserving checkout configuration failed.' }
-          & /usr/bin/git remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+          & /usr/bin/git remote add origin "https://github.com/$strRepository"
           if ($LASTEXITCODE -ne 0) { throw 'git remote add failed.' }
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
               & /usr/bin/git -c credential.helper= -c http.extraheader= -c core.hooksPath=/dev/null fetch --depth 1 --no-tags --no-recurse-submodules origin $strRevision
@@ -316,7 +322,7 @@ jobs:
         id: verify-checkout-credentials
         shell: pwsh
         run: |
-          ./.github/workflows/Test-CheckoutCredentials.ps1
+          ./.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
       - name: Run the actual generator suite twice
         id: proof
         shell: pwsh
@@ -380,8 +386,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-              $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
               throw 'Unexpected acquisition repository.'
           }
           foreach ($strName in @('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
@@ -404,7 +412,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git init failed.' }
           & /usr/bin/git config --local core.autocrlf false
           if ($LASTEXITCODE -ne 0) { throw 'Git byte-preserving checkout configuration failed.' }
-          & /usr/bin/git remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+          & /usr/bin/git remote add origin "https://github.com/$strRepository"
           if ($LASTEXITCODE -ne 0) { throw 'git remote add failed.' }
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
               & /usr/bin/git -c credential.helper= -c http.extraheader= -c core.hooksPath=/dev/null fetch --depth 1 --no-tags --no-recurse-submodules origin $strRevision
@@ -422,7 +430,7 @@ jobs:
         id: verify-checkout-credentials
         shell: pwsh
         run: |
-          ./.github/workflows/Test-CheckoutCredentials.ps1
+          ./.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
       - name: Generate and verify committed artifacts
         id: generate_style_guide_artifacts
         shell: pwsh

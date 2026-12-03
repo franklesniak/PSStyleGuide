@@ -10,30 +10,43 @@ import { EventEmitter } from 'node:events';
 import { adaptedArguments, archiveInput, complete, declarations, digest, foundationTar,
   linuxCases, once, options, ordinary, ordinaryNativeTool, originalArguments, readBounded, readNativeToolBounded, verifySuite, windowsCases,
   assertCurlWitness, assertRetryAfterRefusal, cancelOwnedChild, observeNativeChild, readCurlWitness,
-  repositoryOrigin, repositorySlug } from './CiToolchainDownloadFixtures.mjs';
+  inheritedRepositorySlug } from './CiToolchainDownloadFixtures.mjs';
 import { endpoint, instrument, withDownloadEndpoint } from './Test-CiToolchainDownloads.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const pins = declarations(root);
 
-test('fixture identity: fixed slug and bare HTTPS origin are independent of working directory and ambient identity', t => {
-  assert.equal(repositoryOrigin, `https://github.com/${repositorySlug}`);
+test('native downloads: copied driver passes the fixture checkout explicitly under a different hosted site', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fixture-identity-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const workspace = path.join(directory, 'other-workspace');
   fs.mkdirSync(workspace);
-  const moduleUrl = new URL('./CiToolchainDownloadFixtures.mjs', import.meta.url).href;
-  const decoySlug = repositorySlug === 'fixture-owner/other-repository' ? 'fixture-owner/alternate-repository' : 'fixture-owner/other-repository';
-  const result = spawnSync(process.execPath, ['--input-type=module', '-', moduleUrl], {
+  for (const name of ['CiToolchainDownloadFixtures.mjs', 'Test-CiToolchainDownloads.mjs', 'Validate-WorkflowPolicy.mjs']) {
+    fs.copyFileSync(new URL(name, import.meta.url), path.join(workspace, name));
+  }
+  const script = path.join(workspace, 'prepared checkout', 'Initialize-CiToolchain.ps1');
+  const result = spawnSync(process.execPath, ['--input-type=module', '-', script], {
     cwd: directory,
-    env: { ...process.env, GITHUB_REPOSITORY: decoySlug, GITHUB_WORKSPACE: workspace },
-    input: 'const { repositorySlug, repositoryOrigin } = await import(process.argv[2]); console.log(JSON.stringify({ repositorySlug, repositoryOrigin }));',
+    env: { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_SERVER_URL: 'https://github.com',
+      GITHUB_REPOSITORY: inheritedRepositorySlug, GITHUB_WORKSPACE: workspace },
+    input: `
+      import { repositorySlug, repositoryOrigin } from './other-workspace/CiToolchainDownloadFixtures.mjs';
+      import { initializerArguments } from './other-workspace/Test-CiToolchainDownloads.mjs';
+      const script = process.argv[2];
+      console.log(JSON.stringify({ repositorySlug, repositoryOrigin, inherited: process.env.GITHUB_REPOSITORY,
+        windows: initializerArguments(script, 'win32'), linux: initializerArguments(script, 'linux') }));
+    `,
     encoding: 'utf8', timeout: 10000, windowsHide: true,
   });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { repositorySlug, repositoryOrigin });
+  const expected = ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script, '-ExpectedRepository', 'Example-Owner/Repo_1.2'];
+  assert.deepEqual(JSON.parse(result.stdout), {
+    repositorySlug: 'Example-Owner/Repo_1.2', repositoryOrigin: 'https://github.com/Example-Owner/Repo_1.2',
+    inherited: 'Independent-Owner/Hosted-Run', windows: expected,
+    linux: [...expected, '-IncludeRecoveryCompatibility', '-WorkflowDependencies', '-InstructionDependencies'],
+  });
 });
 
 const changedStat = (value, changes) => Object.assign(Object.create(Object.getPrototypeOf(value)), value, changes);

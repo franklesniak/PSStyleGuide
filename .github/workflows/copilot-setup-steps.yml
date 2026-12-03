@@ -75,11 +75,12 @@ jobs:
           $strServerUrl = $env:GITHUB_SERVER_URL
           $strRepository = $env:GITHUB_REPOSITORY
           $strSha = $env:GITHUB_SHA
-          if ($strServerUrl -cne 'https://github.com') {
+          if (-not [string]::Equals($strServerUrl, 'https://github.com', [StringComparison]::Ordinal)) {
               throw 'acquire: the runner named an unexpected server'
           }
-          if ($strRepository -cne 'franklesniak/PSStyleGuide') {
-              throw 'acquire: the triggering repository is not the expected repository'
+          if ($strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+              throw 'acquire: the runner named an invalid repository'
           }
           # A full 40-hex commit is required rather than a ref. A ref would let
           # the fetch resolve to whatever the ref points at when the fetch runs,
@@ -175,11 +176,17 @@ jobs:
           $strResolvedGit = @('/usr/bin/git', '/bin/git') | Where-Object { [System.IO.File]::Exists($_) } | Select-Object -First 1
           if ([string]::IsNullOrEmpty($strResolvedGit)) { throw 'credential-policy: Git was not resolved as an application' }
           New-Variable -Name strGitPath -Value $strResolvedGit -Option Constant
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+              throw 'credential-policy: invalid runner repository identity'
+          }
           $arrRemoteUrls = @(& $strGitPath remote get-url --all origin)
           if ($LASTEXITCODE -ne 0 -or $arrRemoteUrls.Count -ne 1) {
               throw 'credential-policy: unable to resolve exactly one origin URL'
           }
-          if ($arrRemoteUrls[0] -cne 'https://github.com/franklesniak/PSStyleGuide') {
+          if (-not [string]::Equals($arrRemoteUrls[0], "https://github.com/$strRepository", [StringComparison]::Ordinal)) {
               throw 'credential-policy: origin is not a credential-free GitHub HTTPS URL'
           }
           $arrHelpers = @(& $strGitPath config --local --get-all credential.helper)
@@ -234,9 +241,15 @@ jobs:
           if ([string]::IsNullOrEmpty($strGitPath)) {
               throw 'main: fixed Git is unavailable'
           }
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+              throw 'main: invalid runner repository identity'
+          }
           $arrUrls = @(& $strGitPath remote get-url --all origin)
           if ($LASTEXITCODE -ne 0 -or $arrUrls.Count -ne 1 -or
-              $arrUrls[0] -cne 'https://github.com/franklesniak/PSStyleGuide') {
+              -not [string]::Equals($arrUrls[0], "https://github.com/$strRepository", [StringComparison]::Ordinal)) {
               throw 'main: origin identity is invalid'
           }
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {

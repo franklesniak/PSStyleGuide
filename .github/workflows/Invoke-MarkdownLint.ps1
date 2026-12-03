@@ -5,13 +5,16 @@
 # .DESCRIPTION
 # Requires completed toolchain handoff and locked workflow dependencies. Checks anonymous credentials, ready.json, the preferred declaration, ordinary executable paths, and empty private npm configuration. Removes ambient Node/npm selectors in this process. Runs outer and nested checks with absolute acquired Node/npm paths. Reports both native statuses, then throws if either fails. Preflight refusals throw before lint dispatch.
 #
+# .PARAMETER ExpectedRepository
+# Canonical GitHub owner/name for the checkout. The origin must match this repository exactly, including case.
+#
 # .EXAMPLE
-# & "$PSScriptRoot/Invoke-MarkdownLint.ps1"
+# & "$PSScriptRoot/Invoke-MarkdownLint.ps1" -ExpectedRepository $env:GITHUB_REPOSITORY
 #
 # # Internal workflow example: after setup with WorkflowDependencies, emits Markdown exits: outer=0 nested=0 when both checks succeed.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Invoke-MarkdownLint.ps1"
+# & "$PSScriptRoot/Invoke-MarkdownLint.ps1" -ExpectedRepository $env:GITHUB_REPOSITORY
 #
 # # With absent or mismatched ready.json, throws before lint dispatch.
 #
@@ -24,12 +27,20 @@
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261013.0
+# Version: 2.0.20261201.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
-param()
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string] $ExpectedRepository
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($ExpectedRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+    $ExpectedRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Invalid expected GitHub repository.'
+}
 $PSNativeCommandUseErrorActionPreference = $false
 if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
     throw 'The CI lint helper requires runner environment variable RUNNER_TEMP.'
@@ -240,7 +251,7 @@ function Read-BoundedJson {
     }
     return ConvertFrom-Json -InputObject $strJsonText -AsHashtable -Depth 64 -ErrorAction Stop
 }
-& "$PSScriptRoot/Test-CheckoutCredentials.ps1"
+& "$PSScriptRoot/Test-CheckoutCredentials.ps1" -ExpectedRepository $ExpectedRepository
 $strRunner = Assert-OrdinaryPath $env:RUNNER_TEMP -Directory
 $strNodeRoot = Join-Path $strRunner 'styleguide-node'
 $null = Assert-OrdinaryPath $strNodeRoot -Directory

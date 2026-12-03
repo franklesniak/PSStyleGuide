@@ -5,13 +5,16 @@
 # .DESCRIPTION
 # Requires PowerShell 7.3 or later for the retained helper APIs. Callers must omit GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_CONFIG, GIT_ASKPASS and SSH_ASKPASS, including empty values. Rejects any effective core.askPass key, including empty, included and worktree configuration. Remove these variables and unset the key in its supplying configuration before retrying. Rejects projected tokens and external command configuration. Excludes user/system Git configuration and prompts. Uses resolved Git to require exactly one expected credential-free origin, no effective credential helper or HTTP extra-header key, and no effective external configuration. Reads only NUL-framed scope/key pairs, including active includes and worktree configuration. Key values are not requested. Malformed framing and unknown scopes throw. Windows requires exactly PowerShell 7.6.5, the reviewed native x64 host, Git version, trusted ACLs, and private empty configuration outside the checkout. Refusals and unexpected native statuses throw. Failed Windows cleanup deletes only proved private configuration or warns and retains uncertain staging. Changes this process Git environment and native error-mapping preference.
 #
+# .PARAMETER ExpectedRepository
+# Canonical GitHub owner/name for the checkout. The origin must match this repository exactly, including case.
+#
 # .EXAMPLE
-# & "$PSScriptRoot/Test-CheckoutCredentials.ps1"
+# & "$PSScriptRoot/Test-CheckoutCredentials.ps1" -ExpectedRepository $env:GITHUB_REPOSITORY
 #
 # # Internal workflow example: completes without success output for an initialized anonymous checkout. Windows also displays reviewed Git provenance.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Test-CheckoutCredentials.ps1"
+# & "$PSScriptRoot/Test-CheckoutCredentials.ps1" -ExpectedRepository $env:GITHUB_REPOSITORY
 #
 # # With a projected GH_TOKEN, throws before Git dispatch. A workflow must omit the token.
 #
@@ -24,12 +27,20 @@
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261010.0
+# Version: 2.0.20261201.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([void])]
-param()
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string] $ExpectedRepository
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($ExpectedRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+    $ExpectedRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Invalid expected GitHub repository.'
+}
 $objStrictUtf8Encoding = [Text.UTF8Encoding]::new($false, $true)
 
 function Assert-OrdinaryPath {
@@ -344,7 +355,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $arrRemoteUrls.Count -ne 1) {
         throw 'credential-policy: unable to resolve exactly one origin URL'
     }
-    if ($arrRemoteUrls[0] -cne 'https://github.com/franklesniak/PSStyleGuide') {
+    if (-not [string]::Equals($arrRemoteUrls[0], "https://github.com/$ExpectedRepository", [StringComparison]::Ordinal)) {
         throw 'credential-policy: origin is not a credential-free GitHub HTTPS URL'
     }
     $arrEffectiveConfiguration = @(& $strGitPath config --null --includes --show-scope --name-only --list 2>$null)
