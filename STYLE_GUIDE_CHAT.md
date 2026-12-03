@@ -5,13 +5,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.34.20261202.1
+**Version:** 2.35.20261203.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-02
+- **Last Updated:** 2026-12-03
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -95,6 +95,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Version number **MUST** be included in .NOTES (format: Major.Minor.YYYYMMDD.Revision) → [Function and Script Versioning](#function-and-script-versioning)
 - **[All]** Version build component **MUST** be current date in YYYYMMDD format → [Function and Script Versioning](#function-and-script-versioning)
 - **[All]** `.NOTES` `Revision` **MUST** reset to `0` when `Major`, `Minor`, or `Build` changes; otherwise increment (`N + 1`) for same-day updates → [Function and Script Versioning](#function-and-script-versioning)
+- **[All]** For a direct release versioned without a repository target branch, you **MUST** record which version you supplied for consumer use → [Function and Script Versioning](#function-and-script-versioning)
 - **[All]** Inline comments **SHOULD** focus on "why" not "what" → [Inline Comments: Purpose and Placement](#inline-comments-purpose-and-placement)
 - **[All]** Code **SHOULD** use `#region` / `#endregion` where logical folding improves navigation in larger files, for example for license blocks or cohesive helper sections → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
 - **[All]** The param() block **MUST** be placed before license region (if applicable) → [Structural Documentation: Regions and Licensing](#structural-documentation-regions-and-licensing)
@@ -1125,7 +1126,13 @@ function Get-Example {
 
 All distributable functions and scripts **MUST** include a version number in the `.NOTES` section of their comment-based help. This version number provides critical change tracking and **MUST** follow a strict, `[System.Version]`-compatible format: `Major.Minor.Build.Revision`.
 
-For this section, the **previously published version** means the most recent `.NOTES` version published for the same distributable function or script before this change. In repository work, this is the version already on the branch the change lands on, not an in-progress value produced earlier in the same change. For a brand-new function or script, there is no previously published version.
+Use the **previously published version** of the same distributable function or script as the baseline for this change.
+
+- For a change that lands on a repository branch, use the `.NOTES` version on that branch. Work-in-progress versions from the current change leave this baseline unchanged.
+- For a direct release that you version without a repository target branch, deliberate supply of an identified version for consumer use establishes publication. A private attachment sent for use, a posted download or gist, and a file-share release all count. Use the most recent `.NOTES` version published this way before this change. When you supply a version for use, you **MUST** record which version you supplied so you can determine the baseline for a later update. If you report that the supplied version ran or that consumers adopted it, verify the specific outcome separately.
+- For a brand-new function or script, there is no previously published version.
+
+Saving or backing up a draft or circulating a copy explicitly labeled as work in progress for review leaves the baseline unchanged and consumes no revision. For a release versioned without a repository target branch, evaluate any later supply of that identified copy for use as a separate publication event.
 
 - **`Major`**: Increment the **Major** version (e.g., `1.0.20251103.0` to `2.0.20251230.0`) **any time a breaking change is introduced**. Breaking changes include:
   - Removing or renaming a function, parameter, or public interface
@@ -1143,11 +1150,16 @@ For this section, the **previously published version** means the most recent `.N
   - Bug fixes that do not require a `Major` or `Minor` version bump
   - Documentation-only updates
 
-| Case | Previously published version | This change | Reason |
+| Event | Previously published version | Version for this change | Result |
 | --- | --- | --- | --- |
-| Same-day update | `1.2.20260619.0` | `1.2.20260619.1` | Same `Major.Minor.Build`, so `N + 1`. |
-| Same-day breaking change | `1.2.20260619.1` | `2.0.20260619.0` | `Major` changed, so reset to `0`. |
-| Next-day update | `1.2.20260619.1` | `1.2.20260620.0` | `Build` date changed, so reset to `0`. |
+| Repeatedly edit a new unsent draft on January 15, 2000 | None | `1.0.20000115.0` | The first intended version stays at revision `0`. |
+| Send the identified file privately as an attachment for use | None | `1.0.20000115.0` | This delivery establishes the baseline. |
+| Supply a same-day formatting-only replacement for use | `1.0.20000115.0` | `1.0.20000115.1` | The same `Major.Minor.Build` requires `N + 1`. |
+| Edit and supply a replacement the next day | `1.0.20000115.1` | `1.0.20000116.0` | The new `Build` resets `Revision` to `0`. |
+| Save, back up, or circulate an explicitly labeled work-in-progress review copy of a same-day update | `1.0.20000116.0` | `1.0.20000116.1` (draft) | The baseline stays at `1.0.20000116.0`. |
+| Make several work-in-progress edits for one same-day repository update | `1.2.20260619.2` on the target branch | `1.2.20260619.3` | Each iteration uses the same target-branch baseline. |
+| Publish a same-day breaking change | `1.2.20260619.3` | `2.0.20260619.0` | The new `Major` resets `Revision` to `0`. |
+| Publish a same-day non-breaking feature | `1.2.20260619.3` | `1.3.20260619.0` | The new `Minor` resets `Revision` to `0`. |
 
 **Compliant Example:**
 
