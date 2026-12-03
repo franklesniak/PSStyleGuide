@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-02
+- **Last Updated:** 2026-12-03
 - **Scope:** Explains the rationale, design philosophy, trade-offs, and historical context behind the rules in `STYLE_GUIDE.md`. That guide defines the normative rules explained here.
 - **Related:** [Style Guide](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -377,6 +377,10 @@ The `.NOTES` version is consumed by `[System.Version]` comparison and used as pr
 `Revision` is the lowest-precedence component in the repository's `[System.Version]`-compatible `Major.Minor.Build.Revision` policy. It resets to `0` whenever any higher-order component changes: `Major`, `Minor`, or `Build`. If the previously published version already carries the same `Major.Minor.Build` at revision `N`, the next published same-day update for that same function or script uses `N + 1`. This is repository policy, informed by Semantic Versioning's reset-by-higher-precedence pattern by analogy and applied to the lowest-precedence `System.Version` component.
 
 The **previously published version** is the most recent `.NOTES` version published for that same distributable function or script before the current change. In pull-request workflows, that means the version recorded on the base branch the change merges into. Because the base branch can receive other changes before a pull request merges, evaluate the value when finalizing the change rather than when starting branch work. If automated merge machinery, such as a merge queue, changes the target branch after finalization, treat any resulting provenance drift as follow-up work instead of complicating the author-facing rule. For a brand-new function or script, there is no previously published version, so `Revision` starts at `0`.
+
+For a direct release versioned without a repository target branch, a delivery message that names the version, a retained copy of the sent file with its `.NOTES` version, or a local release note can provide the record of what was supplied. An author can keep that record with ordinary delivery materials.
+
+An unlanded copy supplied for use and a different same-day update can receive the same version if both are calculated from the same target-branch baseline and use the same `Major.Minor.Build`. A record of the early delivery identifies what was sent and leaves the target-branch baseline unchanged. If consumers use one version history for repository and direct deliveries, you can avoid this collision by supplying the exact copy from the target branch after the change lands.
 
 ---
 
