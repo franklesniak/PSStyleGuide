@@ -5,13 +5,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.37.20261203.0
+**Version:** 2.38.20261204.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-03
+- **Last Updated:** 2026-12-04
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -2819,7 +2819,7 @@ if ($DebugPreference -ne 'SilentlyContinue') {
 
 ## Testing with Pester
 
-Tests **MUST** use Pester **6.2.0** as the documented and validated baseline. The test host **MUST** be Windows PowerShell **5.1 with .NET Framework 4.6.2 or later**, or PowerShell **7.4 or later**. Install and import Pester 6.2.0 explicitly before running tests. A different loaded Pester version **MUST** cause a clear failure. Scripts under test retain their own declared runtime targets. Later baseline changes require a reviewed guide and example update. See [pester.dev](https://pester.dev/).
+Tests **MUST** use stable Pester **6.2.0** as the documented and validated baseline. The test host **MUST** be Windows PowerShell **5.1 with .NET Framework 4.6.2 or later**, or PowerShell **7.4 or later**. Install and import Pester 6.2.0 explicitly before running tests. A different loaded Pester version **MUST** cause a clear failure. Scripts under test retain their own declared runtime targets. Later baseline changes require a reviewed guide and example update. See [pester.dev](https://pester.dev/).
 
 ---
 
@@ -2849,7 +2849,7 @@ The test host **MUST** be Windows PowerShell 5.1 with .NET Framework 4.6.2 or la
 
 Install Pester 6.2.0 with `Install-Module Pester -RequiredVersion 6.2.0 -Scope CurrentUser`. On Windows hosts affected by the documented Microsoft-to-community Pester publisher-certificate transition, use the Gallery's documented side-by-side installation with `-Force -SkipPublisherCheck -RequiredVersion 6.2.0 -Scope CurrentUser`. Limit this exception to that known transition. Do not suppress arbitrary certificate failures, remove the built-in module, or change machine-wide execution policy. Unaffected hosts need no publisher-check exception.
 
-Before running tests, import Pester with `Import-Module Pester -RequiredVersion 6.2.0 -ErrorAction Stop` and verify the loaded module identity and version. If a different Pester version is already loaded or the exact version cannot be imported, fail clearly; do not silently run another version. Verify installed and loaded module identities. A clean host, a preloaded Pester 5 module, a wrong version, and a fresh-process import are distinct compatibility cases.
+Before running tests, verify the installed and loaded release identities as shown in [Running Pester Tests](#running-pester-tests). Require numeric version `6.2.0` and a missing or empty `PrivateData.PSData.Prerelease` label. When Pester is absent from the session, import the selected stable manifest by path. Fail clearly if a different release is already loaded or the verified stable module cannot be loaded.
 
 For Pester 6.2.0, each test file has its own runtime state. Put data needed during discovery in `BeforeDiscovery`; do not depend on another file's top-level discovery side effects. Null or empty `-ForEach`/`-TestCases` data fails by default. Use `AllowNullOrEmptyForEach` only for a justified test of an intentional empty case. Replace removed `Set-ItResult -Pending` uses with the intended Skip or Inconclusive result. Where relevant, `<...>` test names can contain expressions; escape literal delimiters according to the selected test-name form.
 
@@ -3476,28 +3476,57 @@ Keep each settings file consistent even when a command-line severity value makes
 
 ### Running Pester Tests
 
-Before running tests, ensure a different Pester version is not already loaded, then import and verify Pester 6.2.0 explicitly:
+Before running tests, require stable Pester 6.2.0 and verify that the loaded module matches an installed stable copy.
 
 ```powershell
-$objConflictingPester = Get-Module -Name Pester |
-    Where-Object { $_.Version -ne [version]'6.2.0' } |
+$objTestStablePester = {
+    param([System.Management.Automation.PSModuleInfo]$PesterModule)
+    if ($PesterModule.Version -ne [version]'6.2.0') {
+        return $false
+    }
+    $objPrivateData = $PesterModule.PrivateData
+    if ($null -eq $objPrivateData) {
+        return $true
+    }
+    if ($objPrivateData -isnot [System.Collections.IDictionary]) {
+        return $false
+    }
+    $objGalleryData = $objPrivateData['PSData']
+    if ($null -eq $objGalleryData) {
+        return $true
+    }
+    if ($objGalleryData -isnot [System.Collections.IDictionary]) {
+        return $false
+    }
+    $objPrerelease = $objGalleryData['Prerelease']
+    return ($null -eq $objPrerelease -or ($objPrerelease -is [string] -and $objPrerelease.Length -eq 0))
+}
+
+$arrLoadedPesterModules = @(Get-Module -Name Pester)
+$objConflictingPester = $arrLoadedPesterModules |
+    Where-Object { -not (& $objTestStablePester $_) } |
     Select-Object -First 1
 if ($null -ne $objConflictingPester) {
-    throw ("Pester 6.2.0 is required; version {0} is already loaded." -f $objConflictingPester.Version)
+    throw (
+        'Stable Pester 6.2.0 is required. The loaded copy reports {0} and does not match.' -f
+        $objConflictingPester.Version
+    )
 }
 
 $arrInstalledPesterModules = @(
     Get-Module -Name Pester -ListAvailable |
-        Where-Object { $_.Version -eq [version]'6.2.0' }
+        Where-Object { & $objTestStablePester $_ }
 )
 if ($arrInstalledPesterModules.Count -eq 0) {
-    throw 'Pester 6.2.0 is not installed.'
+    throw 'No installed Pester module has the stable 6.2.0 release identity.'
 }
 
-Import-Module Pester -RequiredVersion 6.2.0 -ErrorAction Stop
+if ($arrLoadedPesterModules.Count -eq 0) {
+    Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.2.0 -ErrorAction Stop
+}
 $arrLoadedPesterModules = @(Get-Module -Name Pester)
-if ($arrLoadedPesterModules.Count -ne 1 -or $arrLoadedPesterModules[0].Version -ne [version]'6.2.0') {
-    throw 'Pester 6.2.0 did not load.'
+if ($arrLoadedPesterModules.Count -ne 1 -or -not (& $objTestStablePester $arrLoadedPesterModules[0])) {
+    throw 'Expected exactly one loaded module with the stable Pester 6.2.0 release identity.'
 }
 $objLoadedPester = $arrLoadedPesterModules[0]
 $objInstalledPester = $arrInstalledPesterModules |
@@ -3507,7 +3536,7 @@ $objInstalledPester = $arrInstalledPesterModules |
     } |
     Select-Object -First 1
 if ($null -eq $objInstalledPester) {
-    throw 'The loaded Pester 6.2.0 did not match an installed Pester 6.2.0 module.'
+    throw 'The loaded Pester did not match an installed stable Pester 6.2.0 module.'
 }
 
 Invoke-Pester -Path tests/ -Output Detailed
@@ -3529,25 +3558,54 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
   env:
     PESTER_TEST_ROOT: tests
   run: |
-    $objConflictingPester = Get-Module -Name Pester |
-        Where-Object { $_.Version -ne [version]'6.2.0' } |
+    $objTestStablePester = {
+        param([System.Management.Automation.PSModuleInfo]$PesterModule)
+        if ($PesterModule.Version -ne [version]'6.2.0') {
+            return $false
+        }
+        $objPrivateData = $PesterModule.PrivateData
+        if ($null -eq $objPrivateData) {
+            return $true
+        }
+        if ($objPrivateData -isnot [System.Collections.IDictionary]) {
+            return $false
+        }
+        $objGalleryData = $objPrivateData['PSData']
+        if ($null -eq $objGalleryData) {
+            return $true
+        }
+        if ($objGalleryData -isnot [System.Collections.IDictionary]) {
+            return $false
+        }
+        $objPrerelease = $objGalleryData['Prerelease']
+        return ($null -eq $objPrerelease -or ($objPrerelease -is [string] -and $objPrerelease.Length -eq 0))
+    }
+
+    $arrLoadedPesterModules = @(Get-Module -Name Pester)
+    $objConflictingPester = $arrLoadedPesterModules |
+        Where-Object { -not (& $objTestStablePester $_) } |
         Select-Object -First 1
     if ($null -ne $objConflictingPester) {
-        throw ("Pester 6.2.0 is required; version {0} is already loaded." -f $objConflictingPester.Version)
+        throw (
+            'Stable Pester 6.2.0 is required. The loaded copy reports {0} and does not match.' -f
+            $objConflictingPester.Version
+        )
     }
 
     $arrInstalledPesterModules = @(
         Get-Module -Name Pester -ListAvailable |
-            Where-Object { $_.Version -eq [version]'6.2.0' }
+            Where-Object { & $objTestStablePester $_ }
     )
     if ($arrInstalledPesterModules.Count -eq 0) {
-        throw 'Pester 6.2.0 is not installed.'
+        throw 'No installed Pester module has the stable 6.2.0 release identity.'
     }
 
-    Import-Module Pester -RequiredVersion 6.2.0 -ErrorAction Stop
+    if ($arrLoadedPesterModules.Count -eq 0) {
+        Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.2.0 -ErrorAction Stop
+    }
     $arrLoadedPesterModules = @(Get-Module -Name Pester)
-    if ($arrLoadedPesterModules.Count -ne 1 -or $arrLoadedPesterModules[0].Version -ne [version]'6.2.0') {
-        throw 'Pester 6.2.0 did not load.'
+    if ($arrLoadedPesterModules.Count -ne 1 -or -not (& $objTestStablePester $arrLoadedPesterModules[0])) {
+        throw 'Expected exactly one loaded module with the stable Pester 6.2.0 release identity.'
     }
     $objLoadedPester = $arrLoadedPesterModules[0]
     $objInstalledPester = $arrInstalledPesterModules |
@@ -3557,7 +3615,7 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
         } |
         Select-Object -First 1
     if ($null -eq $objInstalledPester) {
-        throw 'The loaded Pester 6.2.0 did not match an installed Pester 6.2.0 module.'
+        throw 'The loaded Pester did not match an installed stable Pester 6.2.0 module.'
     }
 
     $strConfiguredRoot = $env:PESTER_TEST_ROOT
