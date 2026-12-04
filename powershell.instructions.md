@@ -259,11 +259,11 @@ Lines **SHOULD NOT** exceed 114 characters, including indentation. The recommend
 
 Keep a statement on one line when it fits and remains clear. Split a fitting statement when separate lines make a collection, pipeline, or logical grouping easier to read. Wrap ordinary comments and help text where practical. A line **MAY** exceed 114 characters when splitting one item would impair its use, such as a URL, a necessary literal or regular expression, or a copyable example command. Apply the exception to that item. The optional check can report a line that qualifies for the exception.
 
-Prefer a syntactically valid break after a binary operator, pipe, comma, assignment operator, or opening delimiter such as `(`, `@(`, or `@{`. A break after an operator or comma takes the place of the following space. Avoid backtick continuation. Keep each token intact and preserve the expression's meaning. Use syntax supported by the declared PowerShell target.
+Prefer a syntactically valid break after a binary operator, pipe, comma, assignment operator, or opening delimiter such as `(`, `@(`, or `@{`. A break after an operator or comma takes the place of the following space. Line continuation **SHOULD NOT** use backticks. Keep each token intact and preserve the expression's meaning. Use syntax supported by the declared PowerShell target.
 
 Use four spaces per indentation level and retain the rules for arrays, hashtables, and nested blocks.
 
-- After a binary operator or bare assignment, keep the continuation at the statement's indentation.
+- After a binary operator or bare assignment, keep the continuation at the statement's indentation. Inside an open parenthesis, keep the indentation set by that parenthesis.
 - After an opening parenthesis, indent the contents one level.
 - After the first pipeline break, indent one level and keep successive stages at that level.
 - For multiline method calls, follow [Multi-line Method Indentation](#multi-line-method-indentation), including the additional level for a script block.
