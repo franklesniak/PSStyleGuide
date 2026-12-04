@@ -2,13 +2,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.37.20261203.0
+**Version:** 2.38.20261204.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-03
+- **Last Updated:** 2026-12-04
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -91,8 +91,9 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 ### Documentation and Comments (Quick Reference)
 
-- **[All]** All functions **MUST** have full comment-based help → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
-- **[All]** Comment-based help **MUST** be placed inside function body, above param block → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Functions, script entry points, and distributable scripts **MUST** have full comment-based help with all applicable sections → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Function help **MUST** be placed inside the function body, immediately above the `param` block → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Script-level help **MUST** appear at the top of the file before any `using` statements or parameter declarations. Separate a following `#requires` directive from the help with at least one physically empty line → [Script-Level Help Placement](#script-level-help-placement)
 - **[All]** Comment-based help **MUST** use single-line comments (#) with dotted keywords (.SYNOPSIS, .DESCRIPTION, etc.) → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
 - **[v1.0]** Block comments (`<# ... #>`) **MUST NOT** be used — they cause parser errors in PowerShell v1.0; use single-line comments (`#`) instead → [Help Format Options: Comparison](#help-format-options-comparison)
 - **[All]** Comment-based help **MUST** include sections: .SYNOPSIS, .DESCRIPTION, .PARAMETER (one per parameter, if any), .EXAMPLE, .INPUTS, .OUTPUTS, .NOTES → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
@@ -156,6 +157,8 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[Modern]** `throw "message"` and `throw ("fmt" -f $args)` **MUST NOT** be used in catch blocks intended to rethrow → [Rethrow Anti-Pattern](#rethrow-anti-pattern)
 - **[Modern]** Exception wrapping **SHOULD** use `$PSCmdlet.ThrowTerminatingError()` with the original as `InnerException` → [Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`](#wrapping-exceptions-with-pscmdletthrowterminatingerror)
 - **[Modern]** Variables referenced in `finally` that are assigned in `try` **MUST** be initialized before the `try` block → [Set-StrictMode Considerations for finally Blocks](#set-strictmode-considerations-for-finally-blocks)
+- **[Modern]** In standalone scripts intended only for independent execution, `Set-StrictMode -Version Latest` **MUST** be the first executable statement at script scope after the header and parameter constructs. With named blocks, place it first in `begin` and add `begin` if needed → [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts)
+- **[Modern]** Nonbundled files that support both independent execution and direct dot-sourcing **MUST** follow the dot-sourced-file rule → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 - **[Modern]** In files bundled into a module or other aggregate script artifact, `Set-StrictMode -Version Latest` **MUST** be placed at script scope as the first executable statement in the file, after any `#requires` comments, `using` statements, and any script-level `[CmdletBinding()]`/`param` block → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 - **[Modern]** In files intended to be dot-sourced directly into the caller's scope (test fixtures, ad-hoc scripts, build tooling), `Set-StrictMode -Version Latest` **MUST NOT** be placed at script scope; it **MUST** be placed inside the function body (as the first statement in `begin {}` when using a `begin/process/end` layout, or otherwise as the first statement in the function body) → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 
@@ -1024,11 +1027,13 @@ In comment-based help, the first `#` on each line serves as the comment-based he
 
 When an author mistakenly uses three `#` characters (`# # # <text>`), the first `#` is consumed as the help prefix, leaving `# # <text>` as the rendered content. `Get-Help` then displays `## <text>`, which does not preserve the intended `# <text>` rendered form and introduces an extra visible comment marker that is visually inconsistent with the surrounding example content. This is a subtle authoring error that the single-`#` non-compliant example does not explicitly cover, because the failure mode is different: single `#` produces bare prose (no comment marker at all), whereas triple `#` produces a *double* comment marker that looks like a Markdown heading rather than a PowerShell comment.
 
-All functions **MUST** include **full comment-based help** using **single-line comments** (`#`) with **dotted keywords** placed **inside the function**, **immediately above the `param` block**.
+All functions, script entry points, and distributable scripts **MUST** include **full comment-based help** using **single-line comments** (`#`) with **dotted keywords**. Illustrative fragments, non-entry-point library source, and disposable fixtures are outside the script-level requirement unless they also serve as script entry points or distributable scripts.
 
-**Required sections**: `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER` (one per declared parameter, if any), `.EXAMPLE` (multiple with input, output, and explanation), `.INPUTS`, `.OUTPUTS` (document all outputs; when integer status codes are used, include full mapping of codes to meanings), `.NOTES` (positional parameters, versioning).
+Function help **MUST** appear **inside the function**, **immediately above the `param` block**. For scripts, follow [Script-Level Help Placement](#script-level-help-placement).
 
-> **Note:** If a function declares no parameters in its `param()` block (excluding implicit common parameters), the `.PARAMETER` section is omitted entirely.
+**Required sections**: `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER` (one per declared parameter, if any), `.EXAMPLE` (multiple with input, output, and explanation), `.INPUTS`, `.OUTPUTS` (document all outputs; when integer status codes are used, include full mapping of codes to meanings), `.NOTES` (positional parameters, [versioning](#function-and-script-versioning)).
+
+> **Note:** If a function or script declares no parameters (excluding implicit common parameters), omit the `.PARAMETER` section.
 
 **Example of complete help block** (from [`ConvertFrom-ExampleText`](#positional-parameter-support)):
 
@@ -1110,6 +1115,39 @@ All functions **MUST** include **full comment-based help** using **single-line c
 > positional and at which positions. See
 > [Positional Parameter Support](#positional-parameter-support) for full
 > guidance.
+
+### Script-Level Help Placement
+
+An empty line separates leading non-help comments from the help topic. When a function declaration follows the help directly, two empty lines distinguish script help from help attached to the function. A line containing only `#` still belongs to the contiguous comment block. PowerShell can treat an adjacent `#requires` directive after single-line help as part of the final help section. An empty line breaks the contiguous comment block and keeps the directive out of the help text. [Microsoft guidance on comment-based help](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comment_based_help?view=powershell-5.1)
+
+PowerShell allows comments above `using` statements, so script help can lead while `using` still precedes the parameter block. An Authenticode signature occupies the end of a signed script. Placing help in the header works with that layout. [Using statement order](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_using?view=powershell-5.1) · [Microsoft guidance on signing scripts](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-5.1)
+
+Script-level help **MUST** appear at the top of the file. Only comments and empty lines **MAY** precede it. If a non-help comment precedes the help, including a `#requires` directive, there **MUST** be at least one empty line between that comment and the help. A `#requires` directive that follows the help in the header **MUST** be separated from the help by at least one physically empty line. Top-of-file placement keeps the help in place when a signature block occupies the end of the file.
+
+Any `using` statements supported by the target runtime **MUST** follow the help and precede the script's parameter attributes and `param` block. If a function declaration immediately follows the help, there **MUST** be at least two empty lines between the help and the declaration so PowerShell attaches the help to the script. Count only empty lines. A line containing `#` is a comment.
+
+This fragment shows header order with `using namespace` on a host that supports it. The last line illustrates [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts).
+
+```powershell
+#requires -Version 5.1
+
+# .SYNOPSIS
+# Reads example data.
+#
+# .DESCRIPTION
+# Reads records from the example source.
+#
+# .NOTES
+# Version: 1.0.20000115.0
+
+using namespace System.Text
+
+[CmdletBinding()]
+[OutputType([string])]
+param ()
+
+Set-StrictMode -Version Latest
+```
 
 ### Comment-Based Help Spacing
 
@@ -2831,6 +2869,19 @@ try {
 In this example, `$objResource` is initialized to `$null` before the `try` block. If `[SomeDisposable]::Create()` throws before the assignment completes, the `finally` block can safely check `$null -ne $objResource` without triggering a `Set-StrictMode` violation.
 
 ---
+
+### Set-StrictMode Placement for Standalone Scripts
+
+A statement before the named blocks can make PowerShell interpret the blocks as commands. Placing strict mode first in `begin` covers subsequent processing even when an empty pipeline skips `process`. PowerShell evaluates `dynamicparam` during parameter binding before `begin`. [Microsoft guidance on named blocks](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_functions_advanced_methods?view=powershell-7.6)
+
+When a nonbundled file supports both independent execution and direct dot-sourcing, function-local strict mode protects the caller in either invocation mode. Dot-sourcing runs script-scope statements in the caller's scope. [Microsoft guidance on PowerShell scopes](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_scopes?view=powershell-7.6)
+
+**[Modern]** A standalone `.ps1` script intended only for execution in its own scope, such as by path (`.\Example.ps1`) or with the call operator (`& .\Example.ps1`), **MUST** place `Set-StrictMode -Version Latest` as follows.
+
+- In a script without named blocks, put the call at script scope as its first executable statement after the file header, including any `#requires` directives, help, supported `using` statements, parameter attributes, and `param` block. See the [script header example](#script-level-help-placement).
+- In a script with named blocks, put the call first in `begin`. Add a `begin` block if the script has none. This placement applies to script processing after parameter binding.
+
+**[Modern]** A nonbundled file that supports both independent execution and direct dot-sourcing **MUST** follow the [dot-sourced-file rule](#set-strictmode-placement-for-dot-sourced-files).
 
 ### Set-StrictMode Placement for Dot-Sourced Files
 
