@@ -3935,7 +3935,7 @@ if ($DebugPreference -ne 'SilentlyContinue') {
 
 ## Testing with Pester
 
-Tests **MUST** use stable Pester **6.2.0** as the documented and validated baseline. The test host **MUST** be Windows PowerShell **5.1 with .NET Framework 4.6.2 or later**, or PowerShell **7.4 or later**. Install and import Pester 6.2.0 explicitly before running tests. A different loaded Pester version **MUST** cause a clear failure. Scripts under test retain their own declared runtime targets. Later baseline changes require a reviewed guide and example update. See [pester.dev](https://pester.dev/).
+Tests **MUST** use Pester **6.2.0** as the documented and validated baseline. The test host **MUST** be Windows PowerShell **5.1 with .NET Framework 4.6.2 or later**, or PowerShell **7.4 or later**. Install the stable release of Pester 6.2.0 and verify the loaded copy before running tests. A loaded prerelease or a different Pester version **MUST** cause a clear failure. Scripts under test retain their own declared runtime targets. Later baseline changes require a reviewed guide and example update. See [pester.dev](https://pester.dev/).
 
 ---
 
