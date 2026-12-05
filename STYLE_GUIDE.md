@@ -2,13 +2,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.37.20261204.0
+**Version:** 2.38.20261205.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-04
+- **Last Updated:** 2026-12-05
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -178,6 +178,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Generic collections **MUST** provide specific type T (List[PSCustomObject], not List[object]) → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** Code **MUST NOT** grow PowerShell arrays with `+=` inside accumulation loops; use `System.Collections.Generic.List[T]` when an in-memory collection is required → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** String comparisons for identity, deduplication, or lookup **MUST** use an explicit comparison when the comparison rule affects results; **MUST NOT** rely on PowerShell defaults. Preserve the intended-case-insensitivity exemption and use the exact-comparison examples and target-version conditions in [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity).
+- **[All]** Sorted output from distinct string keys **MUST** use a total order consistent with the consumer's comparison contract. Use a deterministic tie-breaker for distinct keys the primary comparison treats as equal. See [Ordering Distinct String Keys](#ordering-distinct-string-keys).
 
 ### Testing (Quick Reference)
 
@@ -1706,6 +1707,14 @@ function Get-ModernData {
     # Get-ModernData -InputPath 'C:\Data\example.txt'
     #
     # # Returns one object per text line.
+    # # With one line containing Alpha, the object has Length 5 and
+    # # Line 'Alpha'. This call names InputPath.
+    #
+    # .EXAMPLE
+    # Get-ModernData 'C:\Data\empty.txt'
+    #
+    # # If the file is empty, the function emits no objects. This call
+    # # passes InputPath by position.
     #
     # .INPUTS
     # None.
@@ -1714,6 +1723,10 @@ function Get-ModernData {
     # System.Management.Automation.PSCustomObject.
     #
     # .NOTES
+    # This function supports positional parameters:
+    #
+    #   Position 0: InputPath
+    #
     # Version: 1.0.20260101.0
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -2684,6 +2697,40 @@ The example uses `object` because it leaves the value schema open. Use the speci
 
 ---
 
+### Ordering Distinct String Keys
+
+When code emits sorted output from string keys that its identity contract treats as distinct, the sort **MUST** define a total order over those keys. State the comparison contract. If the primary comparison can treat distinct keys as equal, use a deterministic tie-breaker.
+
+When the consumer requires ordinal order, use an explicit ordinal comparer. When the consumer requires linguistic order, preserve the primary comparison and resolve ties deterministically. An ordinal comparison of the original keys preserves each exact key's spelling. If the primary comparison ties U+00E9 and U+0065 U+0301, the ordinal tie-breaker puts U+0065 U+0301 first. Use syntax and APIs supported by the declared PowerShell target.
+
+This example targets Windows PowerShell 5.1 and PowerShell 7. It sorts separate copies of the same exact keys. `$arrOrdinalKeys` contains `ABC`, `B`, `Z`, `abc`, U+0065 U+0301, and U+00E9 in that order. `$arrLinguisticKeys` follows the case-sensitive `en-US` comparison for keys it distinguishes and uses ordinal order within each tie.
+
+```powershell
+$strComposed = [string][char]0x00E9
+$strDecomposed = 'e' + [char]0x0301
+$arrKeys = [string[]]@('Z', $strComposed, 'ABC', 'abc', $strDecomposed, 'B')
+
+$objOrdinalComparer = [System.StringComparer]::Ordinal
+$arrOrdinalKeys = [string[]]$arrKeys.Clone()
+[System.Array]::Sort($arrOrdinalKeys, $objOrdinalComparer)
+
+$objCulture = [System.Globalization.CultureInfo]::GetCultureInfo('en-US')
+$objLinguisticComparer = [System.StringComparer]::Create($objCulture, $false)
+$objComparison = [System.Comparison[string]]{
+    param([string]$Left, [string]$Right)
+
+    $intOrder = $objLinguisticComparer.Compare($Left, $Right)
+    if ($intOrder -eq 0) {
+        return $objOrdinalComparer.Compare($Left, $Right)
+    }
+    return $intOrder
+}
+$arrLinguisticKeys = [string[]]$arrKeys.Clone()
+[System.Array]::Sort($arrLinguisticKeys, $objComparison)
+```
+
+---
+
 <!-- rationale-anchor: type-conversion-safety-chain -->
 <!-- rationale-anchor: version-aware-fallback-logic -->
 
@@ -2817,6 +2864,32 @@ Write-Verbose -Message ('PrincipalKey: ' + $PrincipalKey)
 # Compliant - logs whether the value is present (boolean)
 Write-Verbose -Message ('PrincipalKey present: {0}' -f ($null -ne $PrincipalKey))
 ```
+
+Code **MUST NOT** emit file-path components that expose these values. The same rule applies to local paths and opt-in diagnostics. For example, the temporary directory returned by `[System.IO.Path]::GetTempPath()` can include a user account name. Code **MAY** display a full path when all displayed components satisfy this rule.
+
+For routine messages, code **SHOULD** use a verified non-sensitive root-relative label, a stable non-sensitive task identifier, a placeholder for a sensitive root such as `<UserProfile>`, or other non-sensitive metadata. Check every component that remains after shortening a path or replacing its root. Use a generic message about the operation when no suitable label is available.
+
+Select or redact the displayed value when constructing the diagnostic. Keep the exact original path for file access and path identity. Preserve the operation's result and error classification. Use safe error context, such as the operation and a non-sensitive error category. Keep omitted data out of error records, command text, generated command lines, and their properties when including them in diagnostics. Apply required terminal or host-control escaping separately. Literal encoding and control-character escaping leave the sensitivity of the underlying value unchanged.
+
+**Non-Compliant** when the temporary root contains an account name:
+
+```powershell
+Write-Verbose -Message ('Working folder: {0}' -f $strTemporaryRootPath)
+```
+
+**Compliant** with a work-item label already verified as non-sensitive:
+
+```powershell
+Write-Verbose -Message ('Preparing work item: {0}' -f $strNonSensitiveWorkItemLabel)
+```
+
+**Compliant** when no suitable label is available:
+
+```powershell
+Write-Debug -Message 'Preparing the temporary workspace.'
+```
+
+In both compliant cases, pass the original `$strTemporaryRootPath` to the filesystem operation. See [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths).
 
 ### Performance-Sensitive `Write-Verbose` / `Write-Debug` in Hot Paths
 

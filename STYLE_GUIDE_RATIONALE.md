@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-03
+- **Last Updated:** 2026-12-05
 - **Scope:** Explains the rationale, design philosophy, trade-offs, and historical context behind the rules in `STYLE_GUIDE.md`. That guide defines the normative rules explained here.
 - **Related:** [Style Guide](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -52,6 +52,7 @@ This companion document preserves the extended rationale, design philosophy, and
 - [Language Interop Rationale](#language-interop-rationale)
   - [Executive Summary: Interop and Versioning Strategy](#executive-summary-interop-and-versioning-strategy)
   - [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity)
+  - [Ordering Distinct String Keys](#ordering-distinct-string-keys)
   - [Type Conversion Safety Chain](#type-conversion-safety-chain)
   - [Version-Aware Fallback Logic](#version-aware-fallback-logic)
   - [Modernization Path (v2.0+)](#modernization-path-v20)
@@ -640,6 +641,16 @@ PowerShell 7 and Windows PowerShell 5.1 use different default hashtable comparer
 
 ---
 
+### Ordering Distinct String Keys
+
+> For the normative rule, see [Ordering Distinct String Keys](STYLE_GUIDE.md#ordering-distinct-string-keys) in the main guide.
+
+An exact-key collection can retain different strings that compare equal under a linguistic sort. `Sort-Object -CaseSensitive` can distinguish letter case while leaving canonically equivalent Unicode sequences tied. A stable sort preserves input order within a tie, so reversing the input can reverse those keys in the output. [PowerShell sorting](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/sort-object#parameters) and [.NET linguistic comparisons](https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings#linguistic-string-comparisons) describe these behaviors.
+
+An ordinal tie-breaker compares the original UTF-16 code units. Canonical normalization can collapse the two spellings to the same sequence and leave them tied. The tie-breaker only affects pairs the primary comparer treats as equal. The primary comparer still determines the order of other pairs, which can vary with the culture, runtime, and globalization backend. [Ordinal comparison](https://learn.microsoft.com/en-us/dotnet/api/system.stringcomparer.ordinal) and [.NET globalization and ICU](https://learn.microsoft.com/en-us/dotnet/core/extensions/globalization-icu) describe these comparison rules.
+
+---
+
 ### Type Conversion Safety Chain
 
 > For .NET interop patterns, see [.NET Interop Patterns: Safe and Documented](STYLE_GUIDE.md#net-interop-patterns-safe-and-documented) in the main guide.
@@ -659,7 +670,8 @@ Each step uses the **atomic error handling pattern** (trap + preference toggle +
 - Attempt conversion
 - Detect failure
 - Preserve original error
-- Return `$false` without throwing
+- Return `$false` without throwing in this numeric fallback chain.
+  The `ConvertTo-ExampleType` example reports a failed cast with integer `-1`.
 
 ---
 
