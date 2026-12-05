@@ -5,13 +5,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.39.20261204.0
+**Version:** 2.41.20261205.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-04
+- **Last Updated:** 2026-12-05
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -198,12 +198,13 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Test `BeforeAll` dot-sourcing **MUST** use the `Split-Path` + `Join-Path` two-step pattern; multi-segment `Join-Path` forms **MUST NOT** be used → [Test File Dot-Sourcing Pattern](#test-file-dot-sourcing-pattern)
 - **[All]** Tests iterating a returned collection with `foreach` **MUST** assert non-emptiness before the loop → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
 - **[All]** Tests accessing specific indices of a returned collection **MUST** assert count before any indexed access → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
+- **[All]** Tests for bug fixes or outside-input handling **SHOULD** reject relevant deliberate mistakes and accept meaningful correct alternatives where available. Review the contract before using a finite set of results to remove test cases → [Checking Tests Against Deliberate Changes](#checking-tests-against-deliberate-changes)
 - **[All]** Tests asserting that a call does not throw **MUST** use `{ ... } | Should -Not -Throw` and **MUST NOT** rely on `try/catch` plus negated assertions on exception text → [Asserting Successful Execution With Should -Not -Throw](#asserting-successful-execution-with-should--not--throw)
 - **[All]** Tests verifying mock invocations **MUST** use `Should -Invoke` or `Should -InvokeVerifiable`; `Assert-MockCalled` and `Assert-VerifiableMock` **MUST NOT** be used → [Mocking External Dependencies](#mocking-external-dependencies)
 - **[All]** For mock invocation counts, `-Times <N>` without `-Exactly` checks for at least N calls when N is positive. `-Times 0` checks for exactly zero. Use `-Exactly` when the contract requires an exact count → [Mocking External Dependencies](#mocking-external-dependencies)
 - **[All]** When code under test passes a composed query, command, or request string to a mock, at least one test **SHOULD** assert the string's required structure; negated checks **MUST NOT** be the only contract assertion → [Asserting Query and Command Strings Sent to Mocks](#asserting-query-and-command-strings-sent-to-mocks)
 - **[All]** PSScriptAnalyzer CI integrations that emit host-native diagnostics **MUST** use the active CI host's command format → [PSScriptAnalyzer CI Diagnostic Output](#psscriptanalyzer-ci-diagnostic-output)
-- **[All]** Host-neutral, local, and interactive PSScriptAnalyzer runs **SHOULD** use plain output; ambiguous, missing, or contradictory host detection **MUST** fall back to plain output → [PSScriptAnalyzer CI Diagnostic Output](#psscriptanalyzer-ci-diagnostic-output)
+- **[All]** Host-neutral, local, and interactive PSScriptAnalyzer runs **SHOULD** use plain output. Ambiguous, missing, or contradictory host detection **MUST** fall back to plain output. Plain diagnostics in CI logs **MUST** follow the plain diagnostic requirements → [PSScriptAnalyzer CI Diagnostic Output](#psscriptanalyzer-ci-diagnostic-output)
 - **[All]** A PSScriptAnalyzer severity filter that feeds a CI gate **MUST** include `ParseError`, unless the gate separately parses every input and fails on parse errors → [PSScriptAnalyzer Severity Filters and Parse Errors](#psscriptanalyzer-severity-filters-and-parse-errors)
 - **[All]** A PSScriptAnalyzer settings file **MUST NOT** enable or configure a rule whose severity its `Severity` filter leaves out → [PSScriptAnalyzer Severity Filters and Parse Errors](#psscriptanalyzer-severity-filters-and-parse-errors)
 - **[All]** CI Pester discovery and execution **MUST** be scoped to the project-owned `tests/` tree or documented test root, not the repository root → [Running Pester Tests](#running-pester-tests)
@@ -2865,6 +2866,32 @@ Write-Verbose -Message ('PrincipalKey: ' + $PrincipalKey)
 Write-Verbose -Message ('PrincipalKey present: {0}' -f ($null -ne $PrincipalKey))
 ```
 
+Code **MUST NOT** emit file-path components that expose these values. The same rule applies to local paths and opt-in diagnostics. For example, the temporary directory returned by `[System.IO.Path]::GetTempPath()` can include a user account name. Code **MAY** display a full path when all displayed components satisfy this rule.
+
+For routine messages, code **SHOULD** use a verified non-sensitive root-relative label, a stable non-sensitive task identifier, a placeholder for a sensitive root such as `<UserProfile>`, or other non-sensitive metadata. Check every component that remains after shortening a path or replacing its root. Use a generic message about the operation when no suitable label is available.
+
+Select or redact the displayed value when constructing the diagnostic. Keep the exact original path for file access and path identity. Preserve the operation's result and error classification. Use safe error context, such as the operation and a non-sensitive error category. Keep omitted data out of error records, command text, generated command lines, and their properties when including them in diagnostics. Apply required terminal or host-control escaping separately. Literal encoding and control-character escaping leave the sensitivity of the underlying value unchanged.
+
+**Non-Compliant** when the temporary root contains an account name:
+
+```powershell
+Write-Verbose -Message ('Working folder: {0}' -f $strTemporaryRootPath)
+```
+
+**Compliant** with a work-item label already verified as non-sensitive:
+
+```powershell
+Write-Verbose -Message ('Preparing work item: {0}' -f $strNonSensitiveWorkItemLabel)
+```
+
+**Compliant** when no suitable label is available:
+
+```powershell
+Write-Debug -Message 'Preparing the temporary workspace.'
+```
+
+In both compliant cases, pass the original `$strTemporaryRootPath` to the filesystem operation. See [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths).
+
 ### Performance-Sensitive `Write-Verbose` / `Write-Debug` in Hot Paths
 
 **[Modern]** functions that are called per-record or inside tight loops (that is, hot paths) **SHOULD** guard `Write-Verbose` and `Write-Debug` calls that perform string formatting — such as with the `-f` operator or string concatenation — behind an appropriate preference check to avoid unconditional string allocation overhead when the stream is not enabled.
@@ -3041,6 +3068,38 @@ $arrResult[0].Principals[1] | Should -Be 'userB'
 $arrResult[0].Principals.Count | Should -Be 1
 $arrResult[0].Principals[0] | Should -Be 'userA'
 ```
+
+---
+
+### Checking Tests Against Deliberate Changes
+
+**[All]** Tests for a bug fix or for code that handles outside input **SHOULD** be checked against small deliberate mistakes. Run the relevant tests on unchanged code first and record the result. They **SHOULD** pass. Record any preexisting failure separately. Count only new failures attributable to the deliberate change as detection evidence.
+
+In an isolated copy or disposable workspace, make one wrong change at a time and rerun the relevant tests. Choose mistakes that matter to the contract. Examples include removing escaping, selecting the wrong variable, skipping a first, middle, or last item, repeating an item, reversing the result, using each row's order instead of the requested order, looking up by position instead of name, and returning the requested spelling instead of the stored spelling. Include a real end-to-end chained call when the fix affects one.
+
+At least one test **SHOULD** fail for each behavior-breaking change. If a change produces no new attributable failure, add a test that distinguishes the incorrect behavior or explain how the change preserves the contract. Also try a meaningful correct alternative where available, such as a private-variable rename, a different container, or another implementation the contract permits. The relevant tests **SHOULD** pass for these alternatives. Disposable copies containing deliberate mistakes **MUST NOT** be committed. Keep the approved regression tests and the record of the checks.
+
+Record which cases detect each attempted change. A case with no unique detection is a removal candidate only for that finite sample. Review its role in documented examples, boundaries, platform behavior, and error paths, including mistakes the sample omitted. Keep a case with a short reason when it protects a distinct contract or explains a named input. Remove eligible cases one at a time. After each removal, rerun the tests, verify that every previously detected behavior-breaking change still fails a test, and recheck the correct alternatives. Review any copied `-ForEach` or `-TestCases` list for the coverage its new test needs.
+
+A test that checks whether input executes **SHOULD** assert an independent execution marker before dependent value comparisons. Establish any precondition needed to read the marker and restore its prior state even if an assertion fails. Preserve applicable [defensive assertions](#defensive-assertions-before-iteration-and-indexing) for count, non-emptiness, and property presence.
+
+In this Pester 6.2.0 fragment, the illustrative `Get-DisplayName` is the function under test. It must return the supplied name as literal text. Run the fragment in a disposable session with `$global:objGuideMarker` absent at entry. The fragment owns that marker name and removes it in `finally`. If adapting the fragment to a session with existing state, preserve and restore that state. A literal result leaves the marker at `0` and matches the supplied name exactly. A change to the marker fails the first assertion, even if the returned text is correct.
+
+```powershell
+It 'Keeps a subexpression name as text' {
+    $global:objGuideMarker = [pscustomobject]@{ Value = 0 }
+    try {
+        $strName = '$($global:objGuideMarker.Value = 1)'
+        $strResult = Get-DisplayName -Name $strName
+        $global:objGuideMarker.Value | Should -Be 0
+        $strResult | Should -BeExactly $strName
+    } finally {
+        Remove-Variable -Name objGuideMarker -Scope Global -ErrorAction SilentlyContinue
+    }
+}
+```
+
+<!-- rationale-anchor: why-check-tests-against-deliberate-changes -->
 
 ---
 
@@ -3490,7 +3549,9 @@ When a PSScriptAnalyzer CI integration emits host-native diagnostics in addition
 
 When a command string includes dynamic values such as file paths, line numbers, rule names, messages, or titles, those values **MUST** be formatted, escaped, or encoded according to the active host's command syntax before they are written to the log. File paths **SHOULD** be emitted in the form the active host expects so that diagnostics resolve to the correct file.
 
-Host-neutral, local, and interactive runs **SHOULD** use plain PSScriptAnalyzer output unless the active CI host is explicitly known. If host detection is ambiguous, missing, or contradictory, the integration **MUST** use plain PSScriptAnalyzer output and **MUST NOT** emit host-native diagnostic commands.
+When a PSScriptAnalyzer integration writes a plain diagnostic to a CI log, it **MUST** keep each dynamic value on one physical log line, encode every number sign in the displayed value, and put fixed, non-whitespace diagnostic text before each dynamic value on that line. For example, double each literal backslash before writing each number sign as `\x23`. Apply these requirements to plain diagnostics alongside native annotations and to plain fallback output. Preserve the original diagnostic record, the exact path used for file access, and the existing severity and exit behavior.
+
+Host-neutral, local, and interactive runs **SHOULD** use plain diagnostic output unless the active CI host is explicitly known. If host detection is ambiguous, missing, or contradictory, the integration **MUST** use plain diagnostic output and **MUST NOT** emit host-native diagnostic commands. When the fallback is written to a CI log, it **MUST** meet the plain diagnostic requirements above and be safe for both GitHub Actions and Azure Pipelines.
 
 ---
 
