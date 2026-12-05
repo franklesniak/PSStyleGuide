@@ -2027,6 +2027,16 @@ An outer assertion like `$arrResult.Count | Should -Be 1` confirms that the top-
 
 The Arrange-Act-Assert pattern structures a test into setup, execution, and verification phases. Defensive pre-assertions fit naturally at the beginning of the Assert phase as *structural guards* that validate the shape and size of the result before the test proceeds to verify specific values. This layered approach ensures that each assertion failure maps to a single, unambiguous cause: a structural guard failure means the output contract was violated at a structural level, while a value assertion failure means the structure was correct but a specific value was wrong. Without these guards, a single failure can be ambiguous—did the function return the wrong value, or did it return nothing at all?
 
+### Why Check Tests Against Deliberate Changes
+
+> For the actionable guidance, see [Checking Tests Against Deliberate Changes](STYLE_GUIDE.md#checking-tests-against-deliberate-changes) in the main guide.
+
+A passing baseline establishes the starting behavior. Comparing that baseline with one deliberate change at a time makes a new failure easier to attribute. Correct alternatives check the other side of the contract. A test that fails after a private rename or a permitted container change may depend on an implementation detail. Passing the alternatives provides evidence for the variations tried. Coverage of other valid implementations and undiscovered mistakes remains open.
+
+Distinct values and a real call chain make data-flow mistakes visible. An exact output check can expose a repeated column after the count check passes. Moving an item before a chained lookup exposes a positional assumption that the original arrangement could hide. An execution marker checks a different observable effect. A function can change the marker and still return the expected text. Checking the marker first reports that effect even when the returned text also differs.
+
+Two cases can both detect the same sampled mistakes. Either may look redundant while both are present. Removing both can lose all detection for those mistakes. Reviewing one removal at a time reveals that dependency, and reviewing the contract preserves cases that exercise boundaries, platform differences, error paths, or named examples outside the finite sample. A few targeted changes can supply this evidence without introducing a mutation framework, exhaustive score, or timing target.
+
 ### Asserting Successful Execution With Should -Not -Throw
 
 > For the normative rules, see [Asserting Successful Execution With Should -Not -Throw](STYLE_GUIDE.md#asserting-successful-execution-with-should--not--throw) in the main guide.
