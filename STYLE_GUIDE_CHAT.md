@@ -5,7 +5,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.43.20261205.0
+**Version:** 2.44.20261205.0
 
 ## Metadata
 
@@ -188,6 +188,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 ### Testing (Quick Reference)
 
+- **[All]** Tests **SHOULD** assert observable behavior. Tests **MAY** inspect internal state when necessary and **SHOULD** explain the observation and accept correct alternatives. → [Behavioral and Structural Assertions](#behavioral-and-structural-assertions)
 - **[All]** New functions **SHOULD** have corresponding Pester tests when testability is a project requirement → [Testing with Pester](#testing-with-pester)
 - **[All]** Test files **MUST** use `*.Tests.ps1` naming convention → [Test File Naming and Location](#test-file-naming-and-location)
 - **[All]** Tests **MUST** use Pester 6.2.0 syntax (BeforeAll, Describe, Context, It) on Windows PowerShell 5.1 with .NET Framework 4.6.2+ or PowerShell 7.4+ → [Testing with Pester](#testing-with-pester)
@@ -3108,6 +3109,68 @@ It "Returns success code 0 when given valid input" {
     $intReturnCode | Should -Be 0
 }
 ```
+
+---
+
+### Behavioral and Structural Assertions
+
+**[All]** Tests **SHOULD** verify observable behavior, including returned values, documented errors and streams, intended changes to objects or files, public object shape and required mock interactions. Use order-insensitive checks for property-name sets. Correct changes to private names, helper layout or algorithms should continue to pass.
+
+A test **MAY** inspect internal state when the requirement cannot reliably or practically be checked through behavior. It **SHOULD** explain what the observation proves and why it is needed. Keep a separate relevant behavior check. The structural assertion **SHOULD** test the required property and accept valid implementations with different names, containers or construction methods.
+
+Establish that the subject, property and getter exist before interpreting an empty observation as success. A valid getter with a null module has no closure-module variables to inspect. Other objects, static state, arguments or other roots can still retain references. State the depth and kinds of captures inspected. An assertion about bounded captured values establishes neither whole-graph reachability nor heap size.
+
+#### Focused Pester Examples
+
+Set up two known, distinct input row objects and an owned result with a `Key` ScriptProperty that returns the names `alpha` and `beta` in order. The behavior test checks the result, including the documented order. Use the guide’s existing count guard before indexing.
+
+```powershell
+$objRow | Should -Not -BeNullOrEmpty
+$objKeyProperty = $objRow.PSObject.Properties['Key']
+$objKeyProperty | Should -Not -BeNullOrEmpty
+$arrNames = @($objRow.Key)
+$arrNames.Count | Should -Be 2
+$arrNames[0] | Should -BeExactly 'alpha'
+$arrNames[1] | Should -BeExactly 'beta'
+```
+
+In a separate test with the same setup, check the subject again so the example can run independently. A collection-time or elapsed-time assertion would depend on the host. For these fixtures, first establish during setup that the getter either has no associated module or was created with `GetNewClosure()` in the scope being tested. For the latter, compare the known row identities with values in that dynamic module. A getter defined in an ordinary shared module needs a separate observation because that module can hold the rows independently of the getter.
+
+```powershell
+$objRow | Should -Not -BeNullOrEmpty
+$objKeyProperty = $objRow.PSObject.Properties['Key']
+$objKeyProperty | Should -Not -BeNullOrEmpty
+($objKeyProperty -is [System.Management.Automation.PSScriptProperty]) | Should -BeTrue
+$objGetter = $objKeyProperty.GetterScript
+$objGetter | Should -Not -BeNullOrEmpty
+$arrInput.Count | Should -Be 2
+
+$intHeldRows = 0
+$objGetterModule = $objGetter.Module
+if ($null -ne $objGetterModule) {
+    $arrVariables = @(& $objGetterModule { Get-Variable -Scope Script })
+    $arrVariables.Count | Should -BeGreaterThan 0
+    foreach ($objVariable in $arrVariables) {
+        $objValue = $objVariable.Value
+        $arrCandidates = ,$objValue
+        if ($objValue -is [System.Collections.IList]) {
+            $arrCandidates = $objValue
+        }
+        foreach ($objCandidate in $arrCandidates) {
+            foreach ($objInputRow in $arrInput) {
+                if ([object]::ReferenceEquals($objCandidate, $objInputRow)) {
+                    $intHeldRows++
+                }
+            }
+        }
+    }
+}
+$intHeldRows | Should -Be 0
+```
+
+Use scalar row objects and captured arrays or lists of those rows in the fixture. Check scalar values directly and inspect one level of elements in arrays or lists implementing `System.Collections.IList`. Add a separate, specific observation if the requirement includes a different retention path. Allow other valid getter shapes to use a justified observation that preserves the same behavior and lifetime requirement. Keep demonstrations deterministic without forcing garbage collection or claiming a universal failure frequency.
+
+<!-- rationale-anchor: behavioral-and-structural-assertions-rationale -->
 
 ---
 
