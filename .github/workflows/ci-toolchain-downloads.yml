@@ -29,8 +29,10 @@ jobs:
                   if (-not $IsLinux) {
                       throw 'Native linux workflow requires its expected operating system.'
                   }
-                  if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-                      $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+                  $strRepository = $env:GITHUB_REPOSITORY
+                  if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+                      $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+                      $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
                       throw 'Unexpected acquisition repository.'
                   }
                   foreach ($strName in @('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
@@ -59,7 +61,7 @@ jobs:
                   if ($LASTEXITCODE -ne 0) {
                       throw 'Git byte-preserving checkout configuration failed.'
                   }
-                  & /usr/bin/git remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+                  & /usr/bin/git remote add origin "https://github.com/$strRepository"
                   if ($LASTEXITCODE -ne 0) {
                       throw 'git remote add failed.'
                   }
@@ -213,7 +215,7 @@ jobs:
           A04_ROOT: ${{ steps.host.outputs.root }}
           A04_POWERSHELL: ${{ steps.host.outputs.powershell }}
         run: |
-          function Initialize-NativeDownloadInputs {
+          function Initialize-NativeDownloadInput {
               [CmdletBinding()]
               [OutputType([string])]
               param()
@@ -259,9 +261,9 @@ jobs:
               [IO.File]::WriteAllText($env:GITHUB_ENV, '', [Text.UTF8Encoding]::new($false))
               if ($IsLinux) {
                   [IO.File]::SetUnixFileMode($env:RUNNER_TEMP, [IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)
-                  ./.github/workflows/Initialize-CiToolchain.ps1 -IncludeRecoveryCompatibility
+                  ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -IncludeRecoveryCompatibility
               } else {
-                  ./.github/workflows/Initialize-CiToolchain.ps1
+                  ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
               }
               if (-not $?) {
                   throw 'Official archive provisioning failed.'
@@ -328,7 +330,7 @@ jobs:
                   throw
               }
           }
-          Initialize-NativeDownloadInputs
+          Initialize-NativeDownloadInput
       - name: Run every native case for this platform
         id: native
         shell: pwsh
@@ -429,8 +431,10 @@ jobs:
                   if (Test-Path Variable:PSNativeCommandUseErrorActionPreference) {
                       $PSNativeCommandUseErrorActionPreference = $false
                   }
-                  if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-                      $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+                  $strRepository = $env:GITHUB_REPOSITORY
+                  if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+                      $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+                      $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
                       throw 'Unexpected acquisition repository.'
                   }
                   foreach ($strName in @('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
@@ -474,7 +478,7 @@ jobs:
                   if ($LASTEXITCODE -ne 0) {
                       throw 'Git byte-preserving checkout configuration failed.'
                   }
-                  & $strGitPath remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+                  & $strGitPath remote add origin "https://github.com/$strRepository"
                   if ($LASTEXITCODE -ne 0) {
                       throw 'git remote add failed.'
                   }
@@ -508,7 +512,7 @@ jobs:
                   }
                   $arrOrigin = @(& $strGitPath remote get-url --all origin)
                   if ($LASTEXITCODE -ne 0 -or $arrOrigin.Count -ne 1 -or
-                      $arrOrigin[0] -cne 'https://github.com/franklesniak/PSStyleGuide') {
+                      -not [string]::Equals($arrOrigin[0], "https://github.com/$strRepository", [StringComparison]::Ordinal)) {
                       throw 'credential-policy: origin is not the exact credential-free repository'
                   }
                   foreach ($strPattern in @('^credential\..*', '^http\..*extraheader$', '^include(if\..*)?\.path$')) {
@@ -717,7 +721,7 @@ jobs:
           A04_ROOT: ${{ steps.host.outputs.root }}
           A04_POWERSHELL: ${{ steps.host.outputs.powershell }}
         run: |
-          function Initialize-NativeDownloadInputs {
+          function Initialize-NativeDownloadInput {
               [CmdletBinding()]
               [OutputType([string])]
               param()
@@ -763,9 +767,9 @@ jobs:
               [IO.File]::WriteAllText($env:GITHUB_ENV, '', [Text.UTF8Encoding]::new($false))
               if ($IsLinux) {
                   [IO.File]::SetUnixFileMode($env:RUNNER_TEMP, [IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)
-                  ./.github/workflows/Initialize-CiToolchain.ps1 -IncludeRecoveryCompatibility
+                  ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -IncludeRecoveryCompatibility
               } else {
-                  ./.github/workflows/Initialize-CiToolchain.ps1
+                  ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
               }
               if (-not $?) {
                   throw 'Official archive provisioning failed.'
@@ -832,7 +836,7 @@ jobs:
                   throw
               }
           }
-          Initialize-NativeDownloadInputs
+          Initialize-NativeDownloadInput
       - name: Run every native case for this platform
         id: native
         shell: pwsh

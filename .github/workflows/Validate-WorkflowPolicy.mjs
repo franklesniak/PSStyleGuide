@@ -449,10 +449,15 @@ function visibleLines(run) {
   return run.split(/\r?\n/u).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
 }
 
-function helperCall(line) {
-  // Only a command and literal words: no PowerShell expressions, expansion,
-  // interpolation, escaping, pipelines, redirects, or second statement.
+function helperCall(line, requiresRepository = false) {
   const tokens = line.replace(/^&\s+/u, '').match(/'[^']*'|"[^"]*"|[^\s]+/gu) ?? [];
+  // Match the mandatory hosted argument before normalizing quoted words.
+  if (requiresRepository) {
+    if (tokens[1] !== '-ExpectedRepository' || tokens[2] !== '$env:GITHUB_REPOSITORY') fail('helper-call');
+    tokens.splice(1, 2);
+  }
+  // Only literal words remain: no PowerShell expressions, expansion,
+  // interpolation, escaping, pipelines, redirects, or second statement.
   return tokens.map(token => {
     if ((token.startsWith("'") && token.endsWith("'")) || (token.startsWith('"') && token.endsWith('"'))) token = token.slice(1, -1);
     if (!/^[A-Za-z0-9_./-]+$/u.test(token)) fail('helper-call');
@@ -493,7 +498,8 @@ function validateRunStep(step, id, expected) {
     return;
   }
   if (lines.length !== 1) fail('helper-call');
-  expectDeepEqual(helperCall(lines[0]), expected, 'helper-call');
+  const requiresRepository = ['verify-checkout-credentials', 'initialize-toolchain', 'lint'].includes(id);
+  expectDeepEqual(helperCall(lines[0], requiresRepository), expected, 'helper-call');
 }
 
 function validateNativeDownloads(workflow, contract) {

@@ -5,6 +5,9 @@
 # .DESCRIPTION
 # Requires a reviewed PowerShell host, native Linux or Windows x64, empty candidate permissions, and an anonymous credential-free checkout. Validates declarations and staging/communication paths, then acquires digest-verified runtime archives with a fixed 64 MiB compressed limit. Requires curl and libcurl 8.5 or later; Windows retains curl major version 8. Installs requested locked roots only with the preferred runtime. Publishes ready.json and runner records after all checks succeed. Throws on refusal or native failure. Retains uncertain failed staging. Node 22 is a separate optional Linux recovery executable, never an install/PATH runtime. Changes this process environment for Git/npm isolation and the completed handoff.
 #
+# .PARAMETER ExpectedRepository
+# Canonical GitHub owner/name for the checkout. The origin must match this repository exactly, including case.
+#
 # .PARAMETER WorkflowDependencies
 # Installs locked .github/workflows dependencies with the preferred runtime.
 #
@@ -15,12 +18,12 @@
 # Acquires the separate reviewed Node 22 runtime on Linux x64 without a PATH entry.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Initialize-CiToolchain.ps1" -WorkflowDependencies -InstructionDependencies
+# & "$PSScriptRoot/Initialize-CiToolchain.ps1" -ExpectedRepository $env:GITHUB_REPOSITORY -WorkflowDependencies -InstructionDependencies
 #
 # # Internal workflow example: verifies the preferred runtime and both locked roots. The runner must supply an ordinary RUNNER_TEMP outside the checkout and two distinct single-link command files directly in its _runner_file_commands directory.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Initialize-CiToolchain.ps1" -IncludeRecoveryCompatibility
+# & "$PSScriptRoot/Initialize-CiToolchain.ps1" -ExpectedRepository $env:GITHUB_REPOSITORY -IncludeRecoveryCompatibility
 #
 # # Internal Linux workflow example: publishes the preferred and separate recovery paths. Windows refuses this switch before acquisition. No dependencies are requested.
 #
@@ -33,16 +36,23 @@
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261010.0
+# Version: 2.0.20261201.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
 param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string] $ExpectedRepository,
     [Parameter()][switch] $WorkflowDependencies,
     [Parameter()][switch] $InstructionDependencies,
     [Parameter()][switch] $IncludeRecoveryCompatibility
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($ExpectedRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+    $ExpectedRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Invalid expected GitHub repository.'
+}
 $PSNativeCommandUseErrorActionPreference = $false
 $objStrictUtf8Encoding = [Text.UTF8Encoding]::new($false, $true)
 New-Variable -Name intMaximumRuntimeArchiveBytes -Value 67108864 -Option Constant -WhatIf:$false -Confirm:$false
@@ -1497,7 +1507,7 @@ if ($IsWindows) {
 } elseif ((Get-LinuxEffectiveUserId) -eq 0) {
     throw 'toolchain: Linux extraction requires a nonzero effective UID'
 }
-& "$PSScriptRoot/Test-CheckoutCredentials.ps1"
+& "$PSScriptRoot/Test-CheckoutCredentials.ps1" -ExpectedRepository $ExpectedRepository
 foreach ($strRelativePath in @('.npmrc', '.github/.npmrc', '.github/workflows/.npmrc',
     'npm-shrinkwrap.json', '.github/workflows/npm-shrinkwrap.json')) {
     if ($null -ne (Get-Item -LiteralPath (Join-Path $strRepositoryRoot $strRelativePath) -Force -ErrorAction SilentlyContinue)) {
