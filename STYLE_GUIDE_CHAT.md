@@ -5,13 +5,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.36.20261203.0
+**Version:** 2.38.20261204.1
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-03
+- **Last Updated:** 2026-12-04
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -80,8 +80,9 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 ### Documentation and Comments (Quick Reference)
 
-- **[All]** All functions **MUST** have full comment-based help → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
-- **[All]** Comment-based help **MUST** be placed inside function body, above param block → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Functions, script entry points, and distributable scripts **MUST** have full comment-based help with all applicable sections → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Function help **MUST** be placed inside the function body, immediately above the `param` block → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
+- **[All]** Script-level help **MUST** appear at the top of the file before any `using` statements or parameter declarations. Separate a following `#requires` directive from the help with at least one physically empty line → [Script-Level Help Placement](#script-level-help-placement)
 - **[All]** Comment-based help **MUST** use single-line comments (#) with dotted keywords (.SYNOPSIS, .DESCRIPTION, etc.) → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
 - **[v1.0]** Block comments (`<# ... #>`) **MUST NOT** be used — they cause parser errors in PowerShell v1.0; use single-line comments (`#`) instead → [Help Format Options: Comparison](#help-format-options-comparison)
 - **[All]** Comment-based help **MUST** include sections: .SYNOPSIS, .DESCRIPTION, .PARAMETER (one per parameter, if any), .EXAMPLE, .INPUTS, .OUTPUTS, .NOTES → [Comment-Based Help: Structure and Format](#comment-based-help-structure-and-format)
@@ -145,6 +146,8 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[Modern]** `throw "message"` and `throw ("fmt" -f $args)` **MUST NOT** be used in catch blocks intended to rethrow → [Rethrow Anti-Pattern](#rethrow-anti-pattern)
 - **[Modern]** Exception wrapping **SHOULD** use `$PSCmdlet.ThrowTerminatingError()` with the original as `InnerException` → [Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`](#wrapping-exceptions-with-pscmdletthrowterminatingerror)
 - **[Modern]** Variables referenced in `finally` that are assigned in `try` **MUST** be initialized before the `try` block → [Set-StrictMode Considerations for finally Blocks](#set-strictmode-considerations-for-finally-blocks)
+- **[Modern]** In standalone scripts intended only for independent execution, `Set-StrictMode -Version Latest` **MUST** be the first executable statement at script scope after the header and parameter constructs. With named blocks, place it first in `begin` and add `begin` if needed → [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts)
+- **[Modern]** Nonbundled files that support both independent execution and direct dot-sourcing **MUST** follow the dot-sourced-file rule → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 - **[Modern]** In files bundled into a module or other aggregate script artifact, `Set-StrictMode -Version Latest` **MUST** be placed at script scope as the first executable statement in the file, after any `#requires` comments, `using` statements, and any script-level `[CmdletBinding()]`/`param` block → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 - **[Modern]** In files intended to be dot-sourced directly into the caller's scope (test fixtures, ad-hoc scripts, build tooling), `Set-StrictMode -Version Latest` **MUST NOT** be placed at script scope; it **MUST** be placed inside the function body (as the first statement in `begin {}` when using a `begin/process/end` layout, or otherwise as the first statement in the function body) → [Set-StrictMode Placement for Dot-Sourced Files](#set-strictmode-placement-for-dot-sourced-files)
 
@@ -178,6 +181,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Generic collections **MUST** provide specific type T (List[PSCustomObject], not List[object]) → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** Code **MUST NOT** grow PowerShell arrays with `+=` inside accumulation loops; use `System.Collections.Generic.List[T]` when an in-memory collection is required → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** String comparisons for identity, deduplication, or lookup **MUST** use an explicit comparison when the comparison rule affects results; **MUST NOT** rely on PowerShell defaults. Preserve the intended-case-insensitivity exemption and use the exact-comparison examples and target-version conditions in [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity).
+- **[All]** Sorted output from distinct string keys **MUST** use a total order consistent with the consumer's comparison contract. Use a deterministic tie-breaker for distinct keys the primary comparison treats as equal. See [Ordering Distinct String Keys](#ordering-distinct-string-keys).
 
 ### Testing (Quick Reference)
 
@@ -747,11 +751,13 @@ $strOutputPath = '.\output.txt'
 
 ### Comment-Based Help: Structure and Format
 
-All functions **MUST** include **full comment-based help** using **single-line comments** (`#`) with **dotted keywords** placed **inside the function**, **immediately above the `param` block**.
+All functions, script entry points, and distributable scripts **MUST** include **full comment-based help** using **single-line comments** (`#`) with **dotted keywords**. Illustrative fragments, non-entry-point library source, and disposable fixtures are outside the script-level requirement unless they also serve as script entry points or distributable scripts.
 
-**Required sections**: `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER` (one per declared parameter, if any), `.EXAMPLE` (multiple with input, output, and explanation), `.INPUTS`, `.OUTPUTS` (document all outputs; when integer status codes are used, include full mapping of codes to meanings), `.NOTES` (positional parameters, versioning).
+Function help **MUST** appear **inside the function**, **immediately above the `param` block**. For scripts, follow [Script-Level Help Placement](#script-level-help-placement).
 
-> **Note:** If a function declares no parameters in its `param()` block (excluding implicit common parameters), the `.PARAMETER` section is omitted entirely.
+**Required sections**: `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER` (one per declared parameter, if any), `.EXAMPLE` (multiple with input, output, and explanation), `.INPUTS`, `.OUTPUTS` (document all outputs; when integer status codes are used, include full mapping of codes to meanings), `.NOTES` (positional parameters, [versioning](#function-and-script-versioning)).
+
+> **Note:** If a function or script declares no parameters (excluding implicit common parameters), omit the `.PARAMETER` section.
 
 **Example of complete help block** (from [`ConvertFrom-ExampleText`](#positional-parameter-support)):
 
@@ -833,6 +839,35 @@ All functions **MUST** include **full comment-based help** using **single-line c
 > positional and at which positions. See
 > [Positional Parameter Support](#positional-parameter-support) for full
 > guidance.
+
+### Script-Level Help Placement
+
+Script-level help **MUST** appear at the top of the file. Only comments and empty lines **MAY** precede it. If a non-help comment precedes the help, including a `#requires` directive, there **MUST** be at least one empty line between that comment and the help. A `#requires` directive that follows the help in the header **MUST** be separated from the help by at least one physically empty line. Top-of-file placement keeps the help in place when a signature block occupies the end of the file.
+
+Any `using` statements supported by the target runtime **MUST** follow the help and precede the script's parameter attributes and `param` block. If a function declaration immediately follows the help, there **MUST** be at least two empty lines between the help and the declaration so PowerShell attaches the help to the script. Count only empty lines. A line containing `#` is a comment.
+
+This fragment shows header order with `using namespace` on a host that supports it. The last line illustrates [Set-StrictMode Placement for Standalone Scripts](#set-strictmode-placement-for-standalone-scripts).
+
+```powershell
+#requires -Version 5.1
+
+# .SYNOPSIS
+# Reads example data.
+#
+# .DESCRIPTION
+# Reads records from the example source.
+#
+# .NOTES
+# Version: 1.0.20000115.0
+
+using namespace System.Text
+
+[CmdletBinding()]
+[OutputType([string])]
+param ()
+
+Set-StrictMode -Version Latest
+```
 
 ### Comment-Based Help Spacing
 
@@ -2326,6 +2361,15 @@ In this example, `$objResource` is initialized to `$null` before the `try` block
 
 ---
 
+### Set-StrictMode Placement for Standalone Scripts
+
+**[Modern]** A standalone `.ps1` script intended only for execution in its own scope, such as by path (`.\Example.ps1`) or with the call operator (`& .\Example.ps1`), **MUST** place `Set-StrictMode -Version Latest` as follows.
+
+- In a script without named blocks, put the call at script scope as its first executable statement after the file header, including any `#requires` directives, help, supported `using` statements, parameter attributes, and `param` block. See the [script header example](#script-level-help-placement).
+- In a script with named blocks, put the call first in `begin`. Add a `begin` block if the script has none. This placement applies to script processing after parameter binding.
+
+**[Modern]** A nonbundled file that supports both independent execution and direct dot-sourcing **MUST** follow the [dot-sourced-file rule](#set-strictmode-placement-for-dot-sourced-files).
+
 ### Set-StrictMode Placement for Dot-Sourced Files
 
 Where `Set-StrictMode -Version Latest` belongs depends on how the `.ps1` file is consumed at runtime. A `.ps1` file that is dot-sourced executes its script-scope statements in the **caller's scope**, which means a script-scope `Set-StrictMode` call leaks into the caller and silently changes the caller's strict-mode setting. By contrast, when code is consumed through an imported module or by executing a script or aggregate artifact normally (for example, `.\Helpers.ps1`, `& .\Helpers.ps1`, or `Import-Module`), script-scope statements run in that artifact's own script scope, so a script-scope `Set-StrictMode` call is contained to that scope.
@@ -2618,6 +2662,40 @@ The example uses `object` because it leaves the value schema open. Use the speci
 
 ---
 
+### Ordering Distinct String Keys
+
+When code emits sorted output from string keys that its identity contract treats as distinct, the sort **MUST** define a total order over those keys. State the comparison contract. If the primary comparison can treat distinct keys as equal, use a deterministic tie-breaker.
+
+When the consumer requires ordinal order, use an explicit ordinal comparer. When the consumer requires linguistic order, preserve the primary comparison and resolve ties deterministically. An ordinal comparison of the original keys preserves each exact key's spelling. If the primary comparison ties U+00E9 and U+0065 U+0301, the ordinal tie-breaker puts U+0065 U+0301 first. Use syntax and APIs supported by the declared PowerShell target.
+
+This example targets Windows PowerShell 5.1 and PowerShell 7. It sorts separate copies of the same exact keys. `$arrOrdinalKeys` contains `ABC`, `B`, `Z`, `abc`, U+0065 U+0301, and U+00E9 in that order. `$arrLinguisticKeys` follows the case-sensitive `en-US` comparison for keys it distinguishes and uses ordinal order within each tie.
+
+```powershell
+$strComposed = [string][char]0x00E9
+$strDecomposed = 'e' + [char]0x0301
+$arrKeys = [string[]]@('Z', $strComposed, 'ABC', 'abc', $strDecomposed, 'B')
+
+$objOrdinalComparer = [System.StringComparer]::Ordinal
+$arrOrdinalKeys = [string[]]$arrKeys.Clone()
+[System.Array]::Sort($arrOrdinalKeys, $objOrdinalComparer)
+
+$objCulture = [System.Globalization.CultureInfo]::GetCultureInfo('en-US')
+$objLinguisticComparer = [System.StringComparer]::Create($objCulture, $false)
+$objComparison = [System.Comparison[string]]{
+    param([string]$Left, [string]$Right)
+
+    $intOrder = $objLinguisticComparer.Compare($Left, $Right)
+    if ($intOrder -eq 0) {
+        return $objOrdinalComparer.Compare($Left, $Right)
+    }
+    return $intOrder
+}
+$arrLinguisticKeys = [string[]]$arrKeys.Clone()
+[System.Array]::Sort($arrLinguisticKeys, $objComparison)
+```
+
+---
+
 <!-- rationale-anchor: type-conversion-safety-chain -->
 <!-- rationale-anchor: version-aware-fallback-logic -->
 
@@ -2751,6 +2829,32 @@ Write-Verbose -Message ('PrincipalKey: ' + $PrincipalKey)
 # Compliant - logs whether the value is present (boolean)
 Write-Verbose -Message ('PrincipalKey present: {0}' -f ($null -ne $PrincipalKey))
 ```
+
+Code **MUST NOT** emit file-path components that expose these values. The same rule applies to local paths and opt-in diagnostics. For example, the temporary directory returned by `[System.IO.Path]::GetTempPath()` can include a user account name. Code **MAY** display a full path when all displayed components satisfy this rule.
+
+For routine messages, code **SHOULD** use a verified non-sensitive root-relative label, a stable non-sensitive task identifier, a placeholder for a sensitive root such as `<UserProfile>`, or other non-sensitive metadata. Check every component that remains after shortening a path or replacing its root. Use a generic message about the operation when no suitable label is available.
+
+Select or redact the displayed value when constructing the diagnostic. Keep the exact original path for file access and path identity. Preserve the operation's result and error classification. Use safe error context, such as the operation and a non-sensitive error category. Keep omitted data out of error records, command text, generated command lines, and their properties when including them in diagnostics. Apply required terminal or host-control escaping separately. Literal encoding and control-character escaping leave the sensitivity of the underlying value unchanged.
+
+**Non-Compliant** when the temporary root contains an account name:
+
+```powershell
+Write-Verbose -Message ('Working folder: {0}' -f $strTemporaryRootPath)
+```
+
+**Compliant** with a work-item label already verified as non-sensitive:
+
+```powershell
+Write-Verbose -Message ('Preparing work item: {0}' -f $strNonSensitiveWorkItemLabel)
+```
+
+**Compliant** when no suitable label is available:
+
+```powershell
+Write-Debug -Message 'Preparing the temporary workspace.'
+```
+
+In both compliant cases, pass the original `$strTemporaryRootPath` to the filesystem operation. See [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths).
 
 ### Performance-Sensitive `Write-Verbose` / `Write-Debug` in Hot Paths
 

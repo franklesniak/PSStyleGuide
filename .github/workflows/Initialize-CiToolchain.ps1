@@ -16,14 +16,18 @@
 # Acquires the separate reviewed Node 22 runtime on Linux x64 without a PATH entry.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Initialize-CiToolchain.ps1" -WorkflowDependencies -InstructionDependencies
+# ./.github/workflows/Initialize-CiToolchain.ps1 -WorkflowDependencies -InstructionDependencies
 #
-# # Internal workflow example: verifies the preferred runtime and both locked roots. The runner must supply an ordinary RUNNER_TEMP outside the checkout and two distinct single-link command files directly in its _runner_file_commands directory.
+# # Run in the initialized anonymous CI checkout with admitted runner command files.
+# # Verifies the preferred runtime and both locked dependency roots.
+# # After publication, emits Reviewed runtime setup completed.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Initialize-CiToolchain.ps1" -IncludeRecoveryCompatibility
+# ./.github/workflows/Initialize-CiToolchain.ps1 -IncludeRecoveryCompatibility
 #
-# # Internal Linux workflow example: publishes the preferred and separate recovery paths. Windows refuses this switch before acquisition. No dependencies are requested.
+# # Run on the initialized Linux x64 CI runner. Publishes the preferred and
+# # separate recovery runtimes without installing dependency roots.
+# # After publication, emits Reviewed runtime setup completed.
 #
 # .INPUTS
 # None. Pipeline input is not supported.
@@ -34,7 +38,7 @@
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261202.0
+# Version: 1.0.20261205.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
 param(
@@ -256,9 +260,16 @@ function Get-RuntimeNativeApi {
     # Defines the adapter once in this process. Windows queries ordinary single-link files by handle. Linux resolves statx and the live effective-UID export through the exact admitted runtime library supplied by each caller. Native failures throw without fallback. This does not isolate hostile code running with the same user token.
     #
     # .EXAMPLE
-    # $null = Get-RuntimeNativeApi
+    # $objNativeApiType = Get-RuntimeNativeApi
     #
-    # # Loads the internal type before its methods are used.
+    # # In the setup script, defines the adapter if needed and assigns
+    # # the [type] StyleGuide.RuntimeNativeApi to objNativeApiType.
+    #
+    # .EXAMPLE
+    # $boolReused = [object]::ReferenceEquals($objNativeApiType, (Get-RuntimeNativeApi))
+    #
+    # # After the first successful call in the same process, boolReused is
+    # # True. The second call reuses the type without invoking its native methods.
     #
     # .INPUTS
     # None. Pipeline input is not supported.
@@ -268,9 +279,9 @@ function Get-RuntimeNativeApi {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API surface.
-    # Parameters and return shape may change without notice.
+    # Parameters, return shape, and positional contract may change without notice.
     # No parameters are supported.
-    # Version: 1.0.20261010.0
+    # Version: 1.0.20261205.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([type])]
     param()
@@ -428,9 +439,9 @@ function Get-RunnerChannelIdentity {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API surface.
-    # Parameters and return shape may change without notice.
+    # Parameters, return shape, and positional contract may change without notice.
     # No positional parameters are supported.
-    # Version: 1.0.20261010.0
+    # Version: 1.0.20261205.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -470,7 +481,14 @@ function Get-LinuxEffectiveUserId {
     # .EXAMPLE
     # $uintEffectiveUserId = Get-LinuxEffectiveUserId
     #
-    # # Returns the live numeric effective UID on the admitted Linux host.
+    # # In the setup script on admitted Linux, assigns the live effective
+    # # UID as [uint32]. The caller decides whether to refuse UID zero.
+    #
+    # .EXAMPLE
+    # Get-LinuxEffectiveUserId
+    #
+    # # If called in a controlled Windows fixture, throws Effective UID
+    # # admission requires Linux. and emits no UID.
     #
     # .INPUTS
     # None. Pipeline input is not supported.
@@ -480,9 +498,9 @@ function Get-LinuxEffectiveUserId {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API surface.
-    # Parameters and return shape may change without notice.
+    # Parameters, return shape, and positional contract may change without notice.
     # No parameters are supported.
-    # Version: 1.0.20261010.0
+    # Version: 1.0.20261205.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([uint32])]
     param()

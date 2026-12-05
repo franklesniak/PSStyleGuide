@@ -7,25 +7,38 @@
 # Requires completed toolchain handoff and locked workflow dependencies. Checks anonymous credentials, ready.json, the preferred declaration, ordinary executable paths, and empty private npm configuration. Removes ambient Node/npm selectors in this process. Runs outer and nested checks with absolute acquired Node/npm paths. Reports both native statuses, then throws if either fails. Preflight refusals throw before lint dispatch.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Invoke-MarkdownLint.ps1"
+# ./.github/workflows/Invoke-MarkdownLint.ps1
 #
-# # Internal workflow example: after setup with WorkflowDependencies, emits Markdown exits: outer=0 nested=0 when both checks succeed.
+# # Run from the root of the anonymous CI checkout after setup with
+# # WorkflowDependencies. Forwards both npm commands' stdout.
+# # When both checks pass, emits Markdown exits: outer=0 nested=0.
 #
 # .EXAMPLE
-# & "$PSScriptRoot/Invoke-MarkdownLint.ps1"
+# ./.github/workflows/Invoke-MarkdownLint.ps1
 #
-# # With absent or mismatched ready.json, throws before lint dispatch.
+# # In an initialized checkout with a missing or mismatched ready.json,
+# # throws before dispatching lint and emits no Markdown exits summary.
+#
+# .EXAMPLE
+# ./.github/workflows/Invoke-MarkdownLint.ps1
+#
+# # In a disposable, admitted lint fixture where the outer check exits 1
+# # and the nested check exits 0, emits Markdown exits: outer=1 nested=0
+# # after both commands' stdout, then throws One or more Markdown checks failed.
 #
 # .INPUTS
 # None. Pipeline input is not supported.
 #
 # .OUTPUTS
-# [string] Markdown exits: outer=<status> nested=<status> after both native checks finish. Nonzero status then throws. Preflight errors throw before this output.
+# [string] Forwards stdout from the two native lint commands, then emits
+# Markdown exits: outer=<status> nested=<status> after both finish.
+# Native stderr stays separate. A nonzero status then throws.
+# A preflight refusal throws before lint dispatch and emits no lint summary.
 #
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261202.0
+# Version: 1.0.20261205.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
 param()
