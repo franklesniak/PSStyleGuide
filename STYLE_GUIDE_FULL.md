@@ -5041,6 +5041,7 @@ $objTestStablePester = {
 }
 
 $arrLoadedPesterModules = @(Get-Module -Name Pester)
+$boolPesterWasLoaded = $arrLoadedPesterModules.Count -gt 0
 $objConflictingPester = $arrLoadedPesterModules |
     Where-Object { -not (& $objTestStablePester $_) } |
     Select-Object -First 1
@@ -5059,7 +5060,7 @@ if ($arrInstalledPesterModules.Count -eq 0) {
     throw 'No installed Pester module has the stable 6.2.0 release identity.'
 }
 
-if ($arrLoadedPesterModules.Count -eq 0) {
+if (-not $boolPesterWasLoaded) {
     Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.2.0 -ErrorAction Stop
 }
 $arrLoadedPesterModules = @(Get-Module -Name Pester)
@@ -5075,6 +5076,9 @@ $objInstalledPester = $arrInstalledPesterModules |
     Select-Object -First 1
 if ($null -eq $objInstalledPester) {
     throw 'The loaded Pester did not match an installed stable Pester 6.2.0 module.'
+}
+if ($boolPesterWasLoaded) {
+    Import-Module -ModuleInfo $objLoadedPester -ErrorAction Stop
 }
 
 Invoke-Pester -Path tests/ -Output Detailed
@@ -5120,6 +5124,7 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
     }
 
     $arrLoadedPesterModules = @(Get-Module -Name Pester)
+    $boolPesterWasLoaded = $arrLoadedPesterModules.Count -gt 0
     $objConflictingPester = $arrLoadedPesterModules |
         Where-Object { -not (& $objTestStablePester $_) } |
         Select-Object -First 1
@@ -5138,7 +5143,7 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
         throw 'No installed Pester module has the stable 6.2.0 release identity.'
     }
 
-    if ($arrLoadedPesterModules.Count -eq 0) {
+    if (-not $boolPesterWasLoaded) {
         Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.2.0 -ErrorAction Stop
     }
     $arrLoadedPesterModules = @(Get-Module -Name Pester)
@@ -5154,6 +5159,9 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
         Select-Object -First 1
     if ($null -eq $objInstalledPester) {
         throw 'The loaded Pester did not match an installed stable Pester 6.2.0 module.'
+    }
+    if ($boolPesterWasLoaded) {
+        Import-Module -ModuleInfo $objLoadedPester -ErrorAction Stop
     }
 
     $strConfiguredRoot = $env:PESTER_TEST_ROOT
