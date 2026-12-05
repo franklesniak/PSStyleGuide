@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-04
+- **Last Updated:** 2026-12-05
 - **Scope:** Explains the rationale, design philosophy, trade-offs, and historical context behind the rules in `STYLE_GUIDE.md`. That guide defines the normative rules explained here.
 - **Related:** [Style Guide](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
