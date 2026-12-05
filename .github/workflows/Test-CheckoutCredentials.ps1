@@ -1,4 +1,5 @@
 #Requires -Version 7.3
+
 # .SYNOPSIS
 # Verifies that the anonymous checkout retained no credentials.
 #
@@ -24,7 +25,7 @@
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261010.0
+# Version: 1.0.20261205.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([void])]
 param()
