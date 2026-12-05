@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.44.20261205.0
+**Version:** 2.46.20261205.0
 
 ## Metadata
 
@@ -53,6 +53,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** `catch`, `finally`, `else` **MUST** be on same line as closing brace → [Exception: catch, finally, and else Keywords](#exception-catch-finally-and-else-keywords)
 - **[All]** Code **MUST** use single space around operators, no extra alignment → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
 - **[All]** Operators **MUST NOT** be vertically aligned across multiple lines → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
+- **[All]** Lines **SHOULD NOT** exceed 114 characters, including indentation → [Line Length and Wrapping](#line-length-and-wrapping)
 - **[All]** Multi-line method parameters **MUST** have extra indentation → [Multi-line Method Indentation](#multi-line-method-indentation)
 - **[All]** Blank lines **SHOULD** be used sparingly: two around functions, one within → [Blank Line Usage](#blank-line-usage)
 - **[All]** Blank lines **MUST NOT** contain any whitespace (spaces or tabs) → [Blank Line Usage](#blank-line-usage)
@@ -200,6 +201,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 ### Testing (Quick Reference)
 
+- **[All]** Tests **SHOULD** assert observable behavior. Tests **MAY** inspect internal state when necessary and **SHOULD** explain the observation and accept correct alternatives. → [Behavioral and Structural Assertions](#behavioral-and-structural-assertions)
 - **[All]** New functions **SHOULD** have corresponding Pester tests when testability is a project requirement → [Testing with Pester](#testing-with-pester)
 - **[All]** Test files **MUST** use `*.Tests.ps1` naming convention → [Test File Naming and Location](#test-file-naming-and-location)
 - **[All]** Tests **MUST** use Pester 6.2.0 syntax (BeforeAll, Describe, Context, It) on Windows PowerShell 5.1 with .NET Framework 4.6.2+ or PowerShell 7.4+ → [Testing with Pester](#testing-with-pester)
@@ -281,7 +283,7 @@ switch ($strMode) {
 
 ### Operator Spacing and Alignment
 
-Whitespace **MUST** be used precisely to enhance clarity: a single space **MUST** surround operators (e.g., -gt, =, -and, -eq) and **MUST** follow commas in parameter lists or arrays, with no unnecessary spaces inside parentheses, brackets, or subexpressions. Line terminators **SHOULD** avoid semicolons entirely, as they are unnecessary and can complicate edits. Line continuation **SHOULD** eschew backticks, preferring natural breaks at operators, pipes, or commas where possible—though in v1.0-focused code, long lines (e.g., in comments or regex patterns) **MAY** be tolerated for completeness. Line lengths **SHOULD** aim for under 115 characters where practical, but verbose comments **MAY** exceed this; this is acceptable per flexible guidelines, as it prioritizes detailed explanations without sacrificing core code readability.
+Whitespace **MUST** be used precisely to enhance clarity: a single space **MUST** surround operators (e.g., -gt, =, -and, -eq) and **MUST** follow commas in parameter lists or arrays, with no unnecessary spaces inside parentheses, brackets, or subexpressions. Line terminators **SHOULD** avoid semicolons entirely, as they are unnecessary and can complicate edits.
 
 Code **MUST** use **exactly one space** on either side of an operator (e.g., `=`, `-eq`). Code **MUST NOT** add extra whitespace to vertically align operators across multiple lines. An analyzer or formatter configured to align assignments can request extra spaces in a multiline hashtable.
 
@@ -328,9 +330,67 @@ The same preset can request padding in an unaligned multiline hashtable. Disabli
 
 In VS Code 1.147.0 with PowerShell extension 2025.4.0 and bundled PSScriptAnalyzer 1.24.0, Format Document used OTBS with `ignoreOneLineBlock = false` and `alignPropertyValuePairs = false`. The default pipeline indentation was `NoIndentation`. It removed continuation indentation from two published trailing-pipe examples. The change persisted through two formatting and whitespace-cleanup passes.
 
+### Line Length and Wrapping
+
+Lines **SHOULD NOT** exceed 114 characters, including indentation. The recommendation counts source characters. A line of 115 characters is the first beyond the recommendation. Terminal display width can vary. Projects that use the optional PSScriptAnalyzer long-line check **SHOULD** enable and select `PSAvoidLongLines` with `MaximumLineLength = 114`.
+
+Keep a statement on one line when it fits and remains clear. Split a fitting statement when separate lines make a collection, pipeline, or logical grouping easier to read. Wrap ordinary comments and help text where practical. A line **MAY** exceed 114 characters when splitting one item would impair its use, such as a URL, a necessary literal or regular expression, or a copyable example command. Apply the exception to that item. The optional check can report a line that qualifies for the exception.
+
+Prefer a syntactically valid break after a binary operator, pipe, comma, assignment operator, or opening delimiter such as `(`, `@(`, or `@{`. A break after an operator or comma takes the place of the following space. Line continuation **SHOULD NOT** use backticks. Keep each token intact and preserve the expression's meaning. Use syntax supported by the declared PowerShell target.
+
+Use four spaces per indentation level and retain the rules for arrays, hashtables, and nested blocks.
+
+- After a binary operator or bare assignment, keep the continuation at the statement's indentation. Inside an open parenthesis, keep the indentation set by that parenthesis.
+- After an opening parenthesis, indent the contents one level.
+- After the first pipeline break, indent one level and keep successive stages at that level.
+- For multiline method calls, follow [Multi-line Method Indentation](#multi-line-method-indentation), including the additional level for a script block.
+
+The continuation examples target Windows PowerShell 5.1 and PowerShell 7. The assignments below capture `12`, `'example'`, `12`, and `'a'`, in order.
+
+```powershell
+$intTotal = 10 +
+2
+
+$strName =
+'example'
+
+$intGrouped = (
+    10 + 2
+)
+
+$strFirst = @('b', 'a') |
+    Sort-Object |
+    Select-Object -First 1
+```
+
+This array fits on one line. Separate lines make the elements easier to scan.
+
+```powershell
+$arrLabels = @(
+    'source'
+    'target'
+)
+```
+
+Wrap ordinary prose at a word boundary. Keep an indivisible URL on one line so readers can copy it.
+
+```powershell
+# This ordinary help comment explains how to validate source layout.
+# It can be split at a word boundary without changing meaning.
+# https://github.com/franklesniak/PSStyleGuide/blob/89f6073b58dce99099c81ce103ed0620aba5b36c/docs/dependency-maintenance.md
+```
+
+### Line Length and Wrapping Rationale
+
+Including indentation makes the count reproducible from the source. In PSScriptAnalyzer 1.24.0, `PSAvoidLongLines` measures the .NET string length in UTF-16 code units. The measured length can differ from the display width and from the number of visible characters. With the rule enabled and `MaximumLineLength = 114`, lines of 113 and 114 ASCII characters passed and lines of 115 and 116 produced diagnostics. A diagnostic can identify a line for review even when keeping a copyable item intact justifies the extra length. [PSScriptAnalyzer 1.24.0 long-line rule](https://raw.githubusercontent.com/PowerShell/PSScriptAnalyzer/1.24.0/Rules/AvoidLongLines.cs)
+
+Indentation shows how a continuation fits into the surrounding syntax. A binary operator or bare assignment leaves the statement at its current level. Parentheses introduce a level for their contents. Giving the rest of a pipeline one common level shows that its stages belong together. A multiline method argument can add a block of its own.
+
+On Windows PowerShell 5.1 and PowerShell 7, PSScriptAnalyzer 1.24.0's OTBS preset preserved the examples' continuation indentation. Its enabled `PSUseConsistentIndentation` rule used `Kind = 'space'`, `IndentationSize = 4`, and `PipelineIndentation = 'IncreaseIndentationForFirstPipeline'`. The preset leaves `PSAvoidLongLines` out of its selected rules. Enabling and selecting it at 114 alongside the same indentation settings preserved the continuation layout and still reported the over-limit URL. [PSScriptAnalyzer 1.24.0 OTBS preset](https://raw.githubusercontent.com/PowerShell/PSScriptAnalyzer/1.24.0/Engine/Settings/CodeFormattingOTBS.psd1)
+
 ### Multi-line Method Indentation
 
-When a method call (like `.Add()`) is wrapped (e.g., in a `[void]` cast) and its parameter is a multi-line script block (like a hashtable or `[pscustomobject]`), an **additional** level of indentation **MUST** be used for the contents of that script block.
+Indent wrapped method arguments one level inside the call. The contents of a multiline script block or hashtable passed as an argument **MUST** use one additional indentation level. In the following examples, the cast's parentheses and the method call each add one level. The hashtable entries and the script-block body add a third level.
 
 ```powershell
 [void]($list.Add(
@@ -340,6 +400,14 @@ When a method call (like `.Add()`) is wrapped (e.g., in a `[void]` cast) and its
             # 2. For the .Add() method
             # 3. For the [pscustomobject]@{...} block
             Key = $Value
+        }
+    ))
+```
+
+```powershell
+[void]($objList.Add(
+        {
+            'block-result'
         }
     ))
 ```
@@ -2239,34 +2307,65 @@ Test setup and helpers follow the same distinction. A test may capture success o
 
 Caller settings that stop or prompt can interrupt `Write-Debug`. A bare `throw` in `finally` preserves the original operation error even if the diagnostic is interrupted. Callers can set `$DebugPreference` to `Continue` for unattended runs that need Debug output and continued execution. This is useful on Windows PowerShell hosts where `-Debug` can select a prompting preference.
 
-**Operational diagnostics excerpt:**
-
-Apply the [comment-based help requirements](#comment-based-help-structure-and-format) when you implement this pattern.
+This operational diagnostics example includes [comment-based help](#comment-based-help-structure-and-format).
 
 ```powershell
 function Get-ModernData {
+    # .SYNOPSIS
+    # Reads text records.
+    #
+    # .DESCRIPTION
+    # Returns a line and its length for each input record. Read failures propagate.
+    #
+    # .PARAMETER InputPath
+    # File-system path of the text input.
+    #
+    # .EXAMPLE
+    # Get-ModernData -InputPath 'C:\Data\example.txt'
+    #
+    # # Returns one object per text line.
+    # # With one line containing Alpha, the object has Length 5 and
+    # # Line 'Alpha'. This call names InputPath.
+    #
+    # .EXAMPLE
+    # Get-ModernData 'C:\Data\empty.txt'
+    #
+    # # If the file is empty, the function emits no objects. This call
+    # # passes InputPath by position.
+    #
+    # .INPUTS
+    # None.
+    #
+    # .OUTPUTS
+    # System.Management.Automation.PSCustomObject.
+    #
+    # .NOTES
+    # This function supports positional parameters:
+    #
+    #   Position 0: InputPath
+    #
+    # Version: 1.0.20260101.0
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param (
         [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
         [string]$InputPath
     )
 
     process {
-        Write-Verbose 'Processing the input file.'
-
+        Write-Verbose -Message 'Reading the requested text input.'
         try {
-            $data = Get-Content -LiteralPath $InputPath -ErrorAction Stop
-            foreach ($line in $data) {
-                # This is streaming output.
+            $arrLines = @(Get-Content -LiteralPath $InputPath -ErrorAction Stop)
+            foreach ($strLine in $arrLines) {
                 [pscustomobject]@{
-                    Length = $line.Length
-                    Line = $line
+                    Length = $strLine.Length
+                    Line = $strLine
                 }
             }
         } catch {
             try {
-                Write-Debug ("Input processing failed with exception type '{0}'." -f $_.Exception.GetType().FullName)
+                Write-Debug -Message 'Text acquisition failed; propagating the original error.'
             } finally {
                 throw
             }
@@ -2275,7 +2374,7 @@ function Get-ModernData {
 }
 ```
 
-The operational example uses Verbose to report progress. On failure, Debug reports the exception type and a bare `throw` passes the original error to the caller. The Verbose and Debug messages omit the input path and respect the caller's preferences.
+The example reports progress on the Verbose stream. On a read failure it sends a fixed Debug message according to the caller's preference. Both diagnostics omit the input path and error text. The bare `throw` in `finally` passes the original read error to the caller even if `Write-Debug` terminates.
 
 **Silent pure validation helper:**
 
@@ -2523,13 +2622,15 @@ The author **rejects unreliable heuristics** (`$?`, `$Error[0].Exception`, null 
 1. **`Get-ReferenceToLastError`:** Returns `[ref]$Error[0]` if errors exist, `[ref]$null` otherwise
 2. **`Test-ErrorOccurred`:** Compares two `[ref]` objects to determine if a **new error** appeared
 
+The examples use the [Get-ReferenceToLastError](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Get-ReferenceToLastError.ps1) and [Test-ErrorOccurred](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Test-ErrorOccurred.ps1) helpers. Load the two definitions before running the examples.
+
 **Detection workflow**:
 
 ```powershell
 $refBefore = Get-ReferenceToLastError    # Snapshot pre-operation
 # ... perform risky operation ...
 $refAfter = Get-ReferenceToLastError     # Snapshot post-operation
-$boolErrorOccurred = Test-ErrorOccurred $refBefore $refAfter
+$boolErrorOccurred = Test-ErrorOccurred -ReferenceToEarlierError $refBefore -ReferenceToLaterError $refAfter
 ```
 
 **Reference comparison logic**:
@@ -2548,29 +2649,33 @@ This eliminates false positives from `$error` array clearing and ensures **100% 
 Every type conversion or risky operation **MUST** follow this **exact atomic pattern**:
 
 ```powershell
-function Convert-Safely {
+function ConvertTo-ExampleType {
     param([ref]$ReferenceToOutput, [string]$InputTypeName)
 
     trap { }  # Suppress termination
-    $refBefore = Get-ReferenceToLastError
+    $refErrorBeforeOperation = Get-ReferenceToLastError
     $objOriginalErrorActionPreference = $global:ErrorActionPreference
     $global:ErrorActionPreference = 'SilentlyContinue'
 
     $ReferenceToOutput.Value = [type]$InputTypeName  # Risky cast
 
     $global:ErrorActionPreference = $objOriginalErrorActionPreference
-    $refAfter = Get-ReferenceToLastError
+    $refErrorAfterOperation = Get-ReferenceToLastError
 
-    return (-not (Test-ErrorOccurred $refBefore $refAfter))
+    $boolErrorOccurred = Test-ErrorOccurred -ReferenceToEarlierError $refErrorBeforeOperation -ReferenceToLaterError $refErrorAfterOperation
+    if ($boolErrorOccurred) {
+        return -1
+    }
+    return 0
 }
 ```
 
 **Key guarantees**:
 
-- Operation is **isolated** — error cannot affect caller
+- **A failed cast does not stop the caller.** PowerShell records the cast error in `$Error`.
 - **State is restored** — preference reset
-- **Result is boolean** — `$true` = success, `$false` = failure
-- **No side effects** — even on failure
+- **Result is an integer status code.** `0` reports full success and `-1` reports complete conversion failure.
+- **Caller output is preserved on failure.** A failed conversion leaves the value in the caller's output reference unchanged.
 
 ---
 
@@ -3713,7 +3818,8 @@ Each step uses the **atomic error handling pattern** (trap + preference toggle +
 - Attempt conversion
 - Detect failure
 - Preserve original error
-- Return `$false` without throwing
+- Return `$false` without throwing in this numeric fallback chain.
+  The `ConvertTo-ExampleType` example reports a failed cast with integer `-1`.
 
 ### Version-Aware Fallback Logic
 
@@ -4311,6 +4417,72 @@ It "Returns success code 0 when given valid input" {
     $intReturnCode | Should -Be 0
 }
 ```
+
+---
+
+### Behavioral and Structural Assertions
+
+**[All]** Tests **SHOULD** verify observable behavior, including returned values, documented errors and streams, intended changes to objects or files, public object shape and required mock interactions. Use order-insensitive checks for property-name sets. Correct changes to private names, helper layout or algorithms should continue to pass.
+
+A test **MAY** inspect internal state when the requirement cannot reliably or practically be checked through behavior. It **SHOULD** explain what the observation proves and why it is needed. Keep a separate relevant behavior check. The structural assertion **SHOULD** test the required property and accept valid implementations with different names, containers or construction methods.
+
+Establish that the subject, property and getter exist before interpreting an empty observation as success. A valid getter with a null module has no closure-module variables to inspect. Other objects, static state, arguments or other roots can still retain references. State the depth and kinds of captures inspected. An assertion about bounded captured values establishes neither whole-graph reachability nor heap size.
+
+#### Focused Pester Examples
+
+Set up two known, distinct input row objects and an owned result with a `Key` ScriptProperty that returns the names `alpha` and `beta` in order. The behavior test checks the result, including the documented order. Use the guide’s existing count guard before indexing.
+
+```powershell
+$objRow | Should -Not -BeNullOrEmpty
+$objKeyProperty = $objRow.PSObject.Properties['Key']
+$objKeyProperty | Should -Not -BeNullOrEmpty
+$arrNames = @($objRow.Key)
+$arrNames.Count | Should -Be 2
+$arrNames[0] | Should -BeExactly 'alpha'
+$arrNames[1] | Should -BeExactly 'beta'
+```
+
+In a separate test with the same setup, check the subject again so the example can run independently. A collection-time or elapsed-time assertion would depend on the host. For these fixtures, first establish during setup that the getter either has no associated module or was created with `GetNewClosure()` in the scope being tested. For the latter, compare the known row identities with values in that dynamic module. A getter defined in an ordinary shared module needs a separate observation because that module can hold the rows independently of the getter.
+
+```powershell
+$objRow | Should -Not -BeNullOrEmpty
+$objKeyProperty = $objRow.PSObject.Properties['Key']
+$objKeyProperty | Should -Not -BeNullOrEmpty
+($objKeyProperty -is [System.Management.Automation.PSScriptProperty]) | Should -BeTrue
+$objGetter = $objKeyProperty.GetterScript
+$objGetter | Should -Not -BeNullOrEmpty
+$arrInput.Count | Should -Be 2
+
+$intHeldRows = 0
+$objGetterModule = $objGetter.Module
+if ($null -ne $objGetterModule) {
+    $arrVariables = @(& $objGetterModule { Get-Variable -Scope Script })
+    $arrVariables.Count | Should -BeGreaterThan 0
+    foreach ($objVariable in $arrVariables) {
+        $objValue = $objVariable.Value
+        $arrCandidates = ,$objValue
+        if ($objValue -is [System.Collections.IList]) {
+            $arrCandidates = $objValue
+        }
+        foreach ($objCandidate in $arrCandidates) {
+            foreach ($objInputRow in $arrInput) {
+                if ([object]::ReferenceEquals($objCandidate, $objInputRow)) {
+                    $intHeldRows++
+                }
+            }
+        }
+    }
+}
+$intHeldRows | Should -Be 0
+```
+
+Use scalar row objects and captured arrays or lists of those rows in the fixture. Check scalar values directly and inspect one level of elements in arrays or lists implementing `System.Collections.IList`. Add a separate, specific observation if the requirement includes a different retention path. Allow other valid getter shapes to use a justified observation that preserves the same behavior and lifetime requirement. Keep demonstrations deterministic without forcing garbage collection or claiming a universal failure frequency.
+
+### Behavioral and Structural Assertions Rationale
+
+The getter's output establishes what callers receive. A private variable name cannot establish what the getter retains. A rename can make a name-based check pass even when the same objects remain captured. A new array can hold the original row references. The observation in the guide compares reference identity, so it recognizes the same rows in the tested module's variables, including one level of list or array elements.
+
+A getter without a closure module can still use its argument, another object, or static state. A zero count in this fixture means no known row appeared among the inspected values. It describes that bounded observation. Heap size or reachability through other roots needs evidence specific to that requirement.
 
 ---
 
