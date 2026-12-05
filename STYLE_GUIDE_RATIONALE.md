@@ -695,7 +695,8 @@ Each step uses the **atomic error handling pattern** (trap + preference toggle +
 - Attempt conversion
 - Detect failure
 - Preserve original error
-- Return `$false` without throwing
+- Return `$false` without throwing in this numeric fallback chain.
+  The `ConvertTo-ExampleType` example reports a failed cast with integer `-1`.
 
 ---
 

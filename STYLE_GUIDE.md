@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.45.20261205.0
+**Version:** 2.45.20261205.1
 
 ## Metadata
 
@@ -1790,34 +1790,65 @@ Functions and scripts written in this "Modern Advanced" style **MUST** adhere to
 
 <!-- RATIONALE: diagnostic-purpose-and-operational-progress -->
 
-**Operational diagnostics excerpt:**
-
-Apply the [comment-based help requirements](#comment-based-help-structure-and-format) when you implement this pattern.
+This operational diagnostics example includes [comment-based help](#comment-based-help-structure-and-format).
 
 ```powershell
 function Get-ModernData {
+    # .SYNOPSIS
+    # Reads text records.
+    #
+    # .DESCRIPTION
+    # Returns a line and its length for each input record. Read failures propagate.
+    #
+    # .PARAMETER InputPath
+    # File-system path of the text input.
+    #
+    # .EXAMPLE
+    # Get-ModernData -InputPath 'C:\Data\example.txt'
+    #
+    # # Returns one object per text line.
+    # # With one line containing Alpha, the object has Length 5 and
+    # # Line 'Alpha'. This call names InputPath.
+    #
+    # .EXAMPLE
+    # Get-ModernData 'C:\Data\empty.txt'
+    #
+    # # If the file is empty, the function emits no objects. This call
+    # # passes InputPath by position.
+    #
+    # .INPUTS
+    # None.
+    #
+    # .OUTPUTS
+    # System.Management.Automation.PSCustomObject.
+    #
+    # .NOTES
+    # This function supports positional parameters:
+    #
+    #   Position 0: InputPath
+    #
+    # Version: 1.0.20260101.0
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param (
         [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
         [string]$InputPath
     )
 
     process {
-        Write-Verbose 'Processing the input file.'
-
+        Write-Verbose -Message 'Reading the requested text input.'
         try {
-            $data = Get-Content -LiteralPath $InputPath -ErrorAction Stop
-            foreach ($line in $data) {
-                # This is streaming output.
+            $arrLines = @(Get-Content -LiteralPath $InputPath -ErrorAction Stop)
+            foreach ($strLine in $arrLines) {
                 [pscustomobject]@{
-                    Length = $line.Length
-                    Line = $line
+                    Length = $strLine.Length
+                    Line = $strLine
                 }
             }
         } catch {
             try {
-                Write-Debug ("Input processing failed with exception type '{0}'." -f $_.Exception.GetType().FullName)
+                Write-Debug -Message 'Text acquisition failed; propagating the original error.'
             } finally {
                 throw
             }
@@ -1826,7 +1857,7 @@ function Get-ModernData {
 }
 ```
 
-The operational example uses Verbose to report progress. On failure, Debug reports the exception type and a bare `throw` passes the original error to the caller. The Verbose and Debug messages omit the input path and respect the caller's preferences.
+The example reports progress on the Verbose stream. On a read failure it sends a fixed Debug message according to the caller's preference. Both diagnostics omit the input path and error text. The bare `throw` in `finally` passes the original read error to the caller even if `Write-Debug` terminates.
 
 **Silent pure validation helper:**
 
@@ -2046,13 +2077,15 @@ The author **rejects unreliable heuristics** (`$?`, `$Error[0].Exception`, null 
 1. **`Get-ReferenceToLastError`:** Returns `[ref]$Error[0]` if errors exist, `[ref]$null` otherwise
 2. **`Test-ErrorOccurred`:** Compares two `[ref]` objects to determine if a **new error** appeared
 
+The examples use the [Get-ReferenceToLastError](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Get-ReferenceToLastError.ps1) and [Test-ErrorOccurred](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Test-ErrorOccurred.ps1) helpers. Load the two definitions before running the examples.
+
 **Detection workflow**:
 
 ```powershell
 $refBefore = Get-ReferenceToLastError    # Snapshot pre-operation
 # ... perform risky operation ...
 $refAfter = Get-ReferenceToLastError     # Snapshot post-operation
-$boolErrorOccurred = Test-ErrorOccurred $refBefore $refAfter
+$boolErrorOccurred = Test-ErrorOccurred -ReferenceToEarlierError $refBefore -ReferenceToLaterError $refAfter
 ```
 
 **Reference comparison logic**:
@@ -2071,29 +2104,34 @@ This eliminates false positives from `$error` array clearing and ensures **100% 
 Every type conversion or risky operation **MUST** follow this **exact atomic pattern**:
 
 ```powershell
-function Convert-Safely {
+function ConvertTo-ExampleType {
     param([ref]$ReferenceToOutput, [string]$InputTypeName)
 
-    trap { }  # Suppress termination
-    $refBefore = Get-ReferenceToLastError
+    trap {
+    }  # Suppress termination
+    $refErrorBeforeOperation = Get-ReferenceToLastError
     $objOriginalErrorActionPreference = $global:ErrorActionPreference
     $global:ErrorActionPreference = 'SilentlyContinue'
 
     $ReferenceToOutput.Value = [type]$InputTypeName  # Risky cast
 
     $global:ErrorActionPreference = $objOriginalErrorActionPreference
-    $refAfter = Get-ReferenceToLastError
+    $refErrorAfterOperation = Get-ReferenceToLastError
 
-    return (-not (Test-ErrorOccurred $refBefore $refAfter))
+    $boolErrorOccurred = Test-ErrorOccurred -ReferenceToEarlierError $refErrorBeforeOperation -ReferenceToLaterError $refErrorAfterOperation
+    if ($boolErrorOccurred) {
+        return -1
+    }
+    return 0
 }
 ```
 
 **Key guarantees**:
 
-- Operation is **isolated** — error cannot affect caller
+- **A failed cast does not stop the caller.** PowerShell records the cast error in `$Error`.
 - **State is restored** — preference reset
-- **Result is boolean** — `$true` = success, `$false` = failure
-- **No side effects** — even on failure
+- **Result is an integer status code.** `0` reports full success and `-1` reports complete conversion failure.
+- **Caller output is preserved on failure.** A failed conversion leaves the value in the caller's output reference unchanged.
 
 ---
 
