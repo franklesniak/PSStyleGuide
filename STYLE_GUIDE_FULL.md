@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.41.20261205.0
+**Version:** 2.42.20261205.0
 
 ## Metadata
 
@@ -207,6 +207,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Tests asserting property names on `[pscustomobject]` **MUST** use order-insensitive comparisons → [Testing Property Names on PSCustomObject](#testing-property-names-on-pscustomobject)
 - **[All]** Tests asserting strongly-typed array properties **MUST** check non-emptiness first, then assert the exact array type with `-is`; **MUST NOT** permit `[object[]]` fallback → [Testing Strongly-Typed Array Properties](#testing-strongly-typed-array-properties)
 - **[All]** Test `BeforeAll` dot-sourcing **MUST** use the `Split-Path` + `Join-Path` two-step pattern; multi-segment `Join-Path` forms **MUST NOT** be used → [Test File Dot-Sourcing Pattern](#test-file-dot-sourcing-pattern)
+- **[All]** Module tests **SHOULD** load the intended artifact by an explicit path and verify its identity. Name-based internal scope **MUST NOT** silently select another copy → [Module Identity in Tests](#module-identity-in-tests)
 - **[All]** Tests iterating a returned collection with `foreach` **MUST** assert non-emptiness before the loop → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
 - **[All]** Tests accessing specific indices of a returned collection **MUST** assert count before any indexed access → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
 - **[All]** Tests for bug fixes or outside-input handling **SHOULD** reject relevant deliberate mistakes and accept meaningful correct alternatives where available. Review the contract before using a finite set of results to remove test cases → [Checking Tests Against Deliberate Changes](#checking-tests-against-deliberate-changes)
@@ -1838,7 +1839,7 @@ Functions **MUST** use **`[ref]` parameters** to return complex data only when w
 
 A function whose purpose includes in-place mutation **MUST** state in its comment-based help what it changes, how it handles collisions, and what happens on repeated calls. Repeated calls **SHOULD** behave predictably. The contract can preserve an existing member, deliberately replace it, or report a clear error. Use `Add-Member -Force` only when the contract authorizes replacement. For inputs that `Add-Member` extends in place, `-PassThru` emits the extended object and the caller's reference still sees the change.
 
-Choose how to associate metadata with the input. One wrapper per input occurrence preserves duplicates and stream order. A reference-identity map keeps one entry per distinct instance. A value-keyed map can share one entry across equal values. An ordinary hashtable with object keys can combine distinct instances whose equality and hash codes agree. When the contract requires reference identity, use a reference-aware mechanism on the declared runtime target. For reference-type objects on targets that support `[object]::ReferenceEquals`, a small index can scan its stored references with that method. Follow [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity) when using string keys.
+Choose how to associate metadata with the input. One wrapper per input occurrence preserves duplicates and stream order. A reference-identity map keeps one entry per distinct instance. A value-keyed map can share one entry across equal values. An ordinary hashtable with object keys can combine distinct instances whose equality and hash codes agree. When the contract requires reference identity, use a reference-aware mechanism on the declared runtime target. On targets that support `[object]::ReferenceEquals`, a small index can scan reference-type keys with that method when PowerShell passes the references you intend to compare. PowerShell can unwrap distinct `PSObject` wrappers to the same underlying object when it calls this method. If wrapper identity is part of the contract, use a comparison that receives the wrapper references. Follow [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity) when using string keys.
 
 **Compliant example.** This PowerShell 3 or later fragment streams one new result for each input occurrence. For an item with `Name = 'Ada'` and `Key = 'caller-value'`, the result has `DerivedKey = 'Ada'` and its `InputObject` field refers to the item, which keeps its original `Key`.
 
@@ -1867,7 +1868,7 @@ An ordinary parameter or pipeline input can give the function and the caller ref
 
 The wrapper gives the derived value its own field. `InputObject` still refers to the caller's object. A shallow copy likewise shares any nested references it copies. For example, if the input contains a mutable list, changing that list through the wrapper or shallow copy changes the list seen by the caller. Copy the list if the function needs to edit it, and copy any mutable elements that the edit will reach. A retained wrapper keeps its input reachable while its `InputObject` reference is live. A result that needs only the derived scalar can omit that reference.
 
-The association determines whether metadata is shared. Given two distinct objects that compare equal, followed by the first object again, per-occurrence wrappers produce three results in input order. A reference-identity index has two entries and reuses the first entry when it sees the first object again. A value-keyed index can have one entry for all three occurrences. An ordinary hashtable can combine distinct objects that have the same hash and compare equal. A scan of stored references with `[object]::ReferenceEquals` tests whether two references identify the same instance. Each lookup can examine all stored references, so the scan is suitable for a small index. [Hashtable](https://learn.microsoft.com/en-us/dotnet/api/system.collections.hashtable?view=net-10.0) · [Object.ReferenceEquals](https://learn.microsoft.com/en-us/dotnet/api/system.object.referenceequals)
+The association determines whether metadata is shared. Given two distinct objects that compare equal, followed by the first object again, per-occurrence wrappers produce three results in input order. A reference-identity index has two entries and reuses the first entry when it sees the first object again. A value-keyed index can have one entry for all three occurrences. An ordinary hashtable can combine distinct objects that have the same hash and compare equal. `[object]::ReferenceEquals` compares the references it receives. PowerShell can unwrap `PSObject` arguments before passing them to the method. Two `Add-Member -PassThru` results can share an underlying object and carry different members. A direct call can report that their references match. For an index keyed by wrapper identity, verify that both stored and lookup keys reach the comparison as wrapper references. Each scan can examine all stored references, so it is suitable for a small index. [Hashtable](https://learn.microsoft.com/en-us/dotnet/api/system.collections.hashtable?view=net-10.0) · [Object.ReferenceEquals](https://learn.microsoft.com/en-us/dotnet/api/system.object.referenceequals)
 
 ---
 
@@ -4117,6 +4118,115 @@ BeforeAll {
 
 - Multi-segment `Join-Path` forms such as `Join-Path $PSScriptRoot '..' 'src' 'FunctionName.ps1'` rely on the `-AdditionalChildPath` parameter, which was introduced in PowerShell 6.0 and is **not available** in Windows PowerShell 5.1. Test files **MUST NOT** use this form.
 - For consistency and canonical style in test files, `$PSScriptRoot`-anchored `..` path forms such as `$PSScriptRoot/../src/...` or `Join-Path -Path $PSScriptRoot -ChildPath '../src/...'` **MUST NOT** be used; use the explicit parent-resolution pattern instead.
+
+---
+
+### Module Identity in Tests
+
+**[All]** A module test **SHOULD** import its intended source, build output, or installed artifact by explicit path. State which artifact the suite targets. For source and build output, use `$PSScriptRoot`, `Split-Path`, and two-argument `Join-Path` to derive paths from the documented test layout. Establish the expected artifact independently of the import candidate and the module it returns. Check the returned `PSModuleInfo` against the expected module base and file. Compare normalized absolute filesystem paths using the fixture filesystem's case rules. A directory match alone is insufficient.
+
+When the intended artifact is a manifest, import the expected `.psd1` by path. If the suite accepts a separate import candidate, compare its normalized path with the expected manifest path before import. A manifest that loads a root `.psm1` can report that root file in `Path`. Check the manifest's declared root against the known layout and verify the loaded module's root file, GUID, and version against the expected artifact.
+
+Prefer a fresh test process if another copy may already be loaded. In a reusable session the suite deliberately owns, remove only the conflicting module objects and account for suite-owned state. Repeat the identity checks after import. Refuse an uncontrolled conflict and preserve unrelated modules and caller-owned state. Removing module commands can leave assemblies and PowerShell class definitions loaded. Start a fresh process if the intended artifact needs different definitions. A reusable session **MUST NOT** proceed while the intended type identity remains uncertain.
+
+When entering a module by name with `InModuleScope`, the test **MUST NOT** proceed unless exactly one compatible script or manifest module resolves to the intended artifact. Nested-module notation selects a module hierarchy and still resolves the root by name. Use internal scope for a justified private check and retain tests of exported behavior. Supply external values using `-Parameters` or `-ArgumentList` because ordinary surrounding variables do not automatically enter module scope. Verify the exported command's `Module` in the scope that calls it. Keep module state stable between setup and use, or repeat the checks at the call site.
+
+This Pester 6.2.0 example uses a fresh, dedicated process. The test is in `tests/`. Its static fixture `source/MyModule.psd1` declares `RootModule = 'MyModule.psm1'`, `GUID = '4d44cd2a-c988-43c4-9ea3-ecf5801e7dca'`, and `ModuleVersion = '1.2.3'`. The root file is in the same directory. The fixture's export `Get-MyModuleValue` returns `source-public` and its private `Get-MyModulePrivateValue` returns `source-private`. The private result distinguishes the scope of this fixture from another copy. The comparison assumes ordinary case-insensitive Windows or case-sensitive Unix fixture directories with no links. Use the actual filesystem's case rules and account for links if the fixture permits them.
+
+```powershell
+Describe 'MyModule source artifact' {
+    BeforeAll {
+        $strFixtureRoot = Split-Path -Path $PSScriptRoot -Parent
+        $strSourceDirectory = Join-Path -Path $strFixtureRoot -ChildPath 'source'
+        $strExpectedModuleBase = (Resolve-Path -LiteralPath $strSourceDirectory -ErrorAction Stop).ProviderPath
+        $strExpectedRootName = 'MyModule.psm1'
+        $strExpectedRootPath = (Resolve-Path -LiteralPath (Join-Path -Path $strExpectedModuleBase -ChildPath $strExpectedRootName) -ErrorAction Stop).ProviderPath
+        $strExpectedManifestPath = (Resolve-Path -LiteralPath (Join-Path -Path $strExpectedModuleBase -ChildPath 'MyModule.psd1') -ErrorAction Stop).ProviderPath
+        $objPathComparison = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+            [System.StringComparison]::OrdinalIgnoreCase
+        } else {
+            [System.StringComparison]::Ordinal
+        }
+
+        $hashtableExpectedManifest = Import-PowerShellDataFile -LiteralPath $strExpectedManifestPath -ErrorAction Stop
+        if (-not [string]::Equals($hashtableExpectedManifest.RootModule, $strExpectedRootName, $objPathComparison)) {
+            throw 'The source manifest must declare MyModule.psm1 as its root.'
+        }
+        $guidExpectedModule = [guid]::Empty
+        $versionExpectedModule = $null
+        if (-not [guid]::TryParse($hashtableExpectedManifest.GUID, [ref] $guidExpectedModule) -or
+            $guidExpectedModule -eq [guid]::Empty -or
+            -not [version]::TryParse($hashtableExpectedManifest.ModuleVersion, [ref] $versionExpectedModule) -or
+            $versionExpectedModule -eq [version]'0.0') {
+            throw 'The source manifest must declare a nonempty GUID and a nondefault module version.'
+        }
+
+        $arrConflicts = @(Get-Module -Name 'MyModule' -All -ErrorAction Stop)
+        if ($arrConflicts.Count -ne 0) {
+            throw 'Start this module suite in a fresh test process.'
+        }
+        $arrImportedModules = @(Import-Module -Name $strExpectedManifestPath -PassThru -ErrorAction Stop)
+        $arrCompatibleModules = @(Get-Module -Name 'MyModule' -All -ErrorAction Stop | Where-Object { $_.ModuleType -in 'Script', 'Manifest' })
+        if ($arrCompatibleModules.Count -ne 1) {
+            throw 'Expected one compatible loaded MyModule copy.'
+        }
+        if ($arrImportedModules.Count -ne 1) {
+            throw 'Expected one module object from Import-Module.'
+        }
+        $objUnderTest = $arrImportedModules[0]
+        $objLoadedModule = $arrCompatibleModules[0]
+        if (-not [object]::ReferenceEquals($objUnderTest, $objLoadedModule)) {
+            throw 'The compatible loaded copy is not the returned module.'
+        }
+        $strLoadedRootPath = (Resolve-Path -LiteralPath $objLoadedModule.Path -ErrorAction Stop).ProviderPath
+        $strLoadedModuleBase = (Resolve-Path -LiteralPath $objLoadedModule.ModuleBase -ErrorAction Stop).ProviderPath
+        if (-not [string]::Equals($strLoadedRootPath, $strExpectedRootPath, $objPathComparison) -or
+            -not [string]::Equals($strLoadedModuleBase, $strExpectedModuleBase, $objPathComparison)) {
+            throw 'The loaded MyModule copy is not the expected source artifact.'
+        }
+        if ($objLoadedModule.Guid -ne $guidExpectedModule -or $objLoadedModule.Version -ne $versionExpectedModule) {
+            throw 'The loaded MyModule GUID or version differs from the source manifest.'
+        }
+    }
+
+    It 'Gets the source value through the exported command' {
+        # Arrange
+        $objExportedCommand = Get-Command -Name 'Get-MyModuleValue' -ErrorAction Stop
+        if (-not [object]::ReferenceEquals($objExportedCommand.Module, $objUnderTest)) {
+            throw 'The exported command is not from the intended MyModule copy.'
+        }
+
+        # Act
+        $strActualValue = & $objExportedCommand
+
+        # Assert
+        $strActualValue | Should -BeExactly 'source-public'
+    }
+
+    It 'Gets the private source value with explicit test data' {
+        # Arrange
+        $strSuffix = 'probe'
+
+        # Act
+        $strActualValue = InModuleScope -ModuleName 'MyModule' -Parameters @{ Suffix = $strSuffix } -ScriptBlock {
+            param([string] $Suffix)
+
+            '{0}-{1}' -f (Get-MyModulePrivateValue), $Suffix
+        }
+
+        # Assert
+        $strActualValue | Should -BeExactly 'source-private-probe'
+    }
+}
+```
+
+A name-only import can choose an installed copy from `PSModulePath`. A path import can add another copy even with `-Force`. For a simple module name, Pester 6.2.0 enumerates all loaded copies by name, filters to script and manifest modules, and refuses zero or multiple compatible matches. Verifying one compatible copy and matching it to an independently expected artifact also detects the sole wrong copy. Checking the module base helps identify the layout. The exact file check distinguishes two files in one directory, and comparing module objects ties the returned import, loaded scope, and exported command to the same instance. [Pester 6.2.0 module resolution](https://github.com/pester/Pester/blob/6.2.0/src/functions/InModuleScope.ps1#L185-L282)
+
+Importing a manifest and importing its root `.psm1` directly can produce the same loaded `Path` and `ModuleBase`. In the static fixture, a direct root import has an empty GUID and version `0.0`, so the loaded metadata check detects that substitution. Two manifests can declare the same GUID and version. The independently expected manifest path selects the file, the declared root check verifies the fixture layout, and the loaded metadata check verifies the manifest's identity values. [Microsoft module manifest documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_module_manifests?view=powershell-7.6) · [Microsoft `Import-PowerShellDataFile` documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/import-powershelldatafile?view=powershell-7.6)
+
+The public result exercises the interface consumers use. A private assertion can distinguish which copy the internal scope actually ran and provide a focused check for behavior that the public contract cannot isolate. Supplying the input explicitly keeps that assertion independent of the test script's caller scope. [Pester `InModuleScope` parameters](https://pester.dev/docs/commands/InModuleScope)
+
+Selective removal in a suite-owned session can clear conflicting commands while keeping other modules in place. The process can still hold an assembly or a class definition imported earlier. In particular, an existing caller can keep constructing the old PowerShell class after a later import supplies commands that construct the new class with the same name. Command identity and type identity therefore require separate checks when the test relies on types. A fresh process establishes a new type-loading context. [Microsoft `Remove-Module` documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/remove-module?view=powershell-7.5) · [Microsoft class reloading guidance](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_classes?view=powershell-7.5#load-newly-changed-code-during-development)
 
 ---
 
