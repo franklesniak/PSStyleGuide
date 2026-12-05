@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-04
+- **Last Updated:** 2026-12-05
 - **Scope:** Explains the rationale, design philosophy, trade-offs, and historical context behind the rules in `STYLE_GUIDE.md`. That guide defines the normative rules explained here.
 - **Related:** [Style Guide](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -1890,9 +1890,11 @@ repository/
 
 GitHub Actions and Azure Pipelines consume different log command syntaxes. GitHub Actions workflow commands use forms such as `::notice`, `::warning`, and `::error` with comma-delimited properties and message data after `::`. Azure Pipelines logging commands use `##vso[task.logissue ...]` with semicolon-delimited properties. A command string that is valid for one host is ordinary log text to the other, so the selected syntax must follow the active host rather than a generic "CI" assumption.
 
-Host detection should be explicit and conservative. GitHub Actions can be identified with `GITHUB_ACTIONS=true`, and path translation often also needs `GITHUB_WORKSPACE`. Azure Pipelines can be identified with `TF_BUILD=True` and/or Azure Pipelines `SYSTEM_*` variables. If these signals are missing, ambiguous, or contradictory, plain PSScriptAnalyzer output is the safest result because it preserves the finding without pretending to create host-native annotations.
+Host detection should be explicit and conservative. GitHub Actions can be identified with `GITHUB_ACTIONS=true`, and path translation often also needs `GITHUB_WORKSPACE`. Azure Pipelines can be identified with `TF_BUILD=True` and/or Azure Pipelines `SYSTEM_*` variables. If these signals are missing, ambiguous, or contradictory, use host-neutral plain output. When writing the fallback to a CI log, render it safely for both CI hosts.
 
 Dynamic command fields must be escaped according to the selected host syntax before the command is written. GitHub Actions workflow-command properties and message data use percent-encoding rules such as `%25`, `%0D`, `%0A`, `%3A`, and `%2C` in the relevant command fields. Azure Pipelines logging commands use a different escaping contract, including `%AZP25`, `%0A`, `%0D`, `%3B`, and `%5D` for percent signs, newlines, carriage returns, semicolons, and closing brackets. Escaping must cover paths, line numbers, rule names, titles, and diagnostic messages because any one of those values can contain characters that corrupt the command.
+
+A CI runner can interpret portions of plain diagnostic output as commands. A line break in a displayed field can start a new physical log line. Fixed labels keep field values away from the start of a line, and encoding number signs keeps hash-prefixed command markers out of the displayed values. Apply these protections when rendering a copy for display. Doubling literal backslashes in the `\x23` example keeps existing escape-like text distinguishable from encoded number signs and doubles the separators in displayed Windows paths. File operations use the original path. Intentionally emitted annotations still need the active host’s command-field escaping. [GitHub Actions workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#about-workflow-commands) · [Azure Pipelines logging commands](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/logging-commands?view=azure-devops#how-logging-commands-work)
 
 File paths also need host-aware formatting. GitHub Actions workflow commands support a `file` property on `notice`, `warning`, and `error` commands, and GitHub examples use repository paths such as `app.js`. For GitHub Actions workflow commands, repository-relative paths are the safest portable form. Absolute paths under `GITHUB_WORKSPACE` may be normalized by the runner to workspace-relative paths, but paths outside the workspace should not be relied on for repository annotations. GitHub Checks API annotations use a required `path` value such as `assets/css/main.css`; this path should be repository-relative. Azure Pipelines logging-command guidance says file paths should be absolute, so `sourcepath` should be normalized to an absolute path before emitting `task.logissue`. PSScriptAnalyzer `DiagnosticRecord.ScriptPath` is the path of the analyzed file and may need translation before being emitted as a host-native diagnostic.
 
@@ -2035,6 +2037,16 @@ An outer assertion like `$arrResult.Count | Should -Be 1` confirms that the top-
 #### How pre-assertions strengthen Arrange-Act-Assert
 
 The Arrange-Act-Assert pattern structures a test into setup, execution, and verification phases. Defensive pre-assertions fit naturally at the beginning of the Assert phase as *structural guards* that validate the shape and size of the result before the test proceeds to verify specific values. This layered approach ensures that each assertion failure maps to a single, unambiguous cause: a structural guard failure means the output contract was violated at a structural level, while a value assertion failure means the structure was correct but a specific value was wrong. Without these guards, a single failure can be ambiguous—did the function return the wrong value, or did it return nothing at all?
+
+### Why Check Tests Against Deliberate Changes
+
+> For the actionable guidance, see [Checking Tests Against Deliberate Changes](STYLE_GUIDE.md#checking-tests-against-deliberate-changes) in the main guide.
+
+A passing baseline establishes the starting behavior. Comparing that baseline with one deliberate change at a time makes a new failure easier to attribute. Correct alternatives check the other side of the contract. A test that fails after a private rename or a permitted container change may depend on an implementation detail. Passing the alternatives provides evidence for the variations tried. Coverage of other valid implementations and undiscovered mistakes remains open.
+
+Distinct values and a real call chain make data-flow mistakes visible. An exact output check can expose a repeated column after the count check passes. Moving an item before a chained lookup exposes a positional assumption that the original arrangement could hide. An execution marker checks a different observable effect. A function can change the marker and still return the expected text. Checking the marker first reports that effect even when the returned text also differs.
+
+Two cases can both detect the same sampled mistakes. Either may look redundant while both are present. Removing both can lose all detection for those mistakes. Reviewing one removal at a time reveals that dependency, and reviewing the contract preserves cases that exercise boundaries, platform differences, error paths, or named examples outside the finite sample. A few targeted changes can supply this evidence without introducing a mutation framework, exhaustive score, or timing target.
 
 ### Asserting Successful Execution With Should -Not -Throw
 
