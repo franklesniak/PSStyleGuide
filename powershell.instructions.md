@@ -7,7 +7,7 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.41.20261205.0
+**Version:** 2.42.20261205.0
 
 ## Metadata
 
@@ -40,6 +40,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 - **[All]** Code **MUST** use 4 spaces for indentation, never tabs → [Indentation Rules](#indentation-rules)
 - **[All]** Opening braces **MUST** be placed on same line (OTBS) → [Brace Placement (OTBS)](#brace-placement-otbs)
+- **[All]** Projects using PSScriptAnalyzer to enforce this brace style **SHOULD** enable both brace rules with one-line block checks → [Brace Enforcement with PSScriptAnalyzer](#brace-enforcement-with-psscriptanalyzer)
 - **[All]** `catch`, `finally`, `else` **MUST** be on same line as closing brace → [Exception: catch, finally, and else Keywords](#exception-catch-finally-and-else-keywords)
 - **[All]** Code **MUST** use single space around operators, no extra alignment → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
 - **[All]** Operators **MUST NOT** be vertically aligned across multiple lines → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
@@ -221,7 +222,16 @@ Indentation **MUST** use four spaces for all logical blocks, including param dec
 
 ### Brace Placement (OTBS)
 
-Bracing **MUST** strictly adhere to the "One True Brace Style" (OTBS): opening braces **MUST** be placed at the end of the statement line, and closing braces **MUST** start on a new line, aligned with the opening statement. This applies universally to functions, conditionals, and most script blocks.
+Bracing **MUST** strictly adhere to the "One True Brace Style" (OTBS): opening braces **MUST** be placed at the end of the statement line, the body **MUST** begin on the next line, and closing braces **MUST** start on a new line, aligned with the opening statement. This applies to functions, conditionals, and most script blocks, including `switch` clause bodies and empty `trap` bodies.
+
+```powershell
+$strMode = 'Text'
+switch ($strMode) {
+    'Text' {
+        'Text mode'
+    }
+}
+```
 
 ### Exception: catch, finally, and else Keywords
 
@@ -253,7 +263,42 @@ Bracing **MUST** strictly adhere to the "One True Brace Style" (OTBS): opening b
 
 Whitespace **MUST** be used precisely to enhance clarity: a single space **MUST** surround operators (e.g., -gt, =, -and, -eq) and **MUST** follow commas in parameter lists or arrays, with no unnecessary spaces inside parentheses, brackets, or subexpressions. Line terminators **SHOULD** avoid semicolons entirely, as they are unnecessary and can complicate edits. Line continuation **SHOULD** eschew backticks, preferring natural breaks at operators, pipes, or commas where possible—though in v1.0-focused code, long lines (e.g., in comments or regex patterns) **MAY** be tolerated for completeness. Line lengths **SHOULD** aim for under 115 characters where practical, but verbose comments **MAY** exceed this; this is acceptable per flexible guidelines, as it prioritizes detailed explanations without sacrificing core code readability.
 
-Code **MUST** use **exactly one space** on either side of an operator (e.g., `=`, `-eq`). Code **MUST NOT** add extra whitespace to vertically align operators across multiple lines. This ensures compliance with standard PSScriptAnalyzer rules.
+Code **MUST** use **exactly one space** on either side of an operator (e.g., `=`, `-eq`). Code **MUST NOT** add extra whitespace to vertically align operators across multiple lines. An analyzer or formatter configured to align assignments can request extra spaces in a multiline hashtable.
+
+### Editor and Analyzer Settings
+
+PowerShell editor formatting and PSScriptAnalyzer are optional. Verify the effective settings and the resulting layout with the versions the project supports.
+
+#### Brace Enforcement with PSScriptAnalyzer
+
+**[All]** Projects using PSScriptAnalyzer to enforce this brace style **SHOULD** enable both `PSPlaceOpenBrace` and `PSPlaceCloseBrace` with `IgnoreOneLineBlock = $false`. Keep connected `else`, `elseif`, `catch` and `finally` on the preceding closing-brace line. Put a comment about an empty `trap` on a separate line or after its closing brace.
+
+Merge the entries below into the project's existing `Rules` table. Verify that the effective `IncludeRules` and `ExcludeRules` select both brace rules. Keep unrelated diagnostics, and follow [PSScriptAnalyzer Severity Filters and Parse Errors](#psscriptanalyzer-severity-filters-and-parse-errors). Check representative code for brace placement and alignment in addition to running the rules.
+
+For [operator spacing](#operator-spacing-and-alignment), disable `PSAlignAssignmentStatement` as shown or exclude it from the effective selection. Review existing assignments for extra spaces separately. Disabling the rule can leave existing padding in place.
+
+```powershell
+@{
+    Rules = @{
+        PSPlaceOpenBrace = @{
+            Enable = $true
+            OnSameLine = $true
+            NewLineAfter = $true
+            IgnoreOneLineBlock = $false
+        }
+        PSPlaceCloseBrace = @{
+            Enable = $true
+            NewLineAfter = $false
+            IgnoreOneLineBlock = $false
+        }
+        PSAlignAssignmentStatement = @{
+            Enable = $false
+        }
+    }
+}
+```
+
+<!-- rationale-anchor: brace-and-assignment-alignment-checks -->
 
 ### Multi-line Method Indentation
 
@@ -1927,11 +1972,12 @@ v1.0-targeted functions **MUST** use **two complementary v1.0-native suppression
 
 | Technique | Implementation | Purpose |
 | --- | --- | --- |
-| **`trap { }`** | Empty trap block at function scope | Catches **terminating errors** (e.g., type cast failures) and prevents script termination |
+| **`trap`** | Empty trap block at function scope | Catches **terminating errors** (e.g., type cast failures) and prevents script termination |
 | **`$global:ErrorActionPreference = 'SilentlyContinue'`** | Temporarily set before risky operation, restored immediately after | Suppresses **non-terminating error output** to host |
 
 ```powershell
-trap { }  # Intentional error suppression
+trap {
+}  # Intentional error suppression
 $objOriginalErrorActionPreference = $global:ErrorActionPreference
 $global:ErrorActionPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue
 # Risky operation here
@@ -1981,7 +2027,8 @@ Every type conversion or risky operation **MUST** follow this **exact atomic pat
 function Convert-Safely {
     param([ref]$ReferenceToOutput, [string]$InputTypeName)
 
-    trap { }  # Suppress termination
+    trap {
+    }  # Suppress termination
     $refBefore = Get-ReferenceToLastError
     $objOriginalErrorActionPreference = $global:ErrorActionPreference
     $global:ErrorActionPreference = 'SilentlyContinue'
