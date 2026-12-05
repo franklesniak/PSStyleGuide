@@ -7,7 +7,7 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.39.20261205.0
+**Version:** 2.40.20261205.0
 
 ## Metadata
 
@@ -198,6 +198,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Test `BeforeAll` dot-sourcing **MUST** use the `Split-Path` + `Join-Path` two-step pattern; multi-segment `Join-Path` forms **MUST NOT** be used → [Test File Dot-Sourcing Pattern](#test-file-dot-sourcing-pattern)
 - **[All]** Tests iterating a returned collection with `foreach` **MUST** assert non-emptiness before the loop → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
 - **[All]** Tests accessing specific indices of a returned collection **MUST** assert count before any indexed access → [Defensive Assertions Before Iteration and Indexing](#defensive-assertions-before-iteration-and-indexing)
+- **[All]** Tests for bug fixes or outside-input handling **SHOULD** reject relevant deliberate mistakes and accept meaningful correct alternatives where available. Review the contract before using a finite set of results to remove test cases → [Checking Tests Against Deliberate Changes](#checking-tests-against-deliberate-changes)
 - **[All]** Tests asserting that a call does not throw **MUST** use `{ ... } | Should -Not -Throw` and **MUST NOT** rely on `try/catch` plus negated assertions on exception text → [Asserting Successful Execution With Should -Not -Throw](#asserting-successful-execution-with-should--not--throw)
 - **[All]** Tests verifying mock invocations **MUST** use `Should -Invoke` or `Should -InvokeVerifiable`; `Assert-MockCalled` and `Assert-VerifiableMock` **MUST NOT** be used → [Mocking External Dependencies](#mocking-external-dependencies)
 - **[All]** For mock invocation counts, `-Times <N>` without `-Exactly` checks for at least N calls when N is positive. `-Times 0` checks for exactly zero. Use `-Exactly` when the contract requires an exact count → [Mocking External Dependencies](#mocking-external-dependencies)
@@ -3034,6 +3035,38 @@ $arrResult[0].Principals[1] | Should -Be 'userB'
 $arrResult[0].Principals.Count | Should -Be 1
 $arrResult[0].Principals[0] | Should -Be 'userA'
 ```
+
+---
+
+### Checking Tests Against Deliberate Changes
+
+**[All]** Tests for a bug fix or for code that handles outside input **SHOULD** be checked against small deliberate mistakes. Run the relevant tests on unchanged code first and record the result. They **SHOULD** pass. Record any preexisting failure separately. Count only new failures attributable to the deliberate change as detection evidence.
+
+In an isolated copy or disposable workspace, make one wrong change at a time and rerun the relevant tests. Choose mistakes that matter to the contract. Examples include removing escaping, selecting the wrong variable, skipping a first, middle, or last item, repeating an item, reversing the result, using each row's order instead of the requested order, looking up by position instead of name, and returning the requested spelling instead of the stored spelling. Include a real end-to-end chained call when the fix affects one.
+
+At least one test **SHOULD** fail for each behavior-breaking change. If a change produces no new attributable failure, add a test that distinguishes the incorrect behavior or explain how the change preserves the contract. Also try a meaningful correct alternative where available, such as a private-variable rename, a different container, or another implementation the contract permits. The relevant tests **SHOULD** pass for these alternatives. Disposable copies containing deliberate mistakes **MUST NOT** be committed. Keep the approved regression tests and the record of the checks.
+
+Record which cases detect each attempted change. A case with no unique detection is a removal candidate only for that finite sample. Review its role in documented examples, boundaries, platform behavior, and error paths, including mistakes the sample omitted. Keep a case with a short reason when it protects a distinct contract or explains a named input. Remove eligible cases one at a time. After each removal, rerun the tests, verify that every previously detected behavior-breaking change still fails a test, and recheck the correct alternatives. Review any copied `-ForEach` or `-TestCases` list for the coverage its new test needs.
+
+A test that checks whether input executes **SHOULD** assert an independent execution marker before dependent value comparisons. Establish any precondition needed to read the marker and restore its prior state even if an assertion fails. Preserve applicable [defensive assertions](#defensive-assertions-before-iteration-and-indexing) for count, non-emptiness, and property presence.
+
+In this Pester 6.2.0 fragment, the illustrative `Get-DisplayName` is the function under test. It must return the supplied name as literal text. Run the fragment in a disposable session with `$global:objGuideMarker` absent at entry. The fragment owns that marker name and removes it in `finally`. If adapting the fragment to a session with existing state, preserve and restore that state. A literal result leaves the marker at `0` and matches the supplied name exactly. A change to the marker fails the first assertion, even if the returned text is correct.
+
+```powershell
+It 'Keeps a subexpression name as text' {
+    $global:objGuideMarker = [pscustomobject]@{ Value = 0 }
+    try {
+        $strName = '$($global:objGuideMarker.Value = 1)'
+        $strResult = Get-DisplayName -Name $strName
+        $global:objGuideMarker.Value | Should -Be 0
+        $strResult | Should -BeExactly $strName
+    } finally {
+        Remove-Variable -Name objGuideMarker -Scope Global -ErrorAction SilentlyContinue
+    }
+}
+```
+
+<!-- rationale-anchor: why-check-tests-against-deliberate-changes -->
 
 ---
 
