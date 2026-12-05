@@ -5,7 +5,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.44.20261205.0
+**Version:** 2.45.20261205.0
 
 ## Metadata
 
@@ -41,6 +41,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** `catch`, `finally`, `else` **MUST** be on same line as closing brace → [Exception: catch, finally, and else Keywords](#exception-catch-finally-and-else-keywords)
 - **[All]** Code **MUST** use single space around operators, no extra alignment → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
 - **[All]** Operators **MUST NOT** be vertically aligned across multiple lines → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
+- **[All]** Lines **SHOULD NOT** exceed 114 characters, including indentation → [Line Length and Wrapping](#line-length-and-wrapping)
 - **[All]** Multi-line method parameters **MUST** have extra indentation → [Multi-line Method Indentation](#multi-line-method-indentation)
 - **[All]** Blank lines **SHOULD** be used sparingly: two around functions, one within → [Blank Line Usage](#blank-line-usage)
 - **[All]** Blank lines **MUST NOT** contain any whitespace (spaces or tabs) → [Blank Line Usage](#blank-line-usage)
@@ -253,13 +254,65 @@ Bracing **MUST** strictly adhere to the "One True Brace Style" (OTBS): opening b
 
 ### Operator Spacing and Alignment
 
-Whitespace **MUST** be used precisely to enhance clarity: a single space **MUST** surround operators (e.g., -gt, =, -and, -eq) and **MUST** follow commas in parameter lists or arrays, with no unnecessary spaces inside parentheses, brackets, or subexpressions. Line terminators **SHOULD** avoid semicolons entirely, as they are unnecessary and can complicate edits. Line continuation **SHOULD** eschew backticks, preferring natural breaks at operators, pipes, or commas where possible—though in v1.0-focused code, long lines (e.g., in comments or regex patterns) **MAY** be tolerated for completeness. Line lengths **SHOULD** aim for under 115 characters where practical, but verbose comments **MAY** exceed this; this is acceptable per flexible guidelines, as it prioritizes detailed explanations without sacrificing core code readability.
+Whitespace **MUST** be used precisely to enhance clarity: a single space **MUST** surround operators (e.g., -gt, =, -and, -eq) and **MUST** follow commas in parameter lists or arrays, with no unnecessary spaces inside parentheses, brackets, or subexpressions. Line terminators **SHOULD** avoid semicolons entirely, as they are unnecessary and can complicate edits.
 
 Code **MUST** use **exactly one space** on either side of an operator (e.g., `=`, `-eq`). Code **MUST NOT** add extra whitespace to vertically align operators across multiple lines. This ensures compliance with standard PSScriptAnalyzer rules.
 
+### Line Length and Wrapping
+
+Lines **SHOULD NOT** exceed 114 characters, including indentation. The recommendation counts source characters. A line of 115 characters is the first beyond the recommendation. Terminal display width can vary. Projects that use the optional PSScriptAnalyzer long-line check **SHOULD** enable and select `PSAvoidLongLines` with `MaximumLineLength = 114`.
+
+Keep a statement on one line when it fits and remains clear. Split a fitting statement when separate lines make a collection, pipeline, or logical grouping easier to read. Wrap ordinary comments and help text where practical. A line **MAY** exceed 114 characters when splitting one item would impair its use, such as a URL, a necessary literal or regular expression, or a copyable example command. Apply the exception to that item. The optional check can report a line that qualifies for the exception.
+
+Prefer a syntactically valid break after a binary operator, pipe, comma, assignment operator, or opening delimiter such as `(`, `@(`, or `@{`. A break after an operator or comma takes the place of the following space. Line continuation **SHOULD NOT** use backticks. Keep each token intact and preserve the expression's meaning. Use syntax supported by the declared PowerShell target.
+
+Use four spaces per indentation level and retain the rules for arrays, hashtables, and nested blocks.
+
+- After a binary operator or bare assignment, keep the continuation at the statement's indentation. Inside an open parenthesis, keep the indentation set by that parenthesis.
+- After an opening parenthesis, indent the contents one level.
+- After the first pipeline break, indent one level and keep successive stages at that level.
+- For multiline method calls, follow [Multi-line Method Indentation](#multi-line-method-indentation), including the additional level for a script block.
+
+The continuation examples target Windows PowerShell 5.1 and PowerShell 7. The assignments below capture `12`, `'example'`, `12`, and `'a'`, in order.
+
+```powershell
+$intTotal = 10 +
+2
+
+$strName =
+'example'
+
+$intGrouped = (
+    10 + 2
+)
+
+$strFirst = @('b', 'a') |
+    Sort-Object |
+    Select-Object -First 1
+```
+
+This array fits on one line. Separate lines make the elements easier to scan.
+
+```powershell
+$arrLabels = @(
+    'source'
+    'target'
+)
+```
+
+Wrap ordinary prose at a word boundary. Keep an indivisible URL on one line so readers can copy it.
+
+```powershell
+# This ordinary help comment explains how to validate source layout.
+# It can be split at a word boundary without changing meaning.
+# https://github.com/franklesniak/PSStyleGuide/blob/89f6073b58dce99099c81ce103ed0620aba5b36c/docs/dependency-maintenance.md
+```
+
+<!-- rationale-anchor: line-length-and-wrapping-rationale -->
+
 ### Multi-line Method Indentation
 
-When a method call (like `.Add()`) is wrapped (e.g., in a `[void]` cast) and its parameter is a multi-line script block (like a hashtable or `[pscustomobject]`), an **additional** level of indentation **MUST** be used for the contents of that script block.
+Indent wrapped method arguments one level inside the call. The contents of a multiline script block or hashtable passed as an argument **MUST** use one additional indentation level. In the following examples, the cast's parentheses and the method call each add one level. The hashtable entries and the script-block body add a third level.
 
 ```powershell
 [void]($list.Add(
@@ -269,6 +322,14 @@ When a method call (like `.Add()`) is wrapped (e.g., in a `[void]` cast) and its
             # 2. For the .Add() method
             # 3. For the [pscustomobject]@{...} block
             Key = $Value
+        }
+    ))
+```
+
+```powershell
+[void]($objList.Add(
+        {
+            'block-result'
         }
     ))
 ```
