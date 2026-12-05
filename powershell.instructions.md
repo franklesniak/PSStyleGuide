@@ -7,13 +7,13 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.38.20261204.1
+**Version:** 2.39.20261205.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-04
+- **Last Updated:** 2026-12-05
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -203,7 +203,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** For mock invocation counts, `-Times <N>` without `-Exactly` checks for at least N calls when N is positive. `-Times 0` checks for exactly zero. Use `-Exactly` when the contract requires an exact count → [Mocking External Dependencies](#mocking-external-dependencies)
 - **[All]** When code under test passes a composed query, command, or request string to a mock, at least one test **SHOULD** assert the string's required structure; negated checks **MUST NOT** be the only contract assertion → [Asserting Query and Command Strings Sent to Mocks](#asserting-query-and-command-strings-sent-to-mocks)
 - **[All]** PSScriptAnalyzer CI integrations that emit host-native diagnostics **MUST** use the active CI host's command format → [PSScriptAnalyzer CI Diagnostic Output](#psscriptanalyzer-ci-diagnostic-output)
-- **[All]** Host-neutral, local, and interactive PSScriptAnalyzer runs **SHOULD** use plain output; ambiguous, missing, or contradictory host detection **MUST** fall back to plain output → [PSScriptAnalyzer CI Diagnostic Output](#psscriptanalyzer-ci-diagnostic-output)
+- **[All]** Host-neutral, local, and interactive PSScriptAnalyzer runs **SHOULD** use plain output. Ambiguous, missing, or contradictory host detection **MUST** fall back to plain output. Plain diagnostics in CI logs **MUST** follow the plain diagnostic requirements → [PSScriptAnalyzer CI Diagnostic Output](#psscriptanalyzer-ci-diagnostic-output)
 - **[All]** A PSScriptAnalyzer severity filter that feeds a CI gate **MUST** include `ParseError`, unless the gate separately parses every input and fails on parse errors → [PSScriptAnalyzer Severity Filters and Parse Errors](#psscriptanalyzer-severity-filters-and-parse-errors)
 - **[All]** A PSScriptAnalyzer settings file **MUST NOT** enable or configure a rule whose severity its `Severity` filter leaves out → [PSScriptAnalyzer Severity Filters and Parse Errors](#psscriptanalyzer-severity-filters-and-parse-errors)
 - **[All]** CI Pester discovery and execution **MUST** be scoped to the project-owned `tests/` tree or documented test root, not the repository root → [Running Pester Tests](#running-pester-tests)
@@ -3483,7 +3483,9 @@ When a PSScriptAnalyzer CI integration emits host-native diagnostics in addition
 
 When a command string includes dynamic values such as file paths, line numbers, rule names, messages, or titles, those values **MUST** be formatted, escaped, or encoded according to the active host's command syntax before they are written to the log. File paths **SHOULD** be emitted in the form the active host expects so that diagnostics resolve to the correct file.
 
-Host-neutral, local, and interactive runs **SHOULD** use plain PSScriptAnalyzer output unless the active CI host is explicitly known. If host detection is ambiguous, missing, or contradictory, the integration **MUST** use plain PSScriptAnalyzer output and **MUST NOT** emit host-native diagnostic commands.
+When a PSScriptAnalyzer integration writes a plain diagnostic to a CI log, it **MUST** keep each dynamic value on one physical log line, encode every number sign in the displayed value, and put fixed, non-whitespace diagnostic text before each dynamic value on that line. For example, double each literal backslash before writing each number sign as `\x23`. Apply these requirements to plain diagnostics alongside native annotations and to plain fallback output. Preserve the original diagnostic record, the exact path used for file access, and the existing severity and exit behavior.
+
+Host-neutral, local, and interactive runs **SHOULD** use plain diagnostic output unless the active CI host is explicitly known. If host detection is ambiguous, missing, or contradictory, the integration **MUST** use plain diagnostic output and **MUST NOT** emit host-native diagnostic commands. When the fallback is written to a CI log, it **MUST** meet the plain diagnostic requirements above and be safe for both GitHub Actions and Azure Pipelines.
 
 ---
 
