@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.38.20261204.0
+**Version:** 2.38.20261204.1
 
 ## Metadata
 
@@ -2826,6 +2826,32 @@ Write-Verbose -Message ('PrincipalKey: ' + $PrincipalKey)
 # Compliant - logs whether the value is present (boolean)
 Write-Verbose -Message ('PrincipalKey present: {0}' -f ($null -ne $PrincipalKey))
 ```
+
+Code **MUST NOT** emit file-path components that expose these values. The same rule applies to local paths and opt-in diagnostics. For example, the temporary directory returned by `[System.IO.Path]::GetTempPath()` can include a user account name. Code **MAY** display a full path when all displayed components satisfy this rule.
+
+For routine messages, code **SHOULD** use a verified non-sensitive root-relative label, a stable non-sensitive task identifier, a placeholder for a sensitive root such as `<UserProfile>`, or other non-sensitive metadata. Check every component that remains after shortening a path or replacing its root. Use a generic message about the operation when no suitable label is available.
+
+Select or redact the displayed value when constructing the diagnostic. Keep the exact original path for file access and path identity. Preserve the operation's result and error classification. Use safe error context, such as the operation and a non-sensitive error category. Keep omitted data out of error records, command text, generated command lines, and their properties when including them in diagnostics. Apply required terminal or host-control escaping separately. Literal encoding and control-character escaping leave the sensitivity of the underlying value unchanged.
+
+**Non-Compliant** when the temporary root contains an account name:
+
+```powershell
+Write-Verbose -Message ('Working folder: {0}' -f $strTemporaryRootPath)
+```
+
+**Compliant** with a work-item label already verified as non-sensitive:
+
+```powershell
+Write-Verbose -Message ('Preparing work item: {0}' -f $strNonSensitiveWorkItemLabel)
+```
+
+**Compliant** when no suitable label is available:
+
+```powershell
+Write-Debug -Message 'Preparing the temporary workspace.'
+```
+
+In both compliant cases, pass the original `$strTemporaryRootPath` to the filesystem operation. See [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths).
 
 ### Performance-Sensitive `Write-Verbose` / `Write-Debug` in Hot Paths
 
