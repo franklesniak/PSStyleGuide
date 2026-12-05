@@ -1,4 +1,5 @@
 #Requires -Version 5.1
+
 # .SYNOPSIS
 # Exercises actual generation and focused composition/publication controls.
 #
@@ -14,6 +15,18 @@
 # ./.github/workflows/Test-StyleGuideGenerator.ps1
 #
 # # Runs the focused suite on the current supported host.
+# # The success message is one line, shown here across two lines:
+# # Generator tests passed: <count> assertions; edition=<edition>; version=<version>;
+# # executable=<path>; storage=not-required; image=<image OS>/<image version>.
+#
+# .EXAMPLE
+# ./.github/workflows/Test-StyleGuideGenerator.ps1 -ExpectedHost LinuxPowerShell7
+#
+# # Run from the repository root on Linux PowerShell 7. The repository and
+# # temporary storage must both use native ext4. The success message is one
+# # line, shown here across two lines:
+# # Generator tests passed: <count> assertions; edition=Core; version=<version>;
+# # executable=<path>; storage=ext4; image=<image OS>/<image version>.
 #
 # .INPUTS
 # None. Pipeline input is not supported.
@@ -22,7 +35,7 @@
 # System.String. A final summary; a failed assertion terminates the script.
 #
 # .NOTES
-# All parameters are named. Version: 1.1.20261201.0
+# All parameters are named. Version: 1.1.20261205.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
 param (
@@ -79,9 +92,16 @@ function Assert-GeneratorCondition {
     # Fixed diagnostic describing the violated expectation.
     #
     # .EXAMPLE
-    # Assert-GeneratorCondition -Condition ($intExit -eq 0) -Label 'native exit'
+    # Assert-GeneratorCondition -Condition $true -Label 'expected condition'
     #
-    # # Terminates if the native command failed.
+    # # In the generator test fixture, increments the assertion count
+    # # and emits no object.
+    #
+    # .EXAMPLE
+    # Assert-GeneratorCondition -Condition $false -Label 'expected condition'
+    #
+    # # Throws generator-test: expected condition and does not count
+    # # the failed assertion.
     #
     # .INPUTS
     # None. Pipeline input is not supported.
@@ -93,7 +113,7 @@ function Assert-GeneratorCondition {
     # PRIVATE/INTERNAL HELPER - Not public API. Parameters, return shape and
     # positional contract may change without notice. All parameters are named.
     #
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261205.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param ([bool]$Condition, [string]$Label)
@@ -125,7 +145,15 @@ function Invoke-GeneratorFixture {
     # .EXAMPLE
     # $objRun = Invoke-GeneratorFixture -Root $strFixture
     #
-    # # Returns ExitCode and Result without converting failure into success.
+    # # In the generator test, strFixture names a disposable repository.
+    # # For valid generator output, objRun holds the native ExitCode, parsed
+    # # Result, and separate StandardOutput and StandardError strings.
+    #
+    # .EXAMPLE
+    # $objProbe = Invoke-GeneratorFixture -Root $strFixture -UnexpectedNamedArgument
+    #
+    # # The fixture passes the fixed unsupported argument to the generator.
+    # # objProbe preserves the native status and both raw streams. Result is null.
     #
     # .INPUTS
     # None. Pipeline input is not supported.
@@ -139,7 +167,7 @@ function Invoke-GeneratorFixture {
     # PRIVATE/INTERNAL HELPER - Not public API. Parameters, return shape and
     # positional contract may change without notice. All parameters are named.
     #
-    # Version: 1.1.20261130.0
+    # Version: 1.1.20261205.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param ([string]$Root, [switch]$ExplainCompositionFailure, [switch]$UnexpectedNamedArgument)
@@ -199,7 +227,15 @@ function Assert-GeneratorByteSequence {
     # .EXAMPLE
     # Assert-GeneratorByteSequence -Root $strFixture -Golden $hashtableGolden
     #
-    # # Rejects any output-byte drift.
+    # # In the generator test, strFixture is disposable and hashtableGolden
+    # # contains the four independently captured artifact byte arrays.
+    # # When they match the fixture output, emits no object.
+    #
+    # .EXAMPLE
+    # Assert-GeneratorByteSequence -Root $strFixture -Golden @{}
+    #
+    # # Throws generator-test: golden cardinality before reading artifacts.
+    # # The golden map must contain four entries.
     #
     # .INPUTS
     # None. Pipeline input is not supported.
@@ -211,7 +247,7 @@ function Assert-GeneratorByteSequence {
     # PRIVATE/INTERNAL HELPER - Not public API. Parameters, return shape and
     # positional contract may change without notice. All parameters are named.
     #
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261205.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param ([string]$Root, [hashtable]$Golden)

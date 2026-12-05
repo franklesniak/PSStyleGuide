@@ -5,7 +5,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.42.20261205.0
+**Version:** 2.44.20261205.0
 
 ## Metadata
 
@@ -134,6 +134,8 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Polymorphic parameters (multiple incompatible types) **SHOULD** be left un-typed or [object] → [Parameter Block Design: Detailed Analysis](#parameter-block-design-detailed-analysis)
 - **[All]** [ref] **MUST** be used exclusively for output requiring write-back to caller scope → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
 - **[All]** [ref] **MUST NOT** be used for complex objects that don't need modification → [Input/Output Contract: Reference Parameters](#inputoutput-contract-reference-parameters)
+- **[All]** Functions **SHOULD NOT** change caller-owned objects unless mutation is their documented purpose. Keep incidental metadata in an owned result or working structure → [Caller-Owned Objects and Derived Metadata](#caller-owned-objects-and-derived-metadata)
+- **[All]** A function that performs documented in-place mutation **MUST** state in its comment-based help what it changes, how it handles collisions, and what happens on repeated calls → [Caller-Owned Objects and Derived Metadata](#caller-owned-objects-and-derived-metadata)
 - **[Modern]** When code creates a long-lived closure, it **SHOULD** do so in a narrow child scope that contains only the application state the closure needs. Code **SHOULD** avoid a closure per item in a large collection when a parameterized operation or shared immutable capture preserves behavior and lifetime → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
 - **[Modern]** Code **MUST NOT** share a mutable capture when each item needs independent state. Code **MUST NOT** parse or evaluate PowerShell source text in place of a closure solely to reduce the number of closures → [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
 
@@ -182,6 +184,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Code **MUST NOT** grow PowerShell arrays with `+=` inside accumulation loops; use `System.Collections.Generic.List[T]` when an in-memory collection is required → [.NET Interop Patterns: Safe and Documented](#net-interop-patterns-safe-and-documented)
 - **[All]** String comparisons for identity, deduplication, or lookup **MUST** use an explicit comparison when the comparison rule affects results; **MUST NOT** rely on PowerShell defaults. Preserve the intended-case-insensitivity exemption and use the exact-comparison examples and target-version conditions in [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity).
 - **[All]** Sorted output from distinct string keys **MUST** use a total order consistent with the consumer's comparison contract. Use a deterministic tie-breaker for distinct keys the primary comparison treats as equal. See [Ordering Distinct String Keys](#ordering-distinct-string-keys).
+- **[All]** Code **MUST** use literal matching for a single non-path member or property name. Prefer a literal API or a validated expression. For pattern-only consumers, verify that escaping preserves the intended comparison. → [Literal Non-Path Names](#literal-non-path-names)
 
 ### Testing (Quick Reference)
 
@@ -1412,6 +1415,39 @@ Functions **MUST** use **`[ref]` parameters** to return complex data only when w
 ```
 
 [ref] **SHOULD NOT** be used for passing complex objects that do not require modification, as PowerShell passes object references by default.
+
+---
+
+### Caller-Owned Objects and Derived Metadata
+
+**[All]** A function **SHOULD NOT** change state the caller can see in a caller-owned input unless that mutation is part of its documented purpose. This includes adding, replacing, changing, or removing members or collection entries and changing shared objects reached through the input. The rule applies to ordinary object parameters and to pipeline input on targets that support it. A function **SHOULD** keep incidental metadata in a result or working structure it owns, or use a copy appropriate to the operation. A wrapper owns its new members and can still hold a reference to the caller's object. A shallow copy can share nested objects with the input. Edits through a shared reference can reach caller data. Copy the fields the function needs to change. A deep copy is optional.
+
+A function whose purpose includes in-place mutation **MUST** state in its comment-based help what it changes, how it handles collisions, and what happens on repeated calls. Repeated calls **SHOULD** behave predictably. The contract can preserve an existing member, deliberately replace it, or report a clear error. Use `Add-Member -Force` only when the contract authorizes replacement. For inputs that `Add-Member` extends in place, `-PassThru` emits the extended object and the caller's reference still sees the change.
+
+Choose how to associate metadata with the input. One wrapper per input occurrence preserves duplicates and stream order. A reference-identity map keeps one entry per distinct instance. A value-keyed map can share one entry across equal values. An ordinary hashtable with object keys can combine distinct instances whose equality and hash codes agree. When the contract requires reference identity, use a reference-aware mechanism on the declared runtime target. On targets that support `[object]::ReferenceEquals`, a small index can scan reference-type keys with that method when PowerShell passes the references you intend to compare. PowerShell can unwrap distinct `PSObject` wrappers to the same underlying object when it calls this method. If wrapper identity is part of the contract, use a comparison that receives the wrapper references. Follow [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity) when using string keys.
+
+**Compliant example.** This PowerShell 3 or later fragment streams one new result for each input occurrence. For an item with `Name = 'Ada'` and `Key = 'caller-value'`, the result has `DerivedKey = 'Ada'` and its `InputObject` field refers to the item, which keeps its original `Key`.
+
+```powershell
+foreach ($objItem in $arrInput) {
+    [pscustomobject]@{
+        InputObject = $objItem
+        DerivedKey = $objItem.Name
+    }
+}
+```
+
+**Non-compliant example.** This PowerShell 3 or later fragment puts the helper `Key` on the caller's custom object. A second call with the same object reports a duplicate if the first call added the property. With `-Force`, the first call can replace a caller's existing `Key`.
+
+```powershell
+foreach ($objItem in $arrInput) {
+    $objItem | Add-Member -NotePropertyName Key -NotePropertyValue $objItem.Name
+}
+```
+
+For older targets, construct the owned object with syntax and APIs the target supports and retain its existing output conventions. PowerShell v1.0 functions retain their [status-code](#return-semantics-explicit-status-codes) and [reference-output](#inputoutput-contract-reference-parameters) conventions.
+
+<!-- rationale-anchor: caller-owned-objects-and-derived-metadata-rationale -->
 
 ---
 
@@ -4138,6 +4174,83 @@ Remove-Item -Path 'C:\Temp\*.tmp' -Force
 ```
 
 **[All] On Windows, `GetFullPath` and FileSystem provider path operations can normalize trailing periods or spaces; for example, `dir.` can address `dir`.** Code that walks a directory tree **MUST** build each relative path from the original listed entry names. Before passing the joined path to a provider cmdlet or a .NET file API, code **MUST** apply the [Windows component checks](#path-and-scope-handling) to each listed name in its original form, including the check for a trailing period or space. Report an unsafe listed name using its original spelling.
+
+### Literal Non-Path Names
+
+**[All]** Code **MUST** use literal matching when a non-path name identifies one member or property. Code **SHOULD** use an exact-name API such as `$objRow.PSObject.Members[$strName]`. A replacement lookup **MUST** cover the member kinds the contract requires. Use `Properties` when the contract is limited to properties. For a contract that also covers methods, use `Members`. Preserve the intended comparison behavior when replacing pattern matching. See [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity).
+
+For the `-Property` forms below, code **SHOULD** read the named property in an expression and **MUST NOT** rely on `WildcardPattern.Escape()`. With `Select-Object`, code **SHOULD** preserve the output property name and **MUST** supply a `[string]` when it uses the `Name` entry. A `Compare-Object` or `Group-Object` calculated-property hashtable **MUST** contain only `Expression`. `Measure-Object` does not accept a calculated-property hashtable. For Windows PowerShell 5.1, measure the selected values with `Measure-Object`. On PowerShell 7 with scriptblock-property support, `Measure-Object` can also take a scriptblock. Use the scriptblock directly for that form.
+
+Each retained expression **MUST** keep its own intended name. Capture it in a narrow child scope as described in [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures). Cast a `Select-Object` calculated property's `Name` to `[string]` when it comes from wrapped metadata.
+
+For literal names passed to `Get-Variable -Name`, `Get-Command -Name` or `-like`, code **SHOULD** use a supported literal lookup or equality comparison that fits the contract. When a consumer requires a wildcard pattern, code **SHOULD** use `[System.Management.Automation.WildcardPattern]::Escape()` only after verifying that the consumer and runtime preserve the intended literal characters and comparison. Include backticks in that verification when names can contain them. Keep intentional wildcard patterns and any applicable filesystem-specific rules.
+
+The **[All]** rule applies on every target. Use only APIs available on the declared target runtime.
+
+**Compliant examples for Windows PowerShell 5.1 and PowerShell 7.** A row with `Price[USD] = 1` and `PriceU = 2` has a literal `Price[USD]` property with value `1`.
+
+```powershell
+$strName = 'Price[USD]'
+$objMember = $objRow.PSObject.Members[$strName]
+$arrSelected = @(
+    $arrRows | Select-Object -Property @{
+        Name = [string]$strName
+        Expression = {
+            $_.$strName
+        }
+    }
+)
+$arrDifferences = @(
+    Compare-Object -ReferenceObject $arrLeft -DifferenceObject $arrRight -Property @{
+        Expression = {
+            $_.$strName
+        }
+    }
+)
+$arrGroups = @(
+    $arrRows | Group-Object -Property @{
+        Expression = {
+            $_.$strName
+        }
+    }
+)
+$objSum = $arrRows | ForEach-Object {
+    $_.$strName
+} | Measure-Object -Sum
+```
+
+**PowerShell 7 scriptblock-property example.**
+
+```powershell
+$objSum = $arrRows | Measure-Object -Property {
+    $_.$strName
+} -Sum
+```
+
+**Non-compliant example.** When the name is literal, `Get-Member -Name` can match the decoy `PriceU`.
+
+```powershell
+$objMember = $objRow | Get-Member -Name $strName
+```
+
+**Compliant retained selectors for Windows PowerShell 5.1 and PowerShell 7.** The two expressions keep their own names even when selection happens after the loop.
+
+```powershell
+$arrSelectors = foreach ($strPropertyName in @('Price[USD]', 'PriceU')) {
+    & {
+        $strCapturedName = [string]$strPropertyName
+        @{
+            Name = $strCapturedName
+            Expression = {
+                $_.$strCapturedName
+            }.GetNewClosure()
+        }
+    }
+}
+$objSelected = $objRow | Select-Object -Property $arrSelectors
+```
+
+<!-- rationale-anchor: literal-non-path-names-rationale -->
 
 ### Symlink Targets and Repository Containment
 
