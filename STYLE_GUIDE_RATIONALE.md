@@ -16,6 +16,7 @@ This companion document preserves the extended rationale, design philosophy, and
 - [Applicability and Portability Rationale](#applicability-and-portability-rationale)
   - [Applicability and Portability](#applicability-and-portability)
 - [Code Layout and Formatting Rationale](#code-layout-and-formatting-rationale)
+  - [Line Length and Wrapping Rationale](#line-length-and-wrapping-rationale)
   - [File Encoding](#file-encoding)
   - [Programmatic File Writing Encoding](#programmatic-file-writing-encoding)
   - [Line Endings for Byte-Exact Text Artifacts](#line-endings-for-byte-exact-text-artifacts)
@@ -40,6 +41,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Overview of Function Architecture](#overview-of-function-architecture)
   - [Advanced Feature Emulation (v1.0-Native)](#advanced-feature-emulation-v10-native)
   - [Options for Return Mechanism: Comparison](#options-for-return-mechanism-comparison)
+  - [Caller-Owned Objects and Derived Metadata Rationale](#caller-owned-objects-and-derived-metadata-rationale)
   - [Enforcing Subset-Only Positional Contracts in Modern Functions](#enforcing-subset-only-positional-contracts-in-modern-functions)
   - [One Positional Write Cmdlet Message/Payload Argument](#one-positional-write-cmdlet-messagepayload-argument)
   - [ValidateRange for Constrained Numeric Parameters](#validaterange-for-constrained-numeric-parameters)
@@ -72,6 +74,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Summary: Performance, Security, and Holistic Design](#summary-performance-security-and-holistic-design)
   - [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
   - [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths)
+  - [Literal Non-Path Names Rationale](#literal-non-path-names-rationale)
   - [Windows Component and Listed-Name Checks](#windows-component-and-listed-name-checks)
   - [Symlink Targets and Repository Containment](#symlink-targets-and-repository-containment)
   - [Resolving Paths for .NET Static Methods](#resolving-paths-for-net-static-methods)
@@ -109,6 +112,16 @@ Applicable instructions normally accumulate: matching or complementary rules can
 ## Code Layout and Formatting Rationale
 
 > For the formatting rules themselves, see [Code Layout and Formatting](STYLE_GUIDE.md#code-layout-and-formatting) in the main guide.
+
+### Line Length and Wrapping Rationale
+
+> For the actionable rule, see [Line Length and Wrapping](STYLE_GUIDE.md#line-length-and-wrapping) in the main guide.
+
+Including indentation makes the count reproducible from the source. In PSScriptAnalyzer 1.24.0, `PSAvoidLongLines` measures the .NET string length in UTF-16 code units. The measured length can differ from the display width and from the number of visible characters. With the rule enabled and `MaximumLineLength = 114`, lines of 113 and 114 ASCII characters passed and lines of 115 and 116 produced diagnostics. A diagnostic can identify a line for review even when keeping a copyable item intact justifies the extra length. [PSScriptAnalyzer 1.24.0 long-line rule](https://raw.githubusercontent.com/PowerShell/PSScriptAnalyzer/1.24.0/Rules/AvoidLongLines.cs)
+
+Indentation shows how a continuation fits into the surrounding syntax. A binary operator or bare assignment leaves the statement at its current level. Parentheses introduce a level for their contents. Giving the rest of a pipeline one common level shows that its stages belong together. A multiline method argument can add a block of its own.
+
+On Windows PowerShell 5.1 and PowerShell 7, PSScriptAnalyzer 1.24.0's OTBS preset preserved the examples' continuation indentation. Its enabled `PSUseConsistentIndentation` rule used `Kind = 'space'`, `IndentationSize = 4`, and `PipelineIndentation = 'IncreaseIndentationForFirstPipeline'`. The preset leaves `PSAvoidLongLines` out of its selected rules. Enabling and selecting it at 114 alongside the same indentation settings preserved the continuation layout and still reported the over-limit URL. [PSScriptAnalyzer 1.24.0 OTBS preset](https://raw.githubusercontent.com/PowerShell/PSScriptAnalyzer/1.24.0/Engine/Settings/CodeFormattingOTBS.psd1)
 
 ### File Encoding
 
@@ -453,6 +466,18 @@ The use of explicit `return` vs. implicit output represents a **philosophical ch
 | **Implicit output (modern)** | • Pipeline composable • Concise | • Risk of extra objects • Requires v2.0+ for safety |
 
 **Conclusion**: The explicit `return` pattern is **correct and optimal** for v1.0-targeted, non-pipeline tools.
+
+---
+
+### Caller-Owned Objects and Derived Metadata Rationale
+
+> For the corresponding normative rule, see [Caller-Owned Objects and Derived Metadata](STYLE_GUIDE.md#caller-owned-objects-and-derived-metadata) in the main guide.
+
+An ordinary parameter or pipeline input can give the function and the caller references to the same object. Adding a helper property can therefore change what the caller sees. Reusing the input can cause a duplicate-member error on a later call, and forcing replacement can overwrite caller data on the first call. An in-place mutator's help lets callers account for both effects before reusing an object. [Add-Member](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/add-member?view=powershell-7.5)
+
+The wrapper gives the derived value its own field. `InputObject` still refers to the caller's object. A shallow copy likewise shares any nested references it copies. For example, if the input contains a mutable list, changing that list through the wrapper or shallow copy changes the list seen by the caller. Copy the list if the function needs to edit it, and copy any mutable elements that the edit will reach. A retained wrapper keeps its input reachable while its `InputObject` reference is live. A result that needs only the derived scalar can omit that reference.
+
+The association determines whether metadata is shared. Given two distinct objects that compare equal, followed by the first object again, per-occurrence wrappers produce three results in input order. A reference-identity index has two entries and reuses the first entry when it sees the first object again. A value-keyed index can have one entry for all three occurrences. An ordinary hashtable can combine distinct objects that have the same hash and compare equal. `[object]::ReferenceEquals` compares the references it receives. PowerShell can unwrap `PSObject` arguments before passing them to the method. Two `Add-Member -PassThru` results can share an underlying object and carry different members. A direct call can report that their references match. For an index keyed by wrapper identity, verify that both stored and lookup keys reach the comparison as wrapper references. Each scan can examine all stored references, so it is suitable for a small index. [Hashtable](https://learn.microsoft.com/en-us/dotnet/api/system.collections.hashtable?view=net-10.0) · [Object.ReferenceEquals](https://learn.microsoft.com/en-us/dotnet/api/system.object.referenceequals)
 
 ---
 
@@ -1066,6 +1091,16 @@ The path must be resolved to an absolute filesystem path via `$ExecutionContext.
 For *file* creation with wildcard-safe semantics, the corresponding .NET API is `[System.IO.File]::Create()` or `[System.IO.StreamWriter]`, but that case is not covered by this rule. The directory-creation guidance is separated because it is the most common scenario where `New-Item -ItemType Directory` would otherwise be the idiomatic choice.
 
 ---
+
+### Literal Non-Path Names Rationale
+
+> For the actionable rule, see [Literal Non-Path Names](STYLE_GUIDE.md#literal-non-path-names) in the main guide.
+
+The member named `Price[USD]` and the member named `PriceU` are distinct. A bracket expression in a wildcard pattern can match `U`, so a wildcard name parameter can select the second member. The `PSObject.Members` indexer covers methods as well as properties. This matters when a replacement for `Get-Member` still needs to find a method such as `Save`. A literal indexer can also preserve the consumer's existing case-insensitive behavior.
+
+Calculated properties are specific to the command. The `Select-Object` result can carry the original name as a string. `Compare-Object` and `Group-Object` accept `Expression`, which lets each operate on the named value without using the supplied name as a pattern. `Measure-Object` uses the values from the pipeline on Windows PowerShell 5.1. Output checks distinguish these forms because an unsupported or misdirected expression can yield empty or combined results. [Calculated property forms](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_calculated_properties?view=powershell-7.6) · [Measure-Object on Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/measure-object?view=powershell-5.1)
+
+Backtick handling can differ even when both runtime versions expose `WildcardPattern.Escape()`. In the Windows PowerShell 5.1 test, the API left a lone backtick in a name as written. The resulting `-like` pattern matched a decoy without that character. PowerShell 7.6.9 escaped the backtick and matched the original. In the same tests, `-like` handled escaped brackets on both versions, while `Get-Member -Name` still missed the bracketed literal. These differences make a literal API preferable where it fits. [WildcardPattern.Escape API](https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.wildcardpattern.escape) · [PowerShell 7.6 changelog](https://github.com/PowerShell/PowerShell/blob/master/CHANGELOG/7.6.md)
 
 ### Windows Component and Listed-Name Checks
 
@@ -2019,6 +2054,14 @@ When production code intentionally casts a property to a strongly-typed array li
 Pester's `-BeOfType` assertion receives its input through the PowerShell pipeline. When an array is piped (`$x | Should -BeOfType [string[]]`), PowerShell unrolls the array and sends each element individually to `Should`. Pester then evaluates `-BeOfType` against each *element*, not against the *array itself*. This means the assertion tests whether each string is of type `[string[]]`—which it is not—and the test fails even when the property is correctly typed.
 
 A workaround exists: the unary comma operator (`, $x | Should -BeOfType [string[]]`) wraps the array in a single-element wrapper array so that the original array survives pipeline unrolling as a single object. However, this idiom is obscure and error-prone; contributors unfamiliar with the trick may remove the comma or misunderstand the intent. The `-is` operator pattern (`($x -is [string[]]) | Should -BeTrue`) avoids pipeline unrolling entirely, is self-documenting, and is consistent across all array-type assertions.
+
+### Behavioral and Structural Assertions Rationale
+
+> For the corresponding rules, see [Behavioral and Structural Assertions](STYLE_GUIDE.md#behavioral-and-structural-assertions) in the main guide.
+
+The getter's output establishes what callers receive. A private variable name cannot establish what the getter retains. A rename can make a name-based check pass even when the same objects remain captured. A new array can hold the original row references. The observation in the guide compares reference identity, so it recognizes the same rows in the tested module's variables, including one level of list or array elements.
+
+A getter without a closure module can still use its argument, another object, or static state. A zero count in this fixture means no known row appeared among the inspected values. It describes that bounded observation. Heap size or reachability through other roots needs evidence specific to that requirement.
 
 ### Defensive Assertions Before Iteration and Indexing
 
