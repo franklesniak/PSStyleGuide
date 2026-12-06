@@ -4,7 +4,7 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-02
+- **Last Updated:** 2026-12-05
 - **Scope:** Explains the rationale, design philosophy, trade-offs, and historical context behind the rules in `STYLE_GUIDE.md`. That guide defines the normative rules explained here.
 - **Related:** [Style Guide](STYLE_GUIDE.md), [Documentation Writing Style](.github/instructions/docs.instructions.md)
 
@@ -16,6 +16,8 @@ This companion document preserves the extended rationale, design philosophy, and
 - [Applicability and Portability Rationale](#applicability-and-portability-rationale)
   - [Applicability and Portability](#applicability-and-portability)
 - [Code Layout and Formatting Rationale](#code-layout-and-formatting-rationale)
+  - [Brace and Assignment Alignment Checks](#brace-and-assignment-alignment-checks)
+  - [Line Length and Wrapping Rationale](#line-length-and-wrapping-rationale)
   - [File Encoding](#file-encoding)
   - [Programmatic File Writing Encoding](#programmatic-file-writing-encoding)
   - [Line Endings for Byte-Exact Text Artifacts](#line-endings-for-byte-exact-text-artifacts)
@@ -29,6 +31,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Summary: Naming as Defensive Architecture](#summary-naming-as-defensive-architecture)
 - [Documentation Rationale](#documentation-rationale)
   - [Overview of Documentation Philosophy](#overview-of-documentation-philosophy)
+  - [Script-Level Help Placement](#script-level-help-placement)
   - [Comment-Based Help Spacing](#comment-based-help-spacing)
   - [Parameter Documentation Placement: Strategic Choice](#parameter-documentation-placement-strategic-choice)
   - [Help Format Options: Comparison](#help-format-options-comparison)
@@ -39,6 +42,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Overview of Function Architecture](#overview-of-function-architecture)
   - [Advanced Feature Emulation (v1.0-Native)](#advanced-feature-emulation-v10-native)
   - [Options for Return Mechanism: Comparison](#options-for-return-mechanism-comparison)
+  - [Caller-Owned Objects and Derived Metadata Rationale](#caller-owned-objects-and-derived-metadata-rationale)
   - [Enforcing Subset-Only Positional Contracts in Modern Functions](#enforcing-subset-only-positional-contracts-in-modern-functions)
   - [One Positional Write Cmdlet Message/Payload Argument](#one-positional-write-cmdlet-messagepayload-argument)
   - [ValidateRange for Constrained Numeric Parameters](#validaterange-for-constrained-numeric-parameters)
@@ -51,6 +55,7 @@ This companion document preserves the extended rationale, design philosophy, and
 - [Language Interop Rationale](#language-interop-rationale)
   - [Executive Summary: Interop and Versioning Strategy](#executive-summary-interop-and-versioning-strategy)
   - [String Comparison for Keys and Identity](#string-comparison-for-keys-and-identity)
+  - [Ordering Distinct String Keys](#ordering-distinct-string-keys)
   - [Type Conversion Safety Chain](#type-conversion-safety-chain)
   - [Version-Aware Fallback Logic](#version-aware-fallback-logic)
   - [Modernization Path (v2.0+)](#modernization-path-v20)
@@ -70,6 +75,7 @@ This companion document preserves the extended rationale, design philosophy, and
   - [Summary: Performance, Security, and Holistic Design](#summary-performance-security-and-holistic-design)
   - [Captured State in Long-Lived Closures](#captured-state-in-long-lived-closures)
   - [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#prefer--literalpath-over--path-for-concrete-paths)
+  - [Literal Non-Path Names Rationale](#literal-non-path-names-rationale)
   - [Windows Component and Listed-Name Checks](#windows-component-and-listed-name-checks)
   - [Symlink Targets and Repository Containment](#symlink-targets-and-repository-containment)
   - [Resolving Paths for .NET Static Methods](#resolving-paths-for-net-static-methods)
@@ -107,6 +113,26 @@ Applicable instructions normally accumulate: matching or complementary rules can
 ## Code Layout and Formatting Rationale
 
 > For the formatting rules themselves, see [Code Layout and Formatting](STYLE_GUIDE.md#code-layout-and-formatting) in the main guide.
+
+### Brace and Assignment Alignment Checks
+
+> For the actionable settings, see [Brace Enforcement with PSScriptAnalyzer](STYLE_GUIDE.md#brace-enforcement-with-psscriptanalyzer) in the main guide.
+
+PSScriptAnalyzer 1.24.0's `CodeFormattingOTBS` preset ignores one-line blocks in both brace rules and enables assignment alignment. Setting `IgnoreOneLineBlock = $false` makes the rules report common nonempty one-line blocks and allowed empty blocks such as `trap { }`. Setting it to `$true` skips both kinds. Keep the checks enabled to catch common nonempty blocks. Review reports on empty blocks against the guide before applying corrections. With `NewLineAfter = $false`, the closing-brace rule accepts a connected keyword on the same line. The brace rules can miss a keyword separated by a comment, a misaligned closing brace, or a one-line script block passed to a command. Review these cases against the guide's rules. [OTBS preset](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Engine/Settings/CodeFormattingOTBS.psd1) · [Opening-brace rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/PlaceOpenBrace.cs) · [Closing-brace rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/PlaceCloseBrace.cs)
+
+The same preset can request padding in an unaligned multiline hashtable. Disabling or excluding the assignment-alignment rule suppresses that diagnostic. In PSScriptAnalyzer 1.24.0, the optional settings in the guide leave existing assignment padding intact. Check operator spacing separately when reviewing formatter output. [Assignment-alignment rule](https://github.com/PowerShell/PSScriptAnalyzer/blob/1.24.0/Rules/AlignAssignmentStatement.cs)
+
+In VS Code 1.147.0 with PowerShell extension 2025.4.0 and bundled PSScriptAnalyzer 1.24.0, Format Document used OTBS with `ignoreOneLineBlock = false` and `alignPropertyValuePairs = false`. The default pipeline indentation was `NoIndentation`. It removed continuation indentation from two published trailing-pipe examples. The change persisted through two formatting and whitespace-cleanup passes.
+
+### Line Length and Wrapping Rationale
+
+> For the actionable rule, see [Line Length and Wrapping](STYLE_GUIDE.md#line-length-and-wrapping) in the main guide.
+
+Including indentation makes the count reproducible from the source. In PSScriptAnalyzer 1.24.0, `PSAvoidLongLines` measures the .NET string length in UTF-16 code units. The measured length can differ from the display width and from the number of visible characters. With the rule enabled and `MaximumLineLength = 114`, lines of 113 and 114 ASCII characters passed and lines of 115 and 116 produced diagnostics. A diagnostic can identify a line for review even when keeping a copyable item intact justifies the extra length. [PSScriptAnalyzer 1.24.0 long-line rule](https://raw.githubusercontent.com/PowerShell/PSScriptAnalyzer/1.24.0/Rules/AvoidLongLines.cs)
+
+Indentation shows how a continuation fits into the surrounding syntax. A binary operator or bare assignment leaves the statement at its current level. Parentheses introduce a level for their contents. Giving the rest of a pipeline one common level shows that its stages belong together. A multiline method argument can add a block of its own.
+
+On Windows PowerShell 5.1 and PowerShell 7, PSScriptAnalyzer 1.24.0's OTBS preset preserved the examples' continuation indentation. Its enabled `PSUseConsistentIndentation` rule used `Kind = 'space'`, `IndentationSize = 4`, and `PipelineIndentation = 'IncreaseIndentationForFirstPipeline'`. The preset leaves `PSAvoidLongLines` out of its selected rules. Enabling and selecting it at 114 alongside the same indentation settings preserved the continuation layout and still reported the over-limit URL. [PSScriptAnalyzer 1.24.0 OTBS preset](https://raw.githubusercontent.com/PowerShell/PSScriptAnalyzer/1.24.0/Engine/Settings/CodeFormattingOTBS.psd1)
 
 ### File Encoding
 
@@ -278,6 +304,14 @@ Every function—**including nested private helpers**—receives **identical tre
 
 ---
 
+### Script-Level Help Placement
+
+> For the rules and a header example, see [Script-Level Help Placement](STYLE_GUIDE.md#script-level-help-placement) in the main guide.
+
+An empty line separates leading non-help comments from the help topic. When a function declaration follows the help directly, two empty lines distinguish script help from help attached to the function. A line containing only `#` still belongs to the contiguous comment block. PowerShell can treat an adjacent `#requires` directive after single-line help as part of the final help section. An empty line breaks the contiguous comment block and keeps the directive out of the help text. [Microsoft guidance on comment-based help](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comment_based_help?view=powershell-5.1)
+
+PowerShell allows comments above `using` statements, so script help can lead while `using` still precedes the parameter block. An Authenticode signature occupies the end of a signed script. Placing help in the header works with that layout. [Using statement order](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_using?view=powershell-5.1) · [Microsoft guidance on signing scripts](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-5.1)
+
 ### Comment-Based Help Spacing
 
 > For the spacing rule, see [Comment-Based Help Spacing](STYLE_GUIDE.md#comment-based-help-spacing) in the main guide.
@@ -443,6 +477,18 @@ The use of explicit `return` vs. implicit output represents a **philosophical ch
 | **Implicit output (modern)** | • Pipeline composable • Concise | • Risk of extra objects • Requires v2.0+ for safety |
 
 **Conclusion**: The explicit `return` pattern is **correct and optimal** for v1.0-targeted, non-pipeline tools.
+
+---
+
+### Caller-Owned Objects and Derived Metadata Rationale
+
+> For the corresponding normative rule, see [Caller-Owned Objects and Derived Metadata](STYLE_GUIDE.md#caller-owned-objects-and-derived-metadata) in the main guide.
+
+An ordinary parameter or pipeline input can give the function and the caller references to the same object. Adding a helper property can therefore change what the caller sees. Reusing the input can cause a duplicate-member error on a later call, and forcing replacement can overwrite caller data on the first call. An in-place mutator's help lets callers account for both effects before reusing an object. [Add-Member](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/add-member?view=powershell-7.5)
+
+The wrapper gives the derived value its own field. `InputObject` still refers to the caller's object. A shallow copy likewise shares any nested references it copies. For example, if the input contains a mutable list, changing that list through the wrapper or shallow copy changes the list seen by the caller. Copy the list if the function needs to edit it, and copy any mutable elements that the edit will reach. A retained wrapper keeps its input reachable while its `InputObject` reference is live. A result that needs only the derived scalar can omit that reference.
+
+The association determines whether metadata is shared. Given two distinct objects that compare equal, followed by the first object again, per-occurrence wrappers produce three results in input order. A reference-identity index has two entries and reuses the first entry when it sees the first object again. A value-keyed index can have one entry for all three occurrences. An ordinary hashtable can combine distinct objects that have the same hash and compare equal. `[object]::ReferenceEquals` compares the references it receives. PowerShell can unwrap `PSObject` arguments before passing them to the method. Two `Add-Member -PassThru` results can share an underlying object and carry different members. A direct call can report that their references match. For an index keyed by wrapper identity, verify that both stored and lookup keys reach the comparison as wrapper references. Each scan can examine all stored references, so it is suitable for a small index. [Hashtable](https://learn.microsoft.com/en-us/dotnet/api/system.collections.hashtable?view=net-10.0) · [Object.ReferenceEquals](https://learn.microsoft.com/en-us/dotnet/api/system.object.referenceequals)
 
 ---
 
@@ -631,6 +677,16 @@ PowerShell 7 and Windows PowerShell 5.1 use different default hashtable comparer
 
 ---
 
+### Ordering Distinct String Keys
+
+> For the normative rule, see [Ordering Distinct String Keys](STYLE_GUIDE.md#ordering-distinct-string-keys) in the main guide.
+
+An exact-key collection can retain different strings that compare equal under a linguistic sort. `Sort-Object -CaseSensitive` can distinguish letter case while leaving canonically equivalent Unicode sequences tied. A stable sort preserves input order within a tie, so reversing the input can reverse those keys in the output. [PowerShell sorting](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/sort-object#parameters) and [.NET linguistic comparisons](https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings#linguistic-string-comparisons) describe these behaviors.
+
+An ordinal tie-breaker compares the original UTF-16 code units. Canonical normalization can collapse the two spellings to the same sequence and leave them tied. The tie-breaker only affects pairs the primary comparer treats as equal. The primary comparer still determines the order of other pairs, which can vary with the culture, runtime, and globalization backend. [Ordinal comparison](https://learn.microsoft.com/en-us/dotnet/api/system.stringcomparer.ordinal) and [.NET globalization and ICU](https://learn.microsoft.com/en-us/dotnet/core/extensions/globalization-icu) describe these comparison rules.
+
+---
+
 ### Type Conversion Safety Chain
 
 > For .NET interop patterns, see [.NET Interop Patterns: Safe and Documented](STYLE_GUIDE.md#net-interop-patterns-safe-and-documented) in the main guide.
@@ -650,7 +706,8 @@ Each step uses the **atomic error handling pattern** (trap + preference toggle +
 - Attempt conversion
 - Detect failure
 - Preserve original error
-- Return `$false` without throwing
+- Return `$false` without throwing in this numeric fallback chain.
+  The `ConvertTo-ExampleType` example reports a failed cast with integer `-1`.
 
 ---
 
@@ -1046,6 +1103,16 @@ For *file* creation with wildcard-safe semantics, the corresponding .NET API is 
 
 ---
 
+### Literal Non-Path Names Rationale
+
+> For the actionable rule, see [Literal Non-Path Names](STYLE_GUIDE.md#literal-non-path-names) in the main guide.
+
+The member named `Price[USD]` and the member named `PriceU` are distinct. A bracket expression in a wildcard pattern can match `U`, so a wildcard name parameter can select the second member. The `PSObject.Members` indexer covers methods as well as properties. This matters when a replacement for `Get-Member` still needs to find a method such as `Save`. A literal indexer can also preserve the consumer's existing case-insensitive behavior.
+
+Calculated properties are specific to the command. The `Select-Object` result can carry the original name as a string. `Compare-Object` and `Group-Object` accept `Expression`, which lets each operate on the named value without using the supplied name as a pattern. `Measure-Object` uses the values from the pipeline on Windows PowerShell 5.1. Output checks distinguish these forms because an unsupported or misdirected expression can yield empty or combined results. [Calculated property forms](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_calculated_properties?view=powershell-7.6) · [Measure-Object on Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/measure-object?view=powershell-5.1)
+
+Backtick handling can differ even when both runtime versions expose `WildcardPattern.Escape()`. In the Windows PowerShell 5.1 test, the API left a lone backtick in a name as written. The resulting `-like` pattern matched a decoy without that character. PowerShell 7.6.9 escaped the backtick and matched the original. In the same tests, `-like` handled escaped brackets on both versions, while `Get-Member -Name` still missed the bracketed literal. These differences make a literal API preferable where it fits. [WildcardPattern.Escape API](https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.wildcardpattern.escape) · [PowerShell 7.6 changelog](https://github.com/PowerShell/PowerShell/blob/master/CHANGELOG/7.6.md)
+
 ### Windows Component and Listed-Name Checks
 
 > For the normative checks, see [Path and Scope Handling](STYLE_GUIDE.md#path-and-scope-handling) in the main guide.
@@ -1350,6 +1417,14 @@ if ($boolErrorOccurred) {
     $objLastError = $Error[0]
 }
 ```
+
+### Set-StrictMode Placement for Standalone Scripts
+
+> For the startup rule, see [Set-StrictMode Placement for Standalone Scripts](STYLE_GUIDE.md#set-strictmode-placement-for-standalone-scripts) in the main guide.
+
+A statement before the named blocks can make PowerShell interpret the blocks as commands. Placing strict mode first in `begin` covers subsequent processing even when an empty pipeline skips `process`. PowerShell evaluates `dynamicparam` during parameter binding before `begin`. [Microsoft guidance on named blocks](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_functions_advanced_methods?view=powershell-7.6)
+
+When a nonbundled file supports both independent execution and direct dot-sourcing, function-local strict mode protects the caller in either invocation mode. Dot-sourcing runs script-scope statements in the caller's scope. [Microsoft guidance on PowerShell scopes](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_scopes?view=powershell-7.6)
 
 ### Set-StrictMode Placement for Dot-Sourced Files
 
@@ -1843,6 +1918,18 @@ repository/
 
 > **Note:** The selected test host floor is Windows PowerShell 5.1 with .NET Framework 4.6.2 or later, or PowerShell 7.4 or later. This host requirement does not change the declared runtime targets of the scripts under test.
 
+### Why Module Tests Verify the Intended Copy
+
+> For the actionable rule, see [Module Identity in Tests](STYLE_GUIDE.md#module-identity-in-tests) in the main guide.
+
+A name-only import can choose an installed copy from `PSModulePath`. A path import can add another copy even with `-Force`. For a simple module name, Pester 6.2.0 enumerates all loaded copies by name, filters to script and manifest modules, and refuses zero or multiple compatible matches. Verifying one compatible copy and matching it to an independently expected artifact also detects the sole wrong copy. Checking the module base helps identify the layout. The exact file check distinguishes two files in one directory, and comparing module objects ties the returned import, loaded scope, and exported command to the same instance. [Pester 6.2.0 module resolution](https://github.com/pester/Pester/blob/6.2.0/src/functions/InModuleScope.ps1#L185-L282)
+
+Importing a manifest and importing its root `.psm1` directly can produce the same loaded `Path` and `ModuleBase`. In the static fixture, a direct root import has an empty GUID and version `0.0`, so the loaded metadata check detects that substitution. Two manifests can declare the same GUID and version. The independently expected manifest path selects the file, the declared root check verifies the fixture layout, and the loaded metadata check verifies the manifest's identity values. [Microsoft module manifest documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_module_manifests?view=powershell-7.6) · [Microsoft `Import-PowerShellDataFile` documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/import-powershelldatafile?view=powershell-7.6)
+
+The public result exercises the interface consumers use. A private assertion can distinguish which copy the internal scope actually ran and provide a focused check for behavior that the public contract cannot isolate. Supplying the input explicitly keeps that assertion independent of the test script's caller scope. [Pester `InModuleScope` parameters](https://pester.dev/docs/commands/InModuleScope)
+
+Selective removal in a suite-owned session can clear conflicting commands while keeping other modules in place. The process can still hold an assembly or a class definition imported earlier. In particular, an existing caller can keep constructing the old PowerShell class after a later import supplies commands that construct the new class with the same name. Command identity and type identity therefore require separate checks when the test relies on types. A fresh process establishes a new type-loading context. [Microsoft `Remove-Module` documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/remove-module?view=powershell-7.5) · [Microsoft class reloading guidance](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_classes?view=powershell-7.5#load-newly-changed-code-during-development)
+
 ### PSScriptAnalyzer CI Diagnostic Output
 
 > For the actionable rule, see [PSScriptAnalyzer CI Diagnostic Output](STYLE_GUIDE.md#psscriptanalyzer-ci-diagnostic-output) in the main guide.
@@ -1851,9 +1938,11 @@ repository/
 
 GitHub Actions and Azure Pipelines consume different log command syntaxes. GitHub Actions workflow commands use forms such as `::notice`, `::warning`, and `::error` with comma-delimited properties and message data after `::`. Azure Pipelines logging commands use `##vso[task.logissue ...]` with semicolon-delimited properties. A command string that is valid for one host is ordinary log text to the other, so the selected syntax must follow the active host rather than a generic "CI" assumption.
 
-Host detection should be explicit and conservative. GitHub Actions can be identified with `GITHUB_ACTIONS=true`, and path translation often also needs `GITHUB_WORKSPACE`. Azure Pipelines can be identified with `TF_BUILD=True` and/or Azure Pipelines `SYSTEM_*` variables. If these signals are missing, ambiguous, or contradictory, plain PSScriptAnalyzer output is the safest result because it preserves the finding without pretending to create host-native annotations.
+Host detection should be explicit and conservative. GitHub Actions can be identified with `GITHUB_ACTIONS=true`, and path translation often also needs `GITHUB_WORKSPACE`. Azure Pipelines can be identified with `TF_BUILD=True` and/or Azure Pipelines `SYSTEM_*` variables. If these signals are missing, ambiguous, or contradictory, use host-neutral plain output. When writing the fallback to a CI log, render it safely for both CI hosts.
 
 Dynamic command fields must be escaped according to the selected host syntax before the command is written. GitHub Actions workflow-command properties and message data use percent-encoding rules such as `%25`, `%0D`, `%0A`, `%3A`, and `%2C` in the relevant command fields. Azure Pipelines logging commands use a different escaping contract, including `%AZP25`, `%0A`, `%0D`, `%3B`, and `%5D` for percent signs, newlines, carriage returns, semicolons, and closing brackets. Escaping must cover paths, line numbers, rule names, titles, and diagnostic messages because any one of those values can contain characters that corrupt the command.
+
+A CI runner can interpret portions of plain diagnostic output as commands. A line break in a displayed field can start a new physical log line. Fixed labels keep field values away from the start of a line, and encoding number signs keeps hash-prefixed command markers out of the displayed values. Apply these protections when rendering a copy for display. Doubling literal backslashes in the `\x23` example keeps existing escape-like text distinguishable from encoded number signs and doubles the separators in displayed Windows paths. File operations use the original path. Intentionally emitted annotations still need the active host’s command-field escaping. [GitHub Actions workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#about-workflow-commands) · [Azure Pipelines logging commands](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/logging-commands?view=azure-devops#how-logging-commands-work)
 
 File paths also need host-aware formatting. GitHub Actions workflow commands support a `file` property on `notice`, `warning`, and `error` commands, and GitHub examples use repository paths such as `app.js`. For GitHub Actions workflow commands, repository-relative paths are the safest portable form. Absolute paths under `GITHUB_WORKSPACE` may be normalized by the runner to workspace-relative paths, but paths outside the workspace should not be relied on for repository annotations. GitHub Checks API annotations use a required `path` value such as `assets/css/main.css`; this path should be repository-relative. Azure Pipelines logging-command guidance says file paths should be absolute, so `sourcepath` should be normalized to an absolute path before emitting `task.logissue`. PSScriptAnalyzer `DiagnosticRecord.ScriptPath` is the path of the analyzed file and may need translation before being emitted as a host-native diagnostic.
 
@@ -1977,6 +2066,14 @@ Pester's `-BeOfType` assertion receives its input through the PowerShell pipelin
 
 A workaround exists: the unary comma operator (`, $x | Should -BeOfType [string[]]`) wraps the array in a single-element wrapper array so that the original array survives pipeline unrolling as a single object. However, this idiom is obscure and error-prone; contributors unfamiliar with the trick may remove the comma or misunderstand the intent. The `-is` operator pattern (`($x -is [string[]]) | Should -BeTrue`) avoids pipeline unrolling entirely, is self-documenting, and is consistent across all array-type assertions.
 
+### Behavioral and Structural Assertions Rationale
+
+> For the corresponding rules, see [Behavioral and Structural Assertions](STYLE_GUIDE.md#behavioral-and-structural-assertions) in the main guide.
+
+The getter's output establishes what callers receive. A private variable name cannot establish what the getter retains. A rename can make a name-based check pass even when the same objects remain captured. A new array can hold the original row references. The observation in the guide compares reference identity, so it recognizes the same rows in the tested module's variables, including one level of list or array elements.
+
+A getter without a closure module can still use its argument, another object, or static state. A zero count in this fixture means no known row appeared among the inspected values. It describes that bounded observation. Heap size or reachability through other roots needs evidence specific to that requirement.
+
 ### Defensive Assertions Before Iteration and Indexing
 
 > For the normative rules, see [Defensive Assertions Before Iteration and Indexing](STYLE_GUIDE.md#defensive-assertions-before-iteration-and-indexing) in the main guide.
@@ -1996,6 +2093,16 @@ An outer assertion like `$arrResult.Count | Should -Be 1` confirms that the top-
 #### How pre-assertions strengthen Arrange-Act-Assert
 
 The Arrange-Act-Assert pattern structures a test into setup, execution, and verification phases. Defensive pre-assertions fit naturally at the beginning of the Assert phase as *structural guards* that validate the shape and size of the result before the test proceeds to verify specific values. This layered approach ensures that each assertion failure maps to a single, unambiguous cause: a structural guard failure means the output contract was violated at a structural level, while a value assertion failure means the structure was correct but a specific value was wrong. Without these guards, a single failure can be ambiguous—did the function return the wrong value, or did it return nothing at all?
+
+### Why Check Tests Against Deliberate Changes
+
+> For the actionable guidance, see [Checking Tests Against Deliberate Changes](STYLE_GUIDE.md#checking-tests-against-deliberate-changes) in the main guide.
+
+A passing baseline establishes the starting behavior. Comparing that baseline with one deliberate change at a time makes a new failure easier to attribute. Correct alternatives check the other side of the contract. A test that fails after a private rename or a permitted container change may depend on an implementation detail. Passing the alternatives provides evidence for the variations tried. Coverage of other valid implementations and undiscovered mistakes remains open.
+
+Distinct values and a real call chain make data-flow mistakes visible. An exact output check can expose a repeated column after the count check passes. Moving an item before a chained lookup exposes a positional assumption that the original arrangement could hide. An execution marker checks a different observable effect. A function can change the marker and still return the expected text. Checking the marker first reports that effect even when the returned text also differs.
+
+Two cases can both detect the same sampled mistakes. Either may look redundant while both are present. Removing both can lose all detection for those mistakes. Reviewing one removal at a time reveals that dependency, and reviewing the contract preserves cases that exercise boundaries, platform differences, error paths, or named examples outside the finite sample. A few targeted changes can supply this evidence without introducing a mutation framework, exhaustive score, or timing target.
 
 ### Asserting Successful Execution With Should -Not -Throw
 
