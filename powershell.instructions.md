@@ -7,7 +7,7 @@ description: "PowerShell coding standards"
 
 # PowerShell Writing Style
 
-**Version:** 2.46.20261206.0
+**Version:** 2.47.20261206.0
 
 ## Metadata
 
