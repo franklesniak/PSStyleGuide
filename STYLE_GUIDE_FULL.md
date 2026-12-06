@@ -4382,7 +4382,7 @@ Describe 'MyModule source artifact' {
 }
 ```
 
-A name-only import can choose an installed copy from `PSModulePath`. A path import can add another copy even with `-Force`. For a simple module name, Pester 6.3.0 enumerates all loaded copies by name, filters to script and manifest modules, and refuses zero or multiple compatible matches. Verifying one compatible copy and matching it to an independently expected artifact also detects the sole wrong copy. Checking the module base helps identify the layout. The exact file check distinguishes two files in one directory, and comparing module objects ties the returned import, loaded scope, and exported command to the same instance. [Pester 6.3.0 module resolution](https://github.com/pester/Pester/blob/6.3.0/src/functions/InModuleScope.ps1#L227-L282)
+A name-only import can choose an installed copy from `PSModulePath`. A path import can add another copy even with `-Force`. For a simple module name, Pester 6.3.0 enumerates all loaded copies by name, filters to script and manifest modules, and refuses zero or multiple compatible matches. Verifying one compatible copy and matching it to an independently expected artifact also detects the sole wrong copy. Checking the module base helps identify the layout. The exact file check distinguishes two files in one directory, and comparing module objects ties the returned import, loaded scope, and exported command to the same instance. [Pester 6.3.0 module resolution](https://github.com/pester/Pester/blob/5f29e9dd38da4c06afcec3eb8620378e128158f6/src/functions/InModuleScope.ps1#L254-L287)
 
 Importing a manifest and importing its root `.psm1` directly can produce the same loaded `Path` and `ModuleBase`. In the static fixture, a direct root import has an empty GUID and version `0.0`, so the loaded metadata check detects that substitution. Two manifests can declare the same GUID and version. The independently expected manifest path selects the file, the declared root check verifies the fixture layout, and the loaded metadata check verifies the manifest's identity values. [Microsoft module manifest documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_module_manifests?view=powershell-7.6) · [Microsoft `Import-PowerShellDataFile` documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/import-powershelldatafile?view=powershell-7.6)
 
@@ -5005,10 +5005,16 @@ Describe 'Get-Item mock fallback' {
 **Verifiable mock alternative:**
 
 ```powershell
-Describe 'Get-Item verifiable mock' {
+Describe 'Item-name lookup' {
+    BeforeAll {
+        function Get-ItemName {
+            (Get-Item -LiteralPath 'synthetic').Name
+        }
+    }
+
     It 'Calls the required dependency' {
         Mock Get-Item { [pscustomobject]@{ Name = 'synthetic' } } -Verifiable
-        Get-Item -LiteralPath 'synthetic' | Should -Not -BeNullOrEmpty
+        Get-ItemName | Should -BeExactly 'synthetic'
         Should -InvokeVerifiable
     }
 }
@@ -5221,7 +5227,7 @@ Invoke-Pester -Path tests/ -Output Detailed
 Invoke-Pester -Path tests/Get-UserInfo.Tests.ps1
 ```
 
-For CI, the guide's configuration example combines exact file selection with detailed output, NUnit results, and a nonzero exit on failure. In Pester 6.3.0, NUnitXml puts a direct test in its own suite when the same block also contains a child block. A report consumer needs to find test cases at either depth. [Pester 6.3.0 release notes](https://github.com/pester/Pester/releases/tag/6.3.0#6.3.0-potentially-breaking-changes)
+For CI, the guide's configuration example combines exact file selection with detailed output, NUnit results, and a nonzero exit on failure. In Pester 6.3.0, NUnitXml puts a direct test in its own suite when the same block also contains a child block. [Pester 6.3.0 release notes](https://github.com/pester/Pester/releases/tag/6.3.0#6.3.0-potentially-breaking-changes)
 
 #### Why CI Pester discovery must be scoped to the project test root
 
@@ -5321,7 +5327,7 @@ Include hidden owned test files in the discovery list. Match the complete `.Test
 
 For Pester 6.3.0, clear `Run.Path` and `Run.ScriptBlock` and keep `Run.Parallel` false in this configuration. This lets Pester run the exact file containers, including hidden files, without another path discovery pass.
 
-Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve supported `NUnitXml` test-result output and the supported coverage formats used by coverage examples. Do not add a coverage requirement to unrelated examples.
+Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve supported `NUnitXml` test-result output and the supported coverage formats used by coverage examples. When counting tests in an `NUnitXml` report, include test cases inside nested suites. Do not add a coverage requirement to unrelated examples.
 
 **Compliant** (single env-var-driven test root for discovery and execution):
 

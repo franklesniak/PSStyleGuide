@@ -3775,10 +3775,16 @@ Describe 'Get-Item mock fallback' {
 **Verifiable mock alternative:**
 
 ```powershell
-Describe 'Get-Item verifiable mock' {
+Describe 'Item-name lookup' {
+    BeforeAll {
+        function Get-ItemName {
+            (Get-Item -LiteralPath 'synthetic').Name
+        }
+    }
+
     It 'Calls the required dependency' {
         Mock Get-Item { [pscustomobject]@{ Name = 'synthetic' } } -Verifiable
-        Get-Item -LiteralPath 'synthetic' | Should -Not -BeNullOrEmpty
+        Get-ItemName | Should -BeExactly 'synthetic'
         Should -InvokeVerifiable
     }
 }
@@ -3999,7 +4005,7 @@ Include hidden owned test files in the discovery list. Match the complete `.Test
 
 For Pester 6.3.0, clear `Run.Path` and `Run.ScriptBlock` and keep `Run.Parallel` false in this configuration. This lets Pester run the exact file containers, including hidden files, without another path discovery pass.
 
-Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve supported `NUnitXml` test-result output and the supported coverage formats used by coverage examples. Do not add a coverage requirement to unrelated examples.
+Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve supported `NUnitXml` test-result output and the supported coverage formats used by coverage examples. When counting tests in an `NUnitXml` report, include test cases inside nested suites. Do not add a coverage requirement to unrelated examples.
 
 **Compliant** (single env-var-driven test root for discovery and execution):
 
