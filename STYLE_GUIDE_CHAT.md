@@ -5,13 +5,13 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.46.20261205.0
+**Version:** 2.46.20261206.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-05
+- **Last Updated:** 2026-12-06
 - **Scope:** PowerShell coding standards for all `.ps1` files in this repository — style, formatting, naming, error handling, documentation, and compatibility patterns for both legacy (v1.0) and modern (v2.0+) codebases.
 
 ## Applicability and Portability
@@ -37,7 +37,8 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 ### Code Layout and Formatting (Quick Reference)
 
 - **[All]** Code **MUST** use 4 spaces for indentation, never tabs → [Indentation Rules](#indentation-rules)
-- **[All]** Opening braces **MUST** be placed on same line (OTBS) → [Brace Placement (OTBS)](#brace-placement-otbs)
+- **[All]** Opening braces **MUST** be placed on the statement line. Empty blocks **MAY** use `{ }` on that line → [Brace Placement (OTBS)](#brace-placement-otbs)
+- **[All]** Projects using PSScriptAnalyzer to check this brace style **SHOULD** enable both brace rules and review reports on empty blocks → [Brace Enforcement with PSScriptAnalyzer](#brace-enforcement-with-psscriptanalyzer)
 - **[All]** `catch`, `finally`, `else` **MUST** be on same line as closing brace → [Exception: catch, finally, and else Keywords](#exception-catch-finally-and-else-keywords)
 - **[All]** Code **MUST** use single space around operators, no extra alignment → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
 - **[All]** Operators **MUST NOT** be vertically aligned across multiple lines → [Operator Spacing and Alignment](#operator-spacing-and-alignment)
@@ -142,7 +143,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 
 ### Error Handling (Quick Reference)
 
-- **[v1.0]** v1.0-targeted functions **MUST** use trap {} for error suppression → [Core Error Suppression Mechanism](#core-error-suppression-mechanism)
+- **[v1.0]** v1.0-targeted functions **MUST** use an empty `trap` for error suppression → [Core Error Suppression Mechanism](#core-error-suppression-mechanism)
 - **[Modern]** catch blocks **MUST NOT** be empty; default pattern is `Write-Debug` + `throw` → [Modern catch Block Requirements](#modern-catch-block-requirements)
 - **[Modern]** Non-throwing catch (no `throw`) **MUST** have a documented non-throwing contract; any cause it reports **MUST** match the caught error → [Modern catch Block Requirements](#modern-catch-block-requirements)
 - **[Modern]** A cmdlet failure handled by `try/catch` **MUST** use `-ErrorAction Stop` inside `try`; a failed read in a validation or security gate **MUST** fail closed → [Modern catch Block Requirements](#modern-catch-block-requirements)
@@ -224,7 +225,18 @@ Indentation **MUST** use four spaces for all logical blocks, including param dec
 
 ### Brace Placement (OTBS)
 
-Bracing **MUST** strictly adhere to the "One True Brace Style" (OTBS): opening braces **MUST** be placed at the end of the statement line, and closing braces **MUST** start on a new line, aligned with the opening statement. This applies universally to functions, conditionals, and most script blocks.
+Bracing **MUST** follow the "One True Brace Style" (OTBS). Opening braces **MUST** be placed at the end of the statement line. The body **MUST** begin on the next line. The closing brace **MUST** start on a new line, aligned with the opening statement. This applies to functions, conditionals, and most script blocks, including `switch` clause bodies.
+
+An empty code block **MAY** use `{ }` on the statement line. This exception applies when the braces enclose only whitespace. A block with a comment inside the braces follows the multiline layout. To explain a compact empty block, put the comment on the preceding line or after the closing brace.
+
+```powershell
+$strMode = 'Text'
+switch ($strMode) {
+    'Text' {
+        'Text mode'
+    }
+}
+```
 
 ### Exception: catch, finally, and else Keywords
 
@@ -256,7 +268,44 @@ Bracing **MUST** strictly adhere to the "One True Brace Style" (OTBS): opening b
 
 Whitespace **MUST** be used precisely to enhance clarity: a single space **MUST** surround operators (e.g., -gt, =, -and, -eq) and **MUST** follow commas in parameter lists or arrays, with no unnecessary spaces inside parentheses, brackets, or subexpressions. Line terminators **SHOULD** avoid semicolons entirely, as they are unnecessary and can complicate edits.
 
-Code **MUST** use **exactly one space** on either side of an operator (e.g., `=`, `-eq`). Code **MUST NOT** add extra whitespace to vertically align operators across multiple lines. This ensures compliance with standard PSScriptAnalyzer rules.
+Code **MUST** use **exactly one space** on either side of an operator (e.g., `=`, `-eq`). Code **MUST NOT** add extra whitespace to vertically align operators across multiple lines. An analyzer or formatter configured to align assignments can request extra spaces in a multiline hashtable.
+
+### Editor and Analyzer Settings
+
+PowerShell editor formatting and PSScriptAnalyzer are optional. Verify the effective settings and the resulting layout with the versions the project supports.
+
+#### Brace Enforcement with PSScriptAnalyzer
+
+**[All]** Projects using PSScriptAnalyzer to check this brace style **SHOULD** enable both `PSPlaceOpenBrace` and `PSPlaceCloseBrace` with `IgnoreOneLineBlock = $false` to detect common nonempty one-line blocks. The analyzer can report allowed empty blocks. The formatter can expand them. Review diagnostics and formatter changes against the [empty-block exception](#brace-placement-otbs). Keep connected `else`, `elseif`, `catch` and `finally` on the preceding closing-brace line.
+
+Use the multiline form for an empty block if the project requires zero brace diagnostics.
+
+Merge the entries below into the project's existing `Rules` table. Verify that the effective `IncludeRules` and `ExcludeRules` select both brace rules. Keep unrelated diagnostics, and follow [PSScriptAnalyzer Severity Filters and Parse Errors](#psscriptanalyzer-severity-filters-and-parse-errors). Check representative code for brace placement and alignment in addition to running the rules.
+
+For [operator spacing](#operator-spacing-and-alignment), disable `PSAlignAssignmentStatement` as shown or exclude it from the effective selection. Review existing assignments for extra spaces separately. Disabling the rule can leave existing padding in place.
+
+```powershell
+@{
+    Rules = @{
+        PSPlaceOpenBrace = @{
+            Enable = $true
+            OnSameLine = $true
+            NewLineAfter = $true
+            IgnoreOneLineBlock = $false
+        }
+        PSPlaceCloseBrace = @{
+            Enable = $true
+            NewLineAfter = $false
+            IgnoreOneLineBlock = $false
+        }
+        PSAlignAssignmentStatement = @{
+            Enable = $false
+        }
+    }
+}
+```
+
+<!-- rationale-anchor: brace-and-assignment-alignment-checks -->
 
 ### Line Length and Wrapping
 
@@ -2110,8 +2159,7 @@ Every type conversion or risky operation **MUST** follow this **exact atomic pat
 function ConvertTo-ExampleType {
     param([ref]$ReferenceToOutput, [string]$InputTypeName)
 
-    trap {
-    }  # Suppress termination
+    trap { }  # Suppress termination
     $refErrorBeforeOperation = Get-ReferenceToLastError
     $objOriginalErrorActionPreference = $global:ErrorActionPreference
     $global:ErrorActionPreference = 'SilentlyContinue'
