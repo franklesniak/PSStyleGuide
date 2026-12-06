@@ -2,7 +2,7 @@
 
 # PowerShell Writing Style
 
-**Version:** 2.47.20261206.0
+**Version:** 2.47.20261206.1
 
 ## Metadata
 
@@ -204,7 +204,7 @@ Scope tags: **[All]** = all PowerShell versions, **[Modern]** = PowerShell v2.0+
 - **[All]** Tests **SHOULD** assert observable behavior. Tests **MAY** inspect internal state when necessary and **SHOULD** explain the observation and accept correct alternatives. → [Behavioral and Structural Assertions](#behavioral-and-structural-assertions)
 - **[All]** New functions **SHOULD** have corresponding Pester tests when testability is a project requirement → [Testing with Pester](#testing-with-pester)
 - **[All]** Test files **MUST** use `*.Tests.ps1` naming convention → [Test File Naming and Location](#test-file-naming-and-location)
-- **[All]** Tests **MUST** use Pester 6.2.0 syntax (BeforeAll, Describe, Context, It) on Windows PowerShell 5.1 with .NET Framework 4.6.2+ or PowerShell 7.4+ → [Testing with Pester](#testing-with-pester)
+- **[All]** Tests **MUST** use Pester 6.3.0 syntax (BeforeAll, Describe, Context, It) on Windows PowerShell 5.1 with .NET Framework 4.6.2+ or PowerShell 7.4+ → [Testing with Pester](#testing-with-pester)
 - **[All]** Tests **SHOULD** use Arrange-Act-Assert pattern in test cases → [Test Structure: Arrange-Act-Assert](#test-structure-arrange-act-assert)
 - **[All]** Tests **MUST** verify all documented return codes for functions → [Testing Return Code Conventions](#testing-return-code-conventions)
 - **[All]** `Test-*` functions **MUST** have tests for both `$true` and `$false` cases → [Testing Return Code Conventions](#testing-return-code-conventions)
@@ -4205,7 +4205,7 @@ if ($DebugPreference -ne 'SilentlyContinue') {
 
 ## Testing with Pester
 
-Tests **MUST** use Pester **6.2.0** as the documented and validated baseline. The test host **MUST** be Windows PowerShell **5.1 with .NET Framework 4.6.2 or later**, or PowerShell **7.4 or later**. Install the stable release of Pester 6.2.0 and verify the loaded copy before running tests. A loaded prerelease or a different Pester version **MUST** cause a clear failure. Scripts under test retain their own declared runtime targets. Later baseline changes require a reviewed guide and example update. See [pester.dev](https://pester.dev/).
+Tests **MUST** use Pester **6.3.0** as the documented and validated baseline. The test host **MUST** be Windows PowerShell **5.1 with .NET Framework 4.6.2 or later**, or PowerShell **7.4 or later**. Install the stable release of Pester 6.3.0 and verify the loaded copy before running tests. A loaded prerelease or a different Pester version **MUST** cause a clear failure. Scripts under test retain their own declared runtime targets. Later baseline changes require a reviewed guide and example update. See [pester.dev](https://pester.dev/).
 
 ---
 
@@ -4233,9 +4233,9 @@ repository/
 
 ---
 
-### Pester 6.2.0 Syntax and Host Requirements
+### Pester 6.3.0 Syntax and Host Requirements
 
-Tests **MUST** use Pester 6.2.0 syntax. Legacy Pester 3.x/4.x patterns **MUST NOT** be used.
+Tests **MUST** use Pester 6.3.0 syntax. Legacy Pester 3.x/4.x patterns **MUST NOT** be used.
 
 | Block | Purpose |
 | --- | --- |
@@ -4249,15 +4249,15 @@ Tests **MUST** use Pester 6.2.0 syntax. Legacy Pester 3.x/4.x patterns **MUST NO
 
 The test host **MUST** be Windows PowerShell 5.1 with .NET Framework 4.6.2 or later, or PowerShell 7.4 or later. This compatibility floor applies to the test host; it does not change the declared runtime target of the scripts under test.
 
-Install Pester 6.2.0 with `Install-Module Pester -RequiredVersion 6.2.0 -Scope CurrentUser`. On Windows hosts affected by the documented Microsoft-to-community Pester publisher-certificate transition, use the Gallery's documented side-by-side installation with `-Force -SkipPublisherCheck -RequiredVersion 6.2.0 -Scope CurrentUser`. Limit this exception to that known transition. Do not suppress arbitrary certificate failures, remove the built-in module, or change machine-wide execution policy. Unaffected hosts need no publisher-check exception.
+Install Pester 6.3.0 with `Install-Module Pester -RequiredVersion 6.3.0 -Scope CurrentUser`. On Windows hosts affected by the documented Microsoft-to-community Pester publisher-certificate transition, use the Gallery's documented side-by-side installation with `-Force -SkipPublisherCheck -RequiredVersion 6.3.0 -Scope CurrentUser`. Limit this exception to that known transition. Do not suppress arbitrary certificate failures, remove the built-in module, or change machine-wide execution policy. Unaffected hosts need no publisher-check exception.
 
-Before running tests, verify the installed and loaded release identities as shown in [Running Pester Tests](#running-pester-tests). Require numeric version `6.2.0` and a missing or empty `PrivateData.PSData.Prerelease` label. When Pester is absent from the session, import the selected stable manifest by path. Fail clearly if a different release is already loaded or the verified stable module cannot be loaded.
+Before running tests, verify the installed and loaded release identities as shown in [Running Pester Tests](#running-pester-tests). Require numeric version `6.3.0` and a missing or empty `PrivateData.PSData.Prerelease` label. When Pester is absent from the session, import the selected stable manifest by path. Fail clearly if a different release is already loaded or the verified stable module cannot be loaded.
 
-For Pester 6.2.0, each test file has its own runtime state. Put data needed during discovery in `BeforeDiscovery`; do not depend on another file's top-level discovery side effects. Null or empty `-ForEach`/`-TestCases` data fails by default. Use `AllowNullOrEmptyForEach` only for a justified test of an intentional empty case. Replace removed `Set-ItResult -Pending` uses with the intended Skip or Inconclusive result. Where relevant, `<...>` test names can contain expressions; escape literal delimiters according to the selected test-name form.
+For Pester 6.3.0, each test file has its own runtime state. Put data needed during discovery in `BeforeDiscovery`; do not depend on another file's top-level discovery side effects. Null or empty `-ForEach`/`-TestCases` data fails by default. Use `AllowNullOrEmptyForEach` only for a justified test of an intentional empty case. Replace removed `Set-ItResult -Pending` uses with the intended Skip or Inconclusive result. Where relevant, `<...>` test names can contain expressions; escape literal delimiters according to the selected test-name form.
 
-Pester 6.2.0 permits multiple `BeforeAll`, `AfterAll`, `BeforeEach`, and `AfterEach` blocks. Setup follows written registration order; teardown reverses the corresponding within-scope order. Inspect each scope with duplicate blocks and merge them unless their ordering is deliberate; deliberately retained multiple blocks require ordering checks. Pester 6.2.0 inherits `BeforeContainer` configuration; explain `#pester:no-inherit` only when an example uses that inheritance. Parallel execution remains optional and is outside this baseline.
+Pester 6.3.0 permits multiple `BeforeAll`, `AfterAll`, `BeforeEach`, and `AfterEach` blocks. Setup follows written registration order; teardown reverses the corresponding within-scope order. Inspect each scope with duplicate blocks and merge them unless their ordering is deliberate; deliberately retained multiple blocks require ordering checks. Pester 6.3.0 inherits `BeforeContainer` configuration; explain `#pester:no-inherit` only when an example uses that inheritance. Parallel execution remains optional and is outside this baseline.
 
-**Pester 6.2.0 syntax:**
+**Pester 6.3.0 syntax:**
 
 - Use `BeforeAll` for dot-sourcing scripts (not at the file level outside blocks)
 - Discovery and Run phases are separate; code at the top level runs during discovery
@@ -4293,7 +4293,7 @@ Prefer a fresh test process if another copy may already be loaded. In a reusable
 
 When entering a module by name with `InModuleScope`, the test **MUST NOT** proceed unless exactly one compatible script or manifest module resolves to the intended artifact. Nested-module notation selects a module hierarchy and still resolves the root by name. Use internal scope for a justified private check and retain tests of exported behavior. Supply external values using `-Parameters` or `-ArgumentList` because ordinary surrounding variables do not automatically enter module scope. Verify the exported command's `Module` in the scope that calls it. Keep module state stable between setup and use, or repeat the checks at the call site.
 
-This Pester 6.2.0 example uses a fresh, dedicated process. The test is in `tests/`. Its static fixture `source/MyModule.psd1` declares `RootModule = 'MyModule.psm1'`, `GUID = '4d44cd2a-c988-43c4-9ea3-ecf5801e7dca'`, and `ModuleVersion = '1.2.3'`. The root file is in the same directory. The fixture's export `Get-MyModuleValue` returns `source-public` and its private `Get-MyModulePrivateValue` returns `source-private`. The private result distinguishes the scope of this fixture from another copy. The comparison assumes ordinary case-insensitive Windows or case-sensitive Unix fixture directories with no links. Use the actual filesystem's case rules and account for links if the fixture permits them.
+This Pester 6.3.0 example uses a fresh, dedicated process. The test is in `tests/`. Its static fixture `source/MyModule.psd1` declares `RootModule = 'MyModule.psm1'`, `GUID = '4d44cd2a-c988-43c4-9ea3-ecf5801e7dca'`, and `ModuleVersion = '1.2.3'`. The root file is in the same directory. The fixture's export `Get-MyModuleValue` returns `source-public` and its private `Get-MyModulePrivateValue` returns `source-private`. The private result distinguishes the scope of this fixture from another copy. The comparison assumes ordinary case-insensitive Windows or case-sensitive Unix fixture directories with no links. Use the actual filesystem's case rules and account for links if the fixture permits them.
 
 ```powershell
 Describe 'MyModule source artifact' {
@@ -4382,7 +4382,7 @@ Describe 'MyModule source artifact' {
 }
 ```
 
-A name-only import can choose an installed copy from `PSModulePath`. A path import can add another copy even with `-Force`. For a simple module name, Pester 6.2.0 enumerates all loaded copies by name, filters to script and manifest modules, and refuses zero or multiple compatible matches. Verifying one compatible copy and matching it to an independently expected artifact also detects the sole wrong copy. Checking the module base helps identify the layout. The exact file check distinguishes two files in one directory, and comparing module objects ties the returned import, loaded scope, and exported command to the same instance. [Pester 6.2.0 module resolution](https://github.com/pester/Pester/blob/6.2.0/src/functions/InModuleScope.ps1#L185-L282)
+A name-only import can choose an installed copy from `PSModulePath`. A path import can add another copy even with `-Force`. For a simple module name, Pester 6.3.0 enumerates all loaded copies by name, filters to script and manifest modules, and refuses zero or multiple compatible matches. Verifying one compatible copy and matching it to an independently expected artifact also detects the sole wrong copy. Checking the module base helps identify the layout. The exact file check distinguishes two files in one directory, and comparing module objects ties the returned import, loaded scope, and exported command to the same instance. [Pester 6.3.0 module resolution](https://github.com/pester/Pester/blob/6.3.0/src/functions/InModuleScope.ps1#L227-L282)
 
 Importing a manifest and importing its root `.psm1` directly can produce the same loaded `Path` and `ModuleBase`. In the static fixture, a direct root import has an empty GUID and version `0.0`, so the loaded metadata check detects that substitution. Two manifests can declare the same GUID and version. The independently expected manifest path selects the file, the declared root check verifies the fixture layout, and the loaded metadata check verifies the manifest's identity values. [Microsoft module manifest documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_module_manifests?view=powershell-7.6) · [Microsoft `Import-PowerShellDataFile` documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/import-powershelldatafile?view=powershell-7.6)
 
@@ -4579,7 +4579,7 @@ Record which cases detect each attempted change. A case with no unique detection
 
 A test that checks whether input executes **SHOULD** assert an independent execution marker before dependent value comparisons. Establish any precondition needed to read the marker and restore its prior state even if an assertion fails. Preserve applicable [defensive assertions](#defensive-assertions-before-iteration-and-indexing) for count, non-emptiness, and property presence.
 
-In this Pester 6.2.0 fragment, the illustrative `Get-DisplayName` is the function under test. It must return the supplied name as literal text. Run the fragment in a disposable session with `$global:objGuideMarker` absent at entry. The fragment owns that marker name and removes it in `finally`. If adapting the fragment to a session with existing state, preserve and restore that state. A literal result leaves the marker at `0` and matches the supplied name exactly. A change to the marker fails the first assertion, even if the returned text is correct.
+In this Pester 6.3.0 fragment, the illustrative `Get-DisplayName` is the function under test. It must return the supplied name as literal text. Run the fragment in a disposable session with `$global:objGuideMarker` absent at entry. The fragment owns that marker name and removes it in `finally`. If adapting the fragment to a session with existing state, preserve and restore that state. A literal result leaves the marker at `0` and matches the supplied name exactly. A change to the marker fails the first assertion, even if the returned text is correct.
 
 ```powershell
 It 'Keeps a subexpression name as text' {
@@ -4621,7 +4621,7 @@ Tests that verify a *specific expected failure* are the inverse problem: their p
 
 #### How to capture the thrown exception for follow-up assertions
 
-`Should -Throw` on its own does not implicitly expose the thrown exception to subsequent statements, so any follow-up assertion against the exception needs an explicit capture mechanism. Pester 6.2.0 supports both capture patterns. The first is `Should -Throw -PassThru`, which evaluates the script block, asserts that it throws, and returns the thrown `ErrorRecord` as its output so it can be assigned to a variable and inspected—for example, `$objErrorRecord = { ... } | Should -Throw -PassThru; $objErrorRecord | Should -Not -BeNullOrEmpty -ErrorAction Stop; $objErrorRecord.Exception.Message | Should -Match '<pattern>'`. With soft assertions (`Should.ErrorAction = 'Continue'`), a block that does not throw leaves no error record, so `-ErrorAction Stop` on the presence check ends this test before it reads `.Exception.Message`. The second is the classic `try { ... } catch { $objErrorRecord = $_ }` pattern, in which the caught `$_` is an `ErrorRecord` whose `Exception` property exposes the same detail; a presence-guard assertion such as `$objErrorRecord | Should -Not -BeNullOrEmpty` followed by `$objErrorRecord.Exception.Message | Should -Match '<pattern>'` is safe because both assertions fail when `$objErrorRecord` is `$null`. Both idioms are acceptable; the critical constraint is that the follow-up assertions on the captured exception fail when the expected exception is absent or different. Assertions that satisfy this constraint include both positive predicates on exception detail (`Should -Match`, `Should -Be`, `Should -BeOfType`, etc.) and the presence guard `Should -Not -BeNullOrEmpty` against the captured `ErrorRecord` itself — despite using `-Not`, the presence guard fails precisely in the absent-exception case and is therefore consistent with (and complementary to) the rule. What **MUST NOT** be used as the sole follow-up check is a negated predicate against exception **text** (e.g., `$objErrorRecord.Exception.Message | Should -Not -Match '<pattern>'`), because that assertion is silently satisfied by any exception whose message does not match — including unrelated exceptions and the absence of an exception altogether.
+`Should -Throw` on its own does not implicitly expose the thrown exception to subsequent statements, so any follow-up assertion against the exception needs an explicit capture mechanism. Pester 6.3.0 supports both capture patterns. The first is `Should -Throw -PassThru`, which evaluates the script block, asserts that it throws, and returns the thrown `ErrorRecord` as its output so it can be assigned to a variable and inspected—for example, `$objErrorRecord = { ... } | Should -Throw -PassThru; $objErrorRecord | Should -Not -BeNullOrEmpty -ErrorAction Stop; $objErrorRecord.Exception.Message | Should -Match '<pattern>'`. With soft assertions (`Should.ErrorAction = 'Continue'`), a block that does not throw leaves no error record, so `-ErrorAction Stop` on the presence check ends this test before it reads `.Exception.Message`. The second is the classic `try { ... } catch { $objErrorRecord = $_ }` pattern, in which the caught `$_` is an `ErrorRecord` whose `Exception` property exposes the same detail; a presence-guard assertion such as `$objErrorRecord | Should -Not -BeNullOrEmpty` followed by `$objErrorRecord.Exception.Message | Should -Match '<pattern>'` is safe because both assertions fail when `$objErrorRecord` is `$null`. Both idioms are acceptable; the critical constraint is that the follow-up assertions on the captured exception fail when the expected exception is absent or different. Assertions that satisfy this constraint include both positive predicates on exception detail (`Should -Match`, `Should -Be`, `Should -BeOfType`, etc.) and the presence guard `Should -Not -BeNullOrEmpty` against the captured `ErrorRecord` itself — despite using `-Not`, the presence guard fails precisely in the absent-exception case and is therefore consistent with (and complementary to) the rule. What **MUST NOT** be used as the sole follow-up check is a negated predicate against exception **text** (e.g., `$objErrorRecord.Exception.Message | Should -Not -Match '<pattern>'`), because that assertion is silently satisfied by any exception whose message does not match — including unrelated exceptions and the absence of an exception altogether.
 
 #### Motivating case
 
@@ -4923,11 +4923,11 @@ $objCluster.Principals | Should -BeOfType [string[]]
 
 ### Mocking External Dependencies
 
-Pester deprecated `Assert-MockCalled` and `Assert-VerifiableMock` in the 5.0.0 release and removed them in 6.0.0. The supported 6.2.0 interfaces are `Should -Invoke` and `Should -InvokeVerifiable`; invocation checks remain optional when they do not add value. See the [Pester 5.0.0 release](https://github.com/pester/Pester/releases/tag/5.0.0) and [Pester 6.0.0 release](https://github.com/pester/Pester/releases/tag/6.0.0).
+Pester deprecated `Assert-MockCalled` and `Assert-VerifiableMock` in the 5.0.0 release and removed them in 6.0.0. The supported 6.3.0 interfaces are `Should -Invoke` and `Should -InvokeVerifiable`; invocation checks remain optional when they do not add value. See the [Pester 5.0.0 release](https://github.com/pester/Pester/releases/tag/5.0.0) and [Pester 6.0.0 release](https://github.com/pester/Pester/releases/tag/6.0.0).
 
 For `Should -Invoke`, positive `-Times N` without `-Exactly` means at least N calls. Zero is intentionally different: `-Times 0` asserts that no calls occurred. When the exact count is part of the contract, use `-Exactly`. A `-ParameterFilter` can narrow which invocations count; it does not include invalid extra calls in that result. Pair a filtered count with an unfiltered total when both cardinality and valid arguments matter.
 
-A filtered mock miss does not imply that Pester will run the original command. A test that needs the original behavior must resolve and cache the real command before installing a mock, then add a deliberate default mock that invokes the cached command. This keeps fallback behavior explicit and avoids confusing it with a matching filtered mock.
+A filtered mock miss does not imply that Pester will run the original command. Use a deliberate default mock if an unmatched call should reach the original command. The example resolves and caches the real command before installing the mocks so the fallback target is explicit. Pester 6.3.0 also makes a mock body's call to the command it mocks reach the real command. An invocation assertion belongs at runtime, after the mock can record calls. Pester 6.3.0 reports a discovery error if it runs directly in a `Describe` or `Context` body. [Pester 6.3.0 release notes](https://github.com/pester/Pester/releases/tag/6.3.0#6.3.0-potentially-breaking-changes)
 
 Use Pester's `Mock` command to isolate the function under test from external dependencies. In this example, `ConvertFrom-ExternalData` is the function under test and `Get-ExternalData` is its dependency.
 
@@ -4954,7 +4954,7 @@ Context "When external service is unavailable" {
 
 - Mock cmdlets and external commands that introduce dependencies (network, file system, cloud services)
 - Mock at the narrowest scope possible (prefer `Context`-level mocks over `Describe`-level)
-- Invocation verification is optional when appropriate. When tests verify a mock invocation, they **MUST** use `Should -Invoke` (with `-ParameterFilter`, `-Times`, `-Exactly`, or `-Scope` as needed) or `Should -InvokeVerifiable`. `Assert-MockCalled` and `Assert-VerifiableMock` **MUST NOT** be used.
+- Invocation verification is optional when appropriate. When tests verify a mock invocation, they **MUST** use `Should -Invoke` (with `-ParameterFilter`, `-Times`, `-Exactly`, or `-Scope` as needed) or `Should -InvokeVerifiable`. Put the assertion in an `It` block or an applicable runtime teardown block. `Assert-MockCalled` and `Assert-VerifiableMock` **MUST NOT** be used.
 - `Should -Invoke -Times <N>` without `-Exactly` checks for at least N calls when N is greater than zero. `-Times 0` means exactly zero calls. Use `-Exactly` when the exact count is part of the contract.
 - A parameter-filtered mock that does not match a call does not automatically invoke the original command. Add a default mock only when fallback is intended; cache the real command before mocking if that fallback invokes it.
 
@@ -5005,9 +5005,13 @@ Describe 'Get-Item mock fallback' {
 **Verifiable mock alternative:**
 
 ```powershell
-Mock Get-Item { [pscustomobject]@{ Name = 'synthetic' } } -Verifiable
-Get-Item -LiteralPath 'synthetic' | Should -Not -BeNullOrEmpty
-Should -InvokeVerifiable
+Describe 'Get-Item verifiable mock' {
+    It 'Calls the required dependency' {
+        Mock Get-Item { [pscustomobject]@{ Name = 'synthetic' } } -Verifiable
+        Get-Item -LiteralPath 'synthetic' | Should -Not -BeNullOrEmpty
+        Should -InvokeVerifiable
+    }
+}
 ```
 
 ---
@@ -5195,9 +5199,9 @@ This rule is document guidance, not evidence that an actual CI gate parses every
 
 The framework version is part of the test contract. A repository can have several Pester versions installed or load a built-in version before its tests start, so installation alone does not prove which code ran. Import the required version and check the loaded module. A mismatched loaded version or failed import should stop the run with a clear error.
 
-On Windows PowerShell 5.1 and PowerShell 7.6.9 with Pester 6.2.0, installed-module enumeration reported the manifest path (`Pester.psd1`) and the loaded module reported the script-module path (`Pester.psm1`). Comparing those paths rejects a valid import. Verify that one loaded module has the required version and that its GUID and module directory match the same installed candidate.
+On Windows PowerShell 5.1 and PowerShell 7.6.9 with Pester 6.3.0, installed-module enumeration reported the manifest path (`Pester.psd1`) and the loaded module reported the script-module path (`Pester.psm1`). Comparing those paths rejects a valid import. Verify that one loaded module has the required version and that its GUID and module directory match the same installed candidate.
 
-Pester 6.2.0's per-file discovery/run lifecycle makes discovery data local to each test file. `BeforeDiscovery` is the supported place for data required while Pester discovers parameterized tests. Runtime setup belongs in the appropriate setup block. When multiple setup or teardown blocks remain, written order and reverse teardown order are observable behavior and need a focused ordering check. These rules do not require parallel execution.
+Pester 6.3.0's per-file discovery/run lifecycle makes discovery data local to each test file. `BeforeDiscovery` is the supported place for data required while Pester discovers parameterized tests. Runtime setup belongs in the appropriate setup block. When multiple setup or teardown blocks remain, written order and reverse teardown order are observable behavior and need a focused ordering check. These rules do not require parallel execution.
 
 **Basic invocation:**
 
@@ -5217,7 +5221,7 @@ Invoke-Pester -Path tests/ -Output Detailed
 Invoke-Pester -Path tests/Get-UserInfo.Tests.ps1
 ```
 
-For CI, the guide's configuration example combines exact file selection with detailed output, NUnit results, and a nonzero exit on failure.
+For CI, the guide's configuration example combines exact file selection with detailed output, NUnit results, and a nonzero exit on failure. In Pester 6.3.0, NUnitXml puts a direct test in its own suite when the same block also contains a child block. A report consumer needs to find test cases at either depth. [Pester 6.3.0 release notes](https://github.com/pester/Pester/releases/tag/6.3.0#6.3.0-potentially-breaking-changes)
 
 #### Why CI Pester discovery must be scoped to the project test root
 
@@ -5229,9 +5233,9 @@ Scoping discovery to `tests/` or to the project's documented test root converts 
 
 The preflight decision and Pester execution both depend on the exact owned file list. Scanning a different directory during execution can pick up unrelated tests or omit files from the list.
 
-In Pester 6.2.0, explicit `Run.Path` inputs and `New-PesterContainer -Path` pass through a finder that can omit hidden files. Creating a file container from each original `FileInfo` preserves its provider path and file-based setup, including relative paths. The parallel worker reconstructs path inputs, so this example runs the file containers sequentially and clears the other input lists. [Pinned file finder](https://github.com/pester/Pester/blob/98e56d65da1642a7158992b50ded240c42a3ac18/src/Pester.RSpec.ps1#L15-L93) · [Container factory](https://github.com/pester/Pester/blob/98e56d65da1642a7158992b50ded240c42a3ac18/src/csharp/Pester/ContainerInfo.cs#L7-L22) · [Parallel worker](https://github.com/pester/Pester/blob/98e56d65da1642a7158992b50ded240c42a3ac18/src/functions/Pester.Parallel.ps1#L313-L322)
+In Pester 6.3.0, an explicit hidden-file path supplied to `Run.Path` or `New-PesterContainer -Path` can be omitted when the finder resolves it with `Get-Item`. Creating a file container from each original `FileInfo` preserves its provider path and file-based setup, including relative paths. The parallel worker reconstructs path inputs, so this example runs the file containers sequentially and clears the other input lists. [Pinned file finder](https://github.com/pester/Pester/blob/5f29e9dd38da4c06afcec3eb8620378e128158f6/src/Pester.RSpec.ps1#L15-L112) · [Container factory](https://github.com/pester/Pester/blob/5f29e9dd38da4c06afcec3eb8620378e128158f6/src/csharp/Pester/ContainerInfo.cs#L7-L22) · [Parallel worker](https://github.com/pester/Pester/blob/5f29e9dd38da4c06afcec3eb8620378e128158f6/src/functions/Pester.Parallel.ps1#L459-L472)
 
-Pester dot-sources each file using its `PSPath`. Windows PowerShell 5.1 can expand brackets in that path and invoke a different file. The example escapes the invocation string on that host, including literal backticks. The original `FileInfo`, its `FullName`, and the file's attributes remain intact. PowerShell 7.6.9 used the original provider path for the tested names. [Pinned file invocation](https://github.com/pester/Pester/blob/98e56d65da1642a7158992b50ded240c42a3ac18/src/Pester.Runtime.ps1#L2571-L2600) · [Wildcard escaping fix](https://github.com/PowerShell/PowerShell/pull/25211)
+Pester dot-sources each file using its `PSPath`. Windows PowerShell 5.1 can expand brackets in that path and invoke a different file. The example escapes the invocation string on that host, including literal backticks. The original `FileInfo`, its `FullName`, and the file's attributes remain intact. PowerShell 7.6.9 used the original provider path for the tested names. [Pinned file invocation](https://github.com/pester/Pester/blob/5f29e9dd38da4c06afcec3eb8620378e128158f6/src/Pester.Runtime.ps1#L3112-L3129) · [Wildcard escaping fix](https://github.com/PowerShell/PowerShell/pull/25211)
 
 #### Why discovery must fail closed
 
@@ -5241,12 +5245,12 @@ The earlier FileSystem provider filter accepted case variants of the `.Tests.ps1
 
 The CI example requires an ordinary filesystem workspace before it selects the trusted walk root. It validates the relative root before discovery and checks each configured component against the original names listed by its parent. Windows may accept a short alias for a different listed name, so a successful lookup alone does not establish ownership. The example visits one directory at a time to apply exact segment exclusions before descent. On Windows, it checks each eligible original name before it reads attributes, enqueues a directory, or accepts a test file. A provider lookup can trim a trailing period or space and select a different directory. The example builds each relative walk path from checked listed components. The shared ordinal comparer ignores case on Windows and retains it on Unix. Linguistic matching can ignore a soft hyphen, which would let an excluded name hide tests under a distinct owned directory. It rejects eligible entries with the reparse-point attribute, which includes symbolic links and Windows junctions. On Unix, it uses the filesystem provider's non-following `UnixStat.ItemType` to require a regular file. A `FileInfo` object can also describe a named pipe. The example refuses literal POSIX backslashes in eligible names before passing paths to a provider. The original ordinary file objects, including hidden files, control the skip decision and `Run.Container`. `-ErrorAction Stop` makes enumeration failures reach CI. A supported result-to-exit path makes failing tests return a nonzero process status.
 
-Before running tests, require stable Pester 6.2.0 and verify that the loaded module matches an installed stable copy.
+Before running tests, require stable Pester 6.3.0 and verify that the loaded module matches an installed stable copy.
 
 ```powershell
 $objTestStablePester = {
     param([System.Management.Automation.PSModuleInfo]$PesterModule)
-    if ($PesterModule.Version -ne [version]'6.2.0') {
+    if ($PesterModule.Version -ne [version]'6.3.0') {
         return $false
     }
     $objPrivateData = $PesterModule.PrivateData
@@ -5274,7 +5278,7 @@ $objConflictingPester = $arrLoadedPesterModules |
     Select-Object -First 1
 if ($null -ne $objConflictingPester) {
     throw (
-        'Stable Pester 6.2.0 is required. The loaded copy reports {0} and does not match.' -f
+        'Stable Pester 6.3.0 is required. The loaded copy reports {0} and does not match.' -f
         $objConflictingPester.Version
     )
 }
@@ -5284,15 +5288,15 @@ $arrInstalledPesterModules = @(
         Where-Object { & $objTestStablePester $_ }
 )
 if ($arrInstalledPesterModules.Count -eq 0) {
-    throw 'No installed Pester module has the stable 6.2.0 release identity.'
+    throw 'No installed Pester module has the stable 6.3.0 release identity.'
 }
 
 if (-not $boolPesterWasLoaded) {
-    Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.2.0 -ErrorAction Stop
+    Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.3.0 -ErrorAction Stop
 }
 $arrLoadedPesterModules = @(Get-Module -Name Pester)
 if ($arrLoadedPesterModules.Count -ne 1 -or -not (& $objTestStablePester $arrLoadedPesterModules[0])) {
-    throw 'Expected exactly one loaded module with the stable Pester 6.2.0 release identity.'
+    throw 'Expected exactly one loaded module with the stable Pester 6.3.0 release identity.'
 }
 $objLoadedPester = $arrLoadedPesterModules[0]
 $objInstalledPester = $arrInstalledPesterModules |
@@ -5302,7 +5306,7 @@ $objInstalledPester = $arrInstalledPesterModules |
     } |
     Select-Object -First 1
 if ($null -eq $objInstalledPester) {
-    throw 'The loaded Pester did not match an installed stable Pester 6.2.0 module.'
+    throw 'The loaded Pester did not match an installed stable Pester 6.3.0 module.'
 }
 if ($boolPesterWasLoaded) {
     Import-Module -ModuleInfo $objLoadedPester -ErrorAction Stop
@@ -5315,7 +5319,7 @@ CI discovery **MUST** stay within the project-owned `tests/` tree or documented 
 
 Include hidden owned test files in the discovery list. Match the complete `.Tests.ps1` suffix with case-sensitive ordinal comparison on each supported host. Exclude dependency and version-control directories by exact segment names such as `node_modules`, `.git`, `.svn`, and `.hg` before entering them. Match directory names with ordinal case-insensitive comparison on Windows and ordinal comparison on Unix. If the selected root contains other unowned trees, configure exact directory exclusions for those trees too. Build the walk paths from the original listed directory names. On Windows, apply the [component checks](#path-and-scope-handling) to configured components and eligible listed names before reusing them, including when a reserved stem has an extension. This example limits a Windows root component to 255 UTF-16 code units. Confirm provider-reported root absence with a filesystem attribute query. In this example, a POSIX root may skip only if every component after the missing directory fits within 255 UTF-8 bytes. Require ordinary directories and regular test files in the owned tree. Treat reparse-point directories and matching test entries with unsupported or unavailable file types as configuration failures. A valid root that is absent or an owned file list that is empty **MAY** skip. An existing non-directory root, read or enumeration error, invalid configuration, discovery failure, or test failure **MUST** fail. Use terminating errors and a supported result-to-exit path so CI receives a nonzero failure. `Run.Exit = $true` is one supported design. A checked result-to-exit path is also acceptable. Interactive examples **SHOULD NOT** end the user's shell to report a test failure.
 
-For Pester 6.2.0, clear `Run.Path` and `Run.ScriptBlock` and keep `Run.Parallel` false in this configuration. This lets Pester run the exact file containers, including hidden files, without another path discovery pass.
+For Pester 6.3.0, clear `Run.Path` and `Run.ScriptBlock` and keep `Run.Parallel` false in this configuration. This lets Pester run the exact file containers, including hidden files, without another path discovery pass.
 
 Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve supported `NUnitXml` test-result output and the supported coverage formats used by coverage examples. Do not add a coverage requirement to unrelated examples.
 
@@ -5329,7 +5333,7 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
   run: |
     $objTestStablePester = {
         param([System.Management.Automation.PSModuleInfo]$PesterModule)
-        if ($PesterModule.Version -ne [version]'6.2.0') {
+        if ($PesterModule.Version -ne [version]'6.3.0') {
             return $false
         }
         $objPrivateData = $PesterModule.PrivateData
@@ -5357,7 +5361,7 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
         Select-Object -First 1
     if ($null -ne $objConflictingPester) {
         throw (
-            'Stable Pester 6.2.0 is required. The loaded copy reports {0} and does not match.' -f
+            'Stable Pester 6.3.0 is required. The loaded copy reports {0} and does not match.' -f
             $objConflictingPester.Version
         )
     }
@@ -5367,15 +5371,15 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
             Where-Object { & $objTestStablePester $_ }
     )
     if ($arrInstalledPesterModules.Count -eq 0) {
-        throw 'No installed Pester module has the stable 6.2.0 release identity.'
+        throw 'No installed Pester module has the stable 6.3.0 release identity.'
     }
 
     if (-not $boolPesterWasLoaded) {
-        Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.2.0 -ErrorAction Stop
+        Import-Module -Name $arrInstalledPesterModules[0].Path -RequiredVersion 6.3.0 -ErrorAction Stop
     }
     $arrLoadedPesterModules = @(Get-Module -Name Pester)
     if ($arrLoadedPesterModules.Count -ne 1 -or -not (& $objTestStablePester $arrLoadedPesterModules[0])) {
-        throw 'Expected exactly one loaded module with the stable Pester 6.2.0 release identity.'
+        throw 'Expected exactly one loaded module with the stable Pester 6.3.0 release identity.'
     }
     $objLoadedPester = $arrLoadedPesterModules[0]
     $objInstalledPester = $arrInstalledPesterModules |
@@ -5385,7 +5389,7 @@ Set `Run.RepoRoot` deliberately when coverage paths depend on it. Preserve suppo
         } |
         Select-Object -First 1
     if ($null -eq $objInstalledPester) {
-        throw 'The loaded Pester did not match an installed stable Pester 6.2.0 module.'
+        throw 'The loaded Pester did not match an installed stable Pester 6.3.0 module.'
     }
     if ($boolPesterWasLoaded) {
         Import-Module -ModuleInfo $objLoadedPester -ErrorAction Stop
