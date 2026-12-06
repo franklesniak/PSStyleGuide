@@ -159,10 +159,16 @@ When no issues are found:
 
 ## Reviewed runtime acquisition
 
-From the prepared checkout, pass the exact owner/name for its credential-free GitHub origin. Supply this value explicitly even when the process inherits GitHub Actions variables. Replace `example-owner/example-guide` with the repository that matches the checkout.
+From the prepared checkout, pass the exact owner/name for its credential-free GitHub origin. Supply this value explicitly even when the process inherits GitHub Actions variables. Set `$strReviewedPowerShellPath` to the full path to the reviewed PowerShell executable. Replace `example-owner/example-guide` with the repository that matches the checkout.
 
 ```powershell
-pwsh -NoLogo -NoProfile -NonInteractive -File .github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository example-owner/example-guide -WorkflowDependencies
+$arrInitializerArguments = @(
+    '-NoLogo', '-NoProfile', '-NonInteractive',
+    '-File', '.github/workflows/Initialize-CiToolchain.ps1',
+    '-ExpectedRepository', 'example-owner/example-guide',
+    '-WorkflowDependencies'
+)
+& $strReviewedPowerShellPath @arrInitializerArguments
 ```
 
 Run `Initialize-CiToolchain.ps1` with an explicit reviewed PowerShell 7 executable and `-NoLogo -NoProfile -NonInteractive`. The syntax floor is 7.3; the selected Windows host is 7.6.5. Both platforms require curl and libcurl 8.5 or later, HTTPS/TLS and every selected download option, including `--max-filesize`. Linux uses fixed `/usr/bin/curl`. Windows retains the OS system curl in major version 8, plus Git for Windows 2.39+ in major version 2 at native Program Files `Git/cmd/git.exe`. No PATH fallback or host installation is used. Actual binaries and the runner must be qualified; version admission alone is not platform acceptance. The credential helper rejects any presence of `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_CONFIG`, `GIT_ASKPASS` or `SSH_ASKPASS`, including empty values, before any Git probe or private staging. It also rejects any effective `core.askPass`, `credential.helper`, `credential.<URL>.helper`, `http.extraHeader` or `http.<URL>.extraHeader` key. This presence rule includes empty resets, repeated entries, unrelated URL contexts, and keys supplied by active includes or worktree configuration. The helper reads names and scopes in NUL-framed pairs and does not request values. It refuses malformed framing, unknown scopes and native query failures. Section and variable matching is ordinal and case-insensitive; URL subsections stay opaque. Omit the environment variables and remove prohibited keys from their supplying configuration, then run from the intended checkout. Benign includes and ordinary linked worktrees remain supported. The helper retains user/system isolation and does not clear refused selectors or modify supplied configuration.
