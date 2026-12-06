@@ -1003,16 +1003,34 @@ console.log('FQ37 clean startup');
 }
 
 test('acquisition rejects credentials, wrong repository, refs and occupied workspaces', { skip: !linux }, t => {
-  const source = parse(read('build.yml')).jobs[artifactVerifier].steps[0].run;
-  for (const env of [{ GITHUB_TOKEN: 'fixture' }, { GIT_CONFIG_COUNT: '1' },
-    { GITHUB_REPOSITORY: 'someone/else' }, { GITHUB_SHA: 'main' }]) {
+  const job = parse(read('build.yml')).jobs[artifactVerifier];
+  const source = job.steps.find(step => step.id === 'acquire').run;
+  const valid = fixture(t);
+  const acquired = valid.run(source);
+  assert.equal(acquired.status, 0, acquired.stderr);
+  assert.deepEqual(valid.calls().filter(args => args.includes('fetch')).map(args => args.at(-1)), [head]);
+  assert.deepEqual(valid.calls().filter(args => args.includes('checkout')).map(args => args.at(-1)), [head]);
+
+  const credentials = /Unexpected credentials or external Git configuration\./u;
+  const wrongRepository = /Unexpected acquisition repository\./u;
+  for (const [env, diagnostic] of [[{ GITHUB_TOKEN: 'fixture' }, credentials],
+    [{ GIT_CONFIG_COUNT: '1' }, credentials], [{ GITHUB_REPOSITORY: 'someone/else' }, wrongRepository],
+    [{ GITHUB_SERVER_URL: 'https://example.invalid' }, wrongRepository],
+    [{ GITHUB_SHA: 'main' }, /A full commit hash is required\./u]]) {
     const f = fixture(t);
-    assert.notEqual(f.run(source, env).status, 0);
-    assert.equal(f.calls().length, 0);
+    const result = f.run(source, env);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, diagnostic);
+    assert.deepEqual(f.calls(), []);
   }
-  const f = fixture(t); fs.writeFileSync(path.join(f.work, 'keep.txt'), 'do not remove');
-  assert.notEqual(f.run(source).status, 0);
-  assert.equal(fs.readFileSync(path.join(f.work, 'keep.txt'), 'utf8'), 'do not remove');
+  const occupied = fixture(t);
+  const sentinel = path.join(occupied.work, 'keep.txt');
+  fs.writeFileSync(sentinel, 'do not remove');
+  const refused = occupied.run(source);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /The acquisition workspace must be empty\./u);
+  assert.deepEqual(occupied.calls(), []);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'do not remove');
 });
 
 for (const mode of ['native-download-failure', 'wrong-download-bytes', 'unsafe-npm-config',
