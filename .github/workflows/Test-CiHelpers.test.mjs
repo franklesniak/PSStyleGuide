@@ -28,18 +28,28 @@ const credentialCall = '& "$PSScriptRoot/Test-CheckoutCredentials.ps1" -Expected
 const hostedRepositoryEnvironment = { GITHUB_ACTIONS: 'true', GITHUB_SERVER_URL: 'https://github.com',
   GITHUB_REPOSITORY: inheritedRepositorySlug };
 
-function assertRepositoryParameterRefusals(f, run) {
+const malformedFixtureRepository = '-Fixture-Owner/Fixture';
+
+function assertRepositoryParameterRefusals(f, guardScript, run) {
   const cases = [
     ['', /missing mandatory parameters: ExpectedRepository/iu, []],
     ["-ExpectedRepository ''", /Cannot validate argument on parameter 'ExpectedRepository'/iu, []],
+    [`-ExpectedRepository ${quote(malformedFixtureRepository)}`, /Invalid expected GitHub repository/iu, [], guardScript],
     ["-ExpectedRepository 'Fixture-Owner/Fixture.git'", /Invalid expected GitHub repository/iu, []],
     [`-ExpectedRepository ${quote(inheritedRepositorySlug)}`, /origin is not a credential-free GitHub HTTPS URL/iu,
       [['remote', 'get-url', '--all', 'origin']]],
   ];
-  for (const [argument, diagnostic, calls] of cases) {
+  for (const [argument, diagnostic, calls, rejectingScript] of cases) {
     const result = run(argument);
     assert.notEqual(result.status, 0, result.stdout + result.stderr);
-    assert.match(stripVTControlCharacters(result.stderr).replace(/\r?\n[ \t]*\|[ \t]*/gu, ' '), diagnostic);
+    const stderr = stripVTControlCharacters(result.stderr);
+    assert.match(stderr.replace(/\r?\n[ \t]*\|[ \t]*/gu, ' '), diagnostic);
+    if (rejectingScript) {
+      const location = path.basename(stderr.trimStart().split(/\r?\n/u, 1)[0]);
+      assert.match(location, /:\d+$/u, 'The format refusal must identify its source location.');
+      assert.equal(location.replace(/:\d+$/u, ''), rejectingScript,
+        'The helper must reject the malformed repository before calling another script.');
+    }
     assert.deepEqual(f.calls(), calls, argument);
     if (calls.length !== 0) fs.unlinkSync(f.log);
   }
@@ -837,7 +847,7 @@ if (process.env.TEST_MODE === 'nested-failure' && args.at(-1) === 'lint:md:neste
     const run = target => f.run(`${preference}& ${quote(path.join(workflows, 'Invoke-MarkdownLint.ps1'))} ${target}`, {
       ...hostedRepositoryEnvironment, ...selectorEnvironment(family, false), TEST_MODE: mode,
     });
-    if (suffix === 'success') assertRepositoryParameterRefusals(f, run);
+    if (suffix === 'success') assertRepositoryParameterRefusals(f, 'Invoke-MarkdownLint.ps1', run);
     const result = run(expectedRepository);
     assert.equal(result.status === 0, mode === '', result.stderr);
     if (mode.endsWith('-array')) {
@@ -2255,6 +2265,39 @@ for (const mode of ['partial-root', 'root-symlink', 'nested-directory', 'declara
     const result = f.run('Detect locked validation-tool layout');
     assert.notEqual(result.status, 0, result.stdout + result.stderr);
     assert.ok(!fs.existsSync(f.env.GITHUB_OUTPUT) || !fs.readFileSync(f.env.GITHUB_OUTPUT, 'utf8').includes('validation='));
+  });
+}
+
+for (const workflow of ['copilot-setup-steps.yml', 'copilot-code-review.yml']) {
+  test(`${workflow}: follow-on identity guards reject invalid runner values before Git`, { skip: !linux }, t => {
+    const job = parse(read(workflow)).jobs['copilot-setup-steps'];
+    const f = copilotBodyFixture(t, 'work', job);
+    const adapter = path.join(f.root, 'git'), marker = path.join(f.root, 'git-marker');
+    fs.writeFileSync(adapter, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'reached');\nprocess.exit(19);\n`, { mode: 0o700 });
+    const replaceGit = source => {
+      const instrumented = source.replaceAll("'/usr/bin/git'", quote(adapter)).replaceAll("'/bin/git'", quote(adapter));
+      assert.notEqual(instrumented, source, 'The step must use the instrumented Git path.');
+      return instrumented;
+    };
+    const steps = [
+      ['Verify checkout credential cleanup', 'credential-policy: invalid runner repository identity'],
+      ['Acquire published main reference', 'main: invalid runner repository identity'],
+    ];
+    const invalid = [
+      ['GITHUB_REPOSITORY', malformedFixtureRepository],
+      ['GITHUB_SERVER_URL', 'https://fixture.invalid'],
+    ];
+    for (const [step, diagnostic] of steps) {
+      for (const [variable, value] of invalid) {
+        const label = `${workflow}/${step}/${variable}`;
+        const result = f.run(step, { ...hostedRepositoryEnvironment, [variable]: value }, replaceGit);
+        assert.notEqual(result.status, 0, label);
+        assert.equal(fs.existsSync(marker), false, `${label}: invalid identity reached Git`);
+        const lines = stripVTControlCharacters(result.stderr).split(/\r?\n/u)
+          .map(line => line.replace(/^\s*\|\s*/u, '').trim());
+        assert.ok(lines.includes(diagnostic), `${label}: ${result.stderr}`);
+      }
+    }
   });
 }
 
@@ -3840,7 +3883,7 @@ function r3NativeCredentialRepository(t, origin = repositoryOrigin) {
 
 test('checkout credentials require an explicit checkout repository under inherited Actions identity', { skip: !linux }, t => {
   const f = r3CredentialFixture(t);
-  assertRepositoryParameterRefusals(f, argument => f.run(hostedRepositoryEnvironment, f.script, f.work, argument));
+  assertRepositoryParameterRefusals(f, 'Test-CheckoutCredentials.ps1', argument => f.run(hostedRepositoryEnvironment, f.script, f.work, argument));
   const result = f.run(hostedRepositoryEnvironment);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /R3 helper completed/u);
@@ -4740,7 +4783,7 @@ process.exit(result.status);
 
 test('initializer requires an explicit checkout repository under inherited Actions identity', { skip: !linux }, t => {
   const f = foundationFixture(t, { extraEnv: hostedRepositoryEnvironment, installs: true });
-  assertRepositoryParameterRefusals(f, argument => {
+  assertRepositoryParameterRefusals(f, 'Initialize-CiToolchain.ps1', argument => {
     const result = f.run({ argument });
     assert.equal(fs.existsSync(path.join(f.runner, 'styleguide-node')), false);
     for (const name of ['path', 'env']) assert.equal(fs.readFileSync(f.channels[name], 'utf8'), '');
