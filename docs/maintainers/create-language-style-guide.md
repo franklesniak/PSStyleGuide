@@ -113,16 +113,16 @@ Delete the files and edit `.github/workflows/scripts-README.md` yourself. In ste
 
 The developer or coding agent makes the changes in the table below. A script called the generator builds copies of the guide. GitHub calls a build's downloadable files artifacts. The scoped file is the copy an editor applies to files matched by your selector. An example checker verifies the guide's code examples. A pull request is how someone proposes a change to `main` on GitHub.
 
-- [ ] Give the developer or agent your `new-guide` folder path and the project details from step 1. If this checklist was absent from your source copy, save it at `docs/maintainers/create-language-style-guide.md` in `new-guide` so the developer or agent can read the same instructions.
+- [ ] Give the developer or agent your `new-guide` folder path, the project details from step 1 and the notes from step 3. Include the search hits and any listed files you could not find. If this checklist was absent from your source copy, save it at `docs/maintainers/create-language-style-guide.md` in `new-guide` so the developer or agent can read the same instructions.
 
 The new repository's owner or maintainer must approve edits to the protected files listed in `AGENTS.md` before a coding agent starts. For this work, the affected files include `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, files under `.github/instructions/`, `STYLE_GUIDE.md` and `STYLE_GUIDE_RATIONALE.md`.
 
 - [ ] Give this request to the developer or type it in the agent's message box. "Read `docs/maintainers/create-language-style-guide.md` and list the protected files you need to edit. Tell me what you would change in each file. Wait for my approval before editing those files."
-- [ ] Check that list against the table below and the Protected Instruction Files section in `AGENTS.md`. Send the following request with the approved file list and project details pasted below it. Give the same instructions to a developer if you are working with one.
+- [ ] Check that list against the table below and the Protected Instruction Files section in `AGENTS.md`. Send the following request with the approved file list, project details and step 3 notes pasted below it. Give the same instructions to a developer if you are working with one.
 
 ```text
 Work in the new-guide folder. Follow docs/maintainers/create-language-style-guide.md.
-Make the edits in step 4. Below this message are the project details and the protected files I approve, with the change allowed in each one. Ask before expanding the list.
+Make the edits in step 4. Below this message are the project details, my step 3 notes and the protected files I approve, with the change allowed in each one. Use the notes to check for links or references to the files we removed. Ask before expanding the approved list.
 Use Git to rename the scoped file. Leave the final staging, commits and publishing to me.
 If you cite an old decision as background, use its address at the source commit. Record the new repository's decision separately.
 Tell me which paths changed and list the four generated output paths. Give me the Windows command that accepts a correct example and rejects an incorrect one, and show both results. Add or update the Linux test that checks whether artifact verification fails if the checker file is missing. Give me the name of that test so I can find it in the first GitHub run.
@@ -146,6 +146,7 @@ The developer or agent runs `git mv` to rename the old scoped file before they r
 
 - [ ] After the developer or agent finishes the edits, confirm `Get-Location` in PowerShell 7 shows `new-guide`. If you opened a new tab, return to your working folder using the `Set-Location` command in step 2. Run `git ls-files -- powershell.instructions.md terraform.instructions.md python.instructions.md`. Substitute your new filename for `python.instructions.md` if needed. The output should show only the new filename.
 - [ ] Check their report for both Windows example results, the name of the Linux test for the missing checker and all four generator outputs. The generator writes `./copilot-instructions.md`, the scoped file, `./STYLE_GUIDE_CHAT.md` and `./STYLE_GUIDE_FULL.md`. The similarly named `./.github/copilot-instructions.md` contains the maintained instructions for agents working inside the repository. Save the command and test name in your notes. Ask the developer or agent to correct missing edits or failures before you make the first commit.
+- [ ] Repeat the search from step 3 to check the cleanup. Hits in this checklist and citations to a file at the recorded source commit can stay. For other hits, check that each reference still belongs in the new repository. Ask the developer or agent to remove or fix any reference that points to a deleted file before you make the first commit.
 - [ ] Search the working folder in your editor for `PSStyleGuide`, `TerraformStyleGuide` and `franklesniak`. For a PowerShell source, add `powershell.instructions.md` and `Test-BlankLineExamples.ps1` to the search. For Terraform, add `terraform.instructions.md` and `Test-StateRecoveryExamples.mjs`. Check each hit. A notice or citation can still name an author or source, and this checklist lists both sources. Maintainer fields need the new maintainer's name. A workflow's repository settings and links to the new repository need its `owner/name`. Keep the sample values that the table identifies.
 
 ## 5. Check the files and record a local commit
