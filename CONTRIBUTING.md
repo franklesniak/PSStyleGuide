@@ -6,6 +6,8 @@ Thank you for your interest in contributing to this project! This guide explains
 
 Use the [dependency setup and checks](docs/dependency-maintenance.md) to install the locked tools and local Markdown hook.
 
+To start a separate guide for another language, follow [Create a language style guide repository](docs/maintainers/create-language-style-guide.md).
+
 ## Document roles
 
 This repository maintains two primary source documents for the style guide:
