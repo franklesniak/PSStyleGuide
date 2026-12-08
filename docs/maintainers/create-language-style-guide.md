@@ -107,7 +107,7 @@ Delete the files and edit `.github/workflows/scripts-README.md` yourself. In ste
 
 - [ ] In `.github/workflows/scripts-README.md`, delete the row for `Get-SupplyFreezeDigest.mjs`. The row contains the `Prepare and record on Linux/x64` and `Supply provenance index` links. Delete the sentence that starts `Historical runtime-selector equality admission is retired`. It describes the source's Git history. Keep the commands beginning `node .github/workflows/Validate-WorkflowPolicy.mjs` and the other helper rows.
 - [ ] Leave `docs/dependency-maintenance.md`, `.github/workflows/NpmTools.mjs`, `.github/workflows/Check-NpmAudit.mjs`, and the normal build and test tools in the folder. Keep the package lists and lockfiles, which record the exact package versions. Leave `.github/workflows/npm-risk-exceptions.json` as it is. It lists no audit exceptions.
-- [ ] Search `new-guide` for `Get-SupplyFreezeDigest`, `historical-supply-profile`, `supply-provenance`, `P1-SUPPLY-FREEZE`, `T1-SUPPLY-FREEZE`, and the decision filenames in the table. Include hidden folders such as `.github`. Hits in this checklist are expected. Add other hits to your notes for step 4. Look for a comment in `.github/workflows/Generate-StyleGuideArtifacts.ps1` and a link example in `.github/instructions/docs.instructions.md`.
+- [ ] Search `new-guide` in your editor for `Get-SupplyFreezeDigest`, `historical-supply-profile`, `supply-provenance`, `P1-SUPPLY-FREEZE`, `T1-SUPPLY-FREEZE`, and the decision filenames in the table. Include hidden folders such as `.github`. Hits in this checklist are expected. Add other hits to your notes for step 4. Look for a comment in `.github/workflows/Generate-StyleGuideArtifacts.ps1` and a link example in `.github/instructions/docs.instructions.md`.
 
 ## 4. Adapt the guide and its tools
 
@@ -151,6 +151,8 @@ The developer or agent runs `git mv` to rename the old scoped file before they r
 
 ## 5. Check the files and record a local commit
 
+Edits to `STYLE_GUIDE.md`, `STYLE_GUIDE_RATIONALE.md`, or `Generate-StyleGuideArtifacts.ps1` can change the generated guide files. That includes edits to the language settings inside the generator. Changing a generated filename can also affect its contents. After an edit or automatic repair that can affect the generated files, run the generator and Markdown block below and the Windows example tests before selecting files for a commit. Use these checks whenever you are unsure whether an edit affects the outputs.
+
 - [ ] After the edits, paste the block below into PowerShell 7. Enter the working folder path from step 2. The block checks that path before it runs any repository scripts. It runs the generator and its tests, then checks the Markdown formatting. The formatting checks are called lint checks.
 
 ```powershell
@@ -182,18 +184,18 @@ git diff --cached --stat --find-renames SOURCE_TREE_ID --
 git diff --cached --find-renames SOURCE_TREE_ID --
 ```
 
-- [ ] Verify the comparison shows the files you removed in step 3 as deleted. Check that it shows the regenerated files, the new checker and the changes to `ACKNOWLEDGMENTS.md`. Look for passwords, access tokens and private keys. Replace any real credentials with made-up example values. Run `git add --all` again after correcting any file. Rerun the detailed comparison and check the correction there before committing.
+- [ ] Verify the comparison shows the files you removed in step 3 as deleted. Check that it shows the regenerated files, the new checker and the changes to `ACKNOWLEDGMENTS.md`. Look for passwords, access tokens and private keys. Replace any real credentials with made-up example values. If the correction can affect generated files, repeat the generator, Markdown and example checks first. Then run `git add --all` again and use the detailed comparison to check the correction before committing.
 - [ ] In your notes, record that you approve running the full repository checks after the first local commit and before publishing. This is an exception to the usual order in `AGENTS.md`. The instruction checker in `.github/workflows/Test-AgentInstructions.ps1` needs a commit to read.
 - [ ] Set the name and email for new commits in this repository. Use your GitHub email or the private address GitHub supplies. Run each of these commands separately and answer its prompt. [GitHub's commit email instructions](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
 
   1. `git config user.name (Read-Host 'Name to record on the commit')`
   2. `git config user.email (Read-Host 'GitHub commit email')`
 
-- [ ] Run `git commit -m "Start the language style guide"`. Git runs a script called a hook during the commit. This hook checks Markdown formatting in documents and examples. If the hook stops the commit, fix the file it names. Repeat the generator and Markdown checks above if your fix changed `STYLE_GUIDE.md` or `STYLE_GUIDE_RATIONALE.md`. After a correction, run `git add --all` and retry the commit. Once it succeeds, run `git log -1 --oneline`. You should see a short ID followed by `Start the language style guide`.
+- [ ] Run `git commit -m "Start the language style guide"`. Git runs a script called a hook during the commit. This hook checks Markdown formatting in documents and examples. If the hook stops the commit, fix the file it names. Repeat the generator, Markdown and example checks if your fix can affect generated files. After a correction, run `git add --all` and retry the commit. Once it succeeds, run `git log -1 --oneline`. You should see a short ID followed by `Start the language style guide`.
 - [ ] Run the full repository checks and confirm the working folder is ready to publish.
 
   1. Run `py -3.12 -m pre_commit run --all-files`. Look for `Passed` beside each check.
-  2. For a failure or automatic repair, inspect the output and review the affected files. Run `git add --all` after correcting them and repeat the checks.
+  2. For a failure or automatic repair, inspect the output and review the affected files. If a correction or automatic repair can affect generated files, run the generator and Markdown block above and the Windows example tests again. After correcting the files, run `git add --all` and repeat the full checks.
   3. If you added fixes, run `git commit --amend --no-edit` to include them in the first commit. Run the full checks once more.
   4. Run `git status --short`. It should print nothing.
 
@@ -253,7 +255,7 @@ GitHub Actions runs the jobs described in workflow files. A branch ruleset tells
 - [ ] Open the `Agent instruction validation` run for the same commit. Open the `Test proposed instruction and workflow behavior` job and look for the Linux test name in its log. The test must run and pass, which shows that the verifier rejected a missing checker. Treat a skipped test as a failure to validate.
 - [ ] Handle failing first-run checks before enabling the ruleset.
 
-  - For a file problem, have the developer or agent make the correction on local `main`. Run step 5's generator and Markdown block and the applicable example tests. Run `git add --all` and `py -3.12 -m pre_commit run --all-files`. After a check repairs a file or you fix an error, run `git add --all` and repeat the checks. Once the checks pass, run `git commit -m "Fix first-run checks"` and `git push origin main`. Verify the checks on that commit.
+  - For a file problem, have the developer or agent make the correction on local `main`. Run step 5's generator and Markdown block and the applicable example tests. Run `git add --all` and `py -3.12 -m pre_commit run --all-files`. After a check repairs a file or you fix an error, start this check sequence again from the generator block. Once the checks pass, run `git commit -m "Fix first-run checks"` and `git push origin main`. Verify the checks on that commit.
   - If a GitHub setting prevented the checks from starting, correct the setting first. The new setting does not start the missing runs. Follow the file correction steps above with a small README improvement. The push starts fresh checks on the new commit.
   - If the log identifies a temporary service error unrelated to the files, use the run page's `Re-run jobs` menu and choose `Re-run all jobs`. Verify the rerun on the same commit.
 
@@ -276,6 +278,7 @@ Use these steps for later fixes. The ruleset requires a pull request for changes
 
 1. In your working folder, run `git switch main` and `git pull --ff-only origin main`. The pull command updates your local branch. It stops if Git cannot update it without merging separate changes. If it stops, show the message to a developer who can reconcile the two versions.
 2. Run `git switch -c fix-guide-checks` to start a branch. For later fixes, choose an unused name and substitute it in this command and the push command below.
-3. Make your edits and run the applicable tests. Run `git add --all` and `py -3.12 -m pre_commit run --all-files`. If a check repairs a file, run `git add --all` again and rerun the checks.
-4. Run `git commit -m "Fix guide checks"`, then `git push -u origin fix-guide-checks`.
-5. On GitHub, choose `Compare & pull request` when the banner appears. If the banner is absent, open Pull requests, select `New pull request`, and set `main` as the base and your fix branch as the comparison. Wait for the checks and any required review before merging.
+3. Make your edits. If they can affect the generated files as described in step 5, run that step's generator and Markdown block and the Windows example tests. Run any other tests that cover your changes.
+4. Run `git add --all` and `py -3.12 -m pre_commit run --all-files`. If a check fails or repairs a file, review the affected files and fix any errors. If a correction or repair can affect the generated files, run the generator, Markdown and example checks from the previous item again. Run `git add --all` and repeat the full checks after corrections. Wait for them to pass before committing.
+5. Run `git commit -m "Fix guide checks"`, then `git push -u origin fix-guide-checks`.
+6. On GitHub, choose `Compare & pull request` when the banner appears. If the banner is absent, open Pull requests, select `New pull request`, and set `main` as the base and your fix branch as the comparison. Wait for the checks and any required review before merging.
