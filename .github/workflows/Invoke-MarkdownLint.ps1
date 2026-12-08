@@ -6,21 +6,24 @@
 # .DESCRIPTION
 # Requires completed toolchain handoff and locked workflow dependencies. Checks anonymous credentials, ready.json, the preferred declaration, ordinary executable paths, and empty private npm configuration. Removes ambient Node/npm selectors in this process. Runs outer and nested checks with absolute acquired Node/npm paths. Reports both native statuses, then throws if either fails. Preflight refusals throw before lint dispatch.
 #
+# .PARAMETER ExpectedRepository
+# Canonical GitHub owner/name for the checkout. The origin must match this repository exactly, including case.
+#
 # .EXAMPLE
-# ./.github/workflows/Invoke-MarkdownLint.ps1
+# ./.github/workflows/Invoke-MarkdownLint.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
 #
 # # Run from the root of the anonymous CI checkout after setup with
 # # WorkflowDependencies. Forwards both npm commands' stdout.
 # # When both checks pass, emits Markdown exits: outer=0 nested=0.
 #
 # .EXAMPLE
-# ./.github/workflows/Invoke-MarkdownLint.ps1
+# ./.github/workflows/Invoke-MarkdownLint.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
 #
 # # In an initialized checkout with a missing or mismatched ready.json,
 # # throws before dispatching lint and emits no Markdown exits summary.
 #
 # .EXAMPLE
-# ./.github/workflows/Invoke-MarkdownLint.ps1
+# ./.github/workflows/Invoke-MarkdownLint.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
 #
 # # In a disposable, admitted lint fixture where the outer check exits 1
 # # and the nested check exits 0, emits Markdown exits: outer=1 nested=0
@@ -38,12 +41,20 @@
 # .NOTES
 # No positional parameters are supported. Use declared parameter names, if any.
 # The workflow must initialize the required host, checkout, and runner environment.
-# Version: 1.0.20261205.0
+# Version: 2.0.20261206.0
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
-param()
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string] $ExpectedRepository
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($ExpectedRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+    $ExpectedRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Invalid expected GitHub repository.'
+}
 $PSNativeCommandUseErrorActionPreference = $false
 if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
     throw 'The CI lint helper requires runner environment variable RUNNER_TEMP.'
@@ -254,7 +265,7 @@ function Read-BoundedJson {
     }
     return ConvertFrom-Json -InputObject $strJsonText -AsHashtable -Depth 64 -ErrorAction Stop
 }
-& "$PSScriptRoot/Test-CheckoutCredentials.ps1"
+& "$PSScriptRoot/Test-CheckoutCredentials.ps1" -ExpectedRepository $ExpectedRepository
 $strRunner = Assert-OrdinaryPath $env:RUNNER_TEMP -Directory
 $strNodeRoot = Join-Path $strRunner 'styleguide-node'
 $null = Assert-OrdinaryPath $strNodeRoot -Directory

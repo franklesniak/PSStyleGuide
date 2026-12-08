@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { repositoryRoot, runBounded, withNpmEnvironment } from './NpmTools.mjs';
 
-export const expectedRepository = 'franklesniak/PSStyleGuide';
-
 const exceptionPath = '.github/workflows/npm-risk-exceptions.json';
 const require = createRequire(import.meta.url);
 const severities = ['info', 'low', 'moderate', 'high', 'critical'];
@@ -197,12 +195,26 @@ function git(args, env, root) {
 
 const commitId = value => typeof value === 'string' && /^[a-f0-9]{40}$/u.test(value) && value !== '0'.repeat(40);
 
-function hostedContext(environment, event) {
-  if (environment.GITHUB_REPOSITORY !== expectedRepository) fail('Unexpected audit repository.');
+function hostedRepository(environment, expectedRepository) {
+  if (environment.GITHUB_ACTIONS !== 'true') fail('CI audit authority requires a hosted event.');
+  if (environment.GITHUB_SERVER_URL !== 'https://github.com') fail('Unexpected hosted audit server.');
+  const valid = value => typeof value === 'string' &&
+    /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/u.test(value) &&
+    !value.toLowerCase().endsWith('.git');
+  const repository = environment.GITHUB_REPOSITORY;
+  if (!valid(repository)) fail('Invalid hosted audit repository.');
+  if (expectedRepository !== undefined) {
+    if (!valid(expectedRepository)) fail('Invalid expected audit repository.');
+    if (expectedRepository !== repository) fail('Hosted audit repository differs from the expected repository.');
+  }
+  return repository;
+}
+
+function hostedContext(environment, event, repository) {
   let reference, ref, scopeBase;
   if (environment.GITHUB_EVENT_NAME === 'pull_request') {
     const base = event?.pull_request?.base;
-    if (!text(base?.ref) || base.repo?.full_name !== expectedRepository) fail('Unexpected PR authority repository or branch.');
+    if (!text(base?.ref) || base.repo?.full_name !== repository) fail('Unexpected PR authority repository or branch.');
     scopeBase = base.sha;
     if (!commitId(scopeBase)) fail('A full trusted event base is required.');
     ref = `refs/heads/${base.ref}`;
@@ -217,7 +229,7 @@ function hostedContext(environment, event) {
     ref = environment.GITHUB_REF;
   } else fail('Unsupported hosted audit event.');
   if (!commitId(environment.GITHUB_SHA)) fail('A full hosted checkout commit is required.');
-  return { reference, ref, scopeBase, head: environment.GITHUB_SHA,
+  return { repository, reference, ref, scopeBase, head: environment.GITHUB_SHA,
     source: reference === 'refs/heads/main' ? 'remote-main' : 'event-main' };
 }
 
@@ -229,17 +241,18 @@ function hostedContext(environment, event) {
  * acquires/resolves that reference before using accepted authority.
  * @param {object} environment - Hosted event environment.
  * @param {object} [event] - Pull-request event payload, when applicable.
+ * @param {string} [expectedRepository] - Exact repository expected by the caller.
  * @returns {string} Full event-main commit SHA or the literal refs/heads/main.
  */
-export function hostedAuthorityReference(environment, event) {
-  return hostedContext(environment, event).reference;
+export function hostedAuthorityReference(environment, event, expectedRepository) {
+  return hostedContext(environment, event, hostedRepository(environment, expectedRepository)).reference;
 }
 
-function readHostedContext(environment, root, env) {
-  if (environment.GITHUB_ACTIONS !== 'true') fail('CI audit authority requires a hosted event.');
+function readHostedContext(environment, root, env, expectedRepository) {
+  const repository = hostedRepository(environment, expectedRepository);
   const event = environment.GITHUB_EVENT_NAME === 'pull_request'
     ? parseJson(readInput(environment.GITHUB_EVENT_PATH, 2 * 1024 * 1024)) : undefined;
-  const context = hostedContext(environment, event);
+  const context = hostedContext(environment, event, repository);
   if (git(['check-ref-format', context.ref], env, root).status !== 0) fail('Invalid hosted audit ref.');
   return context;
 }
@@ -251,14 +264,14 @@ function resolvedCommit(reference, env, root) {
   return sha;
 }
 
-function fetchCommit(reference, env, root) {
+function fetchCommit(reference, repository, env, root) {
   const fetched = git(['fetch', '--quiet', '--depth=1', '--no-tags', '--no-recurse-submodules',
-    `https://github.com/${expectedRepository}`, reference], env, root);
+    `https://github.com/${repository}`, reference], env, root);
   if (fetched.status !== 0) fail('Cannot acquire the audit authority/base commit.');
 }
 
-function exactCommit(reference, env, root) {
-  if (git(['cat-file', '-e', `${reference}^{commit}`], env, root).status !== 0) fetchCommit(reference, env, root);
+function exactCommit(reference, repository, env, root) {
+  if (git(['cat-file', '-e', `${reference}^{commit}`], env, root).status !== 0) fetchCommit(reference, repository, env, root);
   const sha = resolvedCommit(reference, env, root);
   if (sha !== reference) fail('Event authority/base commit mismatch.');
   return sha;
@@ -267,12 +280,12 @@ function exactCommit(reference, env, root) {
 function readAcceptedBase(root, env, context) {
   let sha;
   if (context?.source === 'remote-main') {
-    fetchCommit('refs/heads/main', env, root);
+    fetchCommit('refs/heads/main', context.repository, env, root);
     // Save the fetched main commit now.
     // A later PR-base fetch in readCiScope can overwrite FETCH_HEAD.
     sha = resolvedCommit('FETCH_HEAD', env, root);
   } else if (context) {
-    sha = exactCommit(context.reference, env, root);
+    sha = exactCommit(context.reference, context.repository, env, root);
   } else {
     sha = resolvedCommit('refs/remotes/origin/main', env, root);
   }
@@ -290,9 +303,9 @@ function readAcceptedBase(root, env, context) {
       'Offline authority uses the locally fetched origin/main commit; external revocation and ref freshness are not discovered.' };
 }
 
-export function acceptedBase({ environment = process.env, root = repositoryRoot, hosted = false } = {}) {
+export function acceptedBase({ environment = process.env, root = repositoryRoot, hosted = false, expectedRepository } = {}) {
   const env = gitEnvironment();
-  return readAcceptedBase(root, env, hosted ? readHostedContext(environment, root, env) : undefined);
+  return readAcceptedBase(root, env, hosted ? readHostedContext(environment, root, env, expectedRepository) : undefined);
 }
 
 export function readCandidateExceptions(root) {
@@ -362,7 +375,7 @@ export function documentationOnlyDiff(bytes) {
 
 function readCiScope(root, env, context) {
   if (!context.scopeBase) return { applicable: true };
-  const head = context.head, base = exactCommit(context.scopeBase, env, root);
+  const head = context.head, base = exactCommit(context.scopeBase, context.repository, env, root);
   const current = git(['rev-parse', '--verify', 'HEAD^{commit}'], env, root);
   if (current.status !== 0 || current.stdout.toString('utf8').trim() !== head) fail('CI audit checkout mismatch.');
   const changed = git(['diff', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv',
@@ -371,13 +384,13 @@ function readCiScope(root, env, context) {
   return { applicable: !documentationOnlyDiff(changed.stdout), base, head };
 }
 
-export function ciScope({ root = repositoryRoot, environment = process.env } = {}) {
+export function ciScope({ root = repositoryRoot, environment = process.env, expectedRepository } = {}) {
   const env = gitEnvironment();
-  return readCiScope(root, env, readHostedContext(environment, root, env));
+  return readCiScope(root, env, readHostedContext(environment, root, env, expectedRepository));
 }
 
-export function ciAudit({ root = repositoryRoot, environment = process.env } = {}) {
-  const env = gitEnvironment(), context = readHostedContext(environment, root, env);
+export function ciAudit({ root = repositoryRoot, environment = process.env, expectedRepository } = {}) {
+  const env = gitEnvironment(), context = readHostedContext(environment, root, env, expectedRepository);
   const authority = readAcceptedBase(root, env, context);
   const scope = readCiScope(root, env, context);
   return scope.applicable ? { ...audit({ root, authority, installedRoots: ['.github/workflows'] }), ...scope } : {

@@ -9,7 +9,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { stripVTControlCharacters } from 'node:util';
 import { adaptedArguments, archiveInput, complete, declarations, digest, foundationTar, linuxCases, native, once,
   options, ordinary, ordinaryNativeTool, originalArguments, quote, readBounded, readCurlWitness,
-  readNativeToolBounded, repositoryOrigin, resourceFailure, verifySuite, windowsCases, windowsRetryAfter, assertRetryAfterRefusal } from './CiToolchainDownloadFixtures.mjs';
+  readNativeToolBounded, repositoryOrigin, repositorySlug, resourceFailure, verifySuite, windowsCases, windowsRetryAfter, assertRetryAfterRefusal } from './CiToolchainDownloadFixtures.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const repository = path.resolve(directory, '../..');
@@ -260,6 +260,12 @@ export async function withDownloadEndpoint(create, action) {
   }
 }
 
+export function initializerArguments(script, platform) {
+  const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script, '-ExpectedRepository', repositorySlug];
+  if (platform === 'linux') args.push('-IncludeRecoveryCompatibility', '-WorkflowDependencies', '-InstructionDependencies');
+  return args;
+}
+
 async function runCase(mode, context) {
   const { parent, host, powershell: executable, declaration, archive, source, credential, env } = context;
   const root = fs.mkdtempSync(path.join(parent, 'case-')), identity = ordinary(root, true);
@@ -341,9 +347,7 @@ try {
     for (const name of ['.curlrc', '_curlrc']) write(path.join(root, name), curlrc);
     const caseEnv = { ...env, RUNNER_TEMP: runner, GITHUB_PATH: pathFile, GITHUB_ENV: envFile,
       CURL_HOME: root, HOME: root, USERPROFILE: root, APPDATA: root, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' };
-    const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script];
-    if (!windows) args.push('-IncludeRecoveryCompatibility', '-WorkflowDependencies', '-InstructionDependencies');
-    return await native(executable, args, { cwd: work, env: caseEnv, milliseconds: 240000 });
+    return await native(executable, initializerArguments(script, process.platform), { cwd: work, env: caseEnv, milliseconds: 240000 });
   });
   const success = ['transient', 'partial-recovery'].includes(mode);
   assert.equal(caller.status === 0, success, caller.stdout + caller.stderr);

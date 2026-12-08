@@ -27,8 +27,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-              $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
               throw 'Unexpected acquisition repository.'
           }
           if ($env:GITHUB_TOKEN -or $env:GH_TOKEN -or $env:ACTIONS_RUNTIME_TOKEN -or
@@ -46,7 +48,7 @@ jobs:
           }
           & /usr/bin/git -c core.hooksPath=/dev/null init --quiet .
           if ($LASTEXITCODE -ne 0) { throw 'git init failed.' }
-          & /usr/bin/git remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+          & /usr/bin/git remote add origin "https://github.com/$strRepository"
           if ($LASTEXITCODE -ne 0) { throw 'git remote add failed.' }
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
               & /usr/bin/git -c credential.helper= -c http.extraheader= -c core.hooksPath=/dev/null fetch --depth 1 --no-tags --no-recurse-submodules origin $strRevision
@@ -64,12 +66,12 @@ jobs:
         id: verify-checkout-credentials
         shell: pwsh
         run: |
-          ./.github/workflows/Test-CheckoutCredentials.ps1
+          ./.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
       - name: Install accepted parser dependencies
         id: initialize-toolchain
         shell: pwsh
         run: |
-          ./.github/workflows/Initialize-CiToolchain.ps1 -WorkflowDependencies -InstructionDependencies
+          ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -WorkflowDependencies -InstructionDependencies
       - name: Classify exact PR input and validate ordinary content
         id: validate
         env:
@@ -81,7 +83,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           if ($env:EXPECTED_HEAD -cnotmatch '^[0-9a-f]{40}$' -or
               $env:EXPECTED_BASE -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid PR endpoints.' }
-          & ./.github/workflows/Test-CheckoutCredentials.ps1
+          & ./.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
           $env:GIT_NO_REPLACE_OBJECTS = '1'
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
               & /usr/bin/git -c credential.helper= -c http.extraheader= -c core.hooksPath=/dev/null fetch --depth 1 --no-tags --no-recurse-submodules origin $env:EXPECTED_HEAD
@@ -118,8 +120,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
-              $env:GITHUB_REPOSITORY -cne 'franklesniak/PSStyleGuide') {
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
               throw 'Unexpected acquisition repository.'
           }
           if ($env:GITHUB_TOKEN -or $env:GH_TOKEN -or $env:ACTIONS_RUNTIME_TOKEN -or
@@ -137,7 +141,7 @@ jobs:
           }
           & /usr/bin/git -c core.hooksPath=/dev/null init --quiet .
           if ($LASTEXITCODE -ne 0) { throw 'git init failed.' }
-          & /usr/bin/git remote add origin 'https://github.com/franklesniak/PSStyleGuide'
+          & /usr/bin/git remote add origin "https://github.com/$strRepository"
           if ($LASTEXITCODE -ne 0) { throw 'git remote add failed.' }
           for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
               & /usr/bin/git -c credential.helper= -c http.extraheader= -c core.hooksPath=/dev/null fetch --depth 1 --no-tags --no-recurse-submodules origin $strRevision
@@ -155,12 +159,12 @@ jobs:
         id: verify-checkout-credentials
         shell: pwsh
         run: |
-          ./.github/workflows/Test-CheckoutCredentials.ps1
+          ./.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
       - name: Install locked test dependencies
         id: initialize-toolchain
         shell: pwsh
         run: |
-          ./.github/workflows/Initialize-CiToolchain.ps1 -WorkflowDependencies -InstructionDependencies
+          ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -WorkflowDependencies -InstructionDependencies
       - name: Test proposed behavior without publication authority
         id: test
         timeout-minutes: 45

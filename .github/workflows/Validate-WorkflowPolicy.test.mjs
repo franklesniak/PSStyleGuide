@@ -17,12 +17,13 @@ await loadYamlBindings(contract);
 const clone = value => structuredClone(value);
 const step = (id, run) => ({ id, shell: 'pwsh', run });
 const clearNodeOptions = 'Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue -Confirm:$false -WhatIf:$false';
+const repositoryArgument = '-ExpectedRepository $env:GITHUB_REPOSITORY';
 const codeJob = final => ({
   if: "github.event_name != 'push' || github.event.deleted != true",
   'runs-on': 'ubuntu-24.04', 'timeout-minutes': 30, permissions: {},
   steps: [step('acquire', "Write-Output 'bootstrap fixture'"),
-    step('verify-checkout-credentials', './.github/workflows/Test-CheckoutCredentials.ps1'),
-    ...(final.id === 'generate_style_guide_artifacts' ? [] : [step('initialize-toolchain', './.github/workflows/Initialize-CiToolchain.ps1 -WorkflowDependencies')]), final,
+    step('verify-checkout-credentials', './.github/workflows/Test-CheckoutCredentials.ps1 ' + repositoryArgument),
+    ...(final.id === 'generate_style_guide_artifacts' ? [] : [step('initialize-toolchain', './.github/workflows/Initialize-CiToolchain.ps1 ' + repositoryArgument + ' -WorkflowDependencies')]), final,
     ...(final.id === 'lint' ? [step('audit', clearNodeOptions + "\n& node ./.github/workflows/Check-NpmAudit.mjs --ci\nif ($LASTEXITCODE -ne 0) { throw 'Dependency audit did not pass.' }")] : [])],
 });
 const common = { name: 'Fixture', on: { push: null, pull_request: null }, permissions: {} };
@@ -31,7 +32,7 @@ const fixtures = {
   'build.yml': parseStrictYaml(fs.readFileSync(path.join(directory, 'build.yml')), LIMITS).value,
   'markdownlint.yml': { ...clone(common), on: { ...clone(common.on), schedule: [{ cron: '17 6 * * 1' }] }, jobs: {
     policy: codeJob(step('validate', clearNodeOptions + "\n& node ./.github/workflows/Validate-WorkflowPolicy.mjs .github/workflows/build.yml .github/workflows/markdownlint.yml\nif ($LASTEXITCODE -ne 0) { throw 'Workflow policy validation failed.' }")),
-    markdownlint: codeJob(step('lint', './.github/workflows/Invoke-MarkdownLint.ps1')),
+    markdownlint: codeJob(step('lint', './.github/workflows/Invoke-MarkdownLint.ps1 ' + repositoryArgument)),
   } },
 };
 
@@ -170,9 +171,56 @@ test('labels, comments, CRLF, whitespace and literal call quoting are harmless',
   value.name = 'New descriptive name';
   const credential = value.jobs.policy.steps[1];
   credential.name = 'Changed label';
-  credential.run = "# A harmless comment\r\n  & './.github/workflows/Test-CheckoutCredentials.ps1'  \r\n";
-  value.jobs.policy.steps[2].run = '& "./.github/workflows/Initialize-CiToolchain.ps1"   -WorkflowDependencies';
+  credential.run = "# A harmless comment\r\n  & './.github/workflows/Test-CheckoutCredentials.ps1'  " + repositoryArgument + '  \r\n';
+  value.jobs.policy.steps[2].run = '& "./.github/workflows/Initialize-CiToolchain.ps1"   ' + repositoryArgument + ' -WorkflowDependencies';
   validateWorkflowObject('markdownlint.yml', value, contract);
+});
+
+test('hosted helper roles require the exact bare repository argument in its fixed position', () => {
+  for (const [file, job, role] of [
+    ['build.yml', contract.roles.artifactVerifier, 'verify-checkout-credentials'],
+    ['build.yml', 'generator_linux_7', 'verify-checkout-credentials'],
+    ['markdownlint.yml', 'policy', 'verify-checkout-credentials'],
+    ['markdownlint.yml', 'policy', 'initialize-toolchain'],
+    ['markdownlint.yml', 'markdownlint', 'verify-checkout-credentials'],
+    ['markdownlint.yml', 'markdownlint', 'initialize-toolchain'],
+    ['markdownlint.yml', 'markdownlint', 'lint'],
+  ]) {
+    const value = clone(fixtures[file]);
+    validateWorkflowObject(file, value, contract);
+    const candidate = value.jobs[job].steps.find(item => item.id === role);
+    const [script, switches] = candidate.run.trim().split(' ' + repositoryArgument);
+    assert.notEqual(switches, undefined);
+    for (const [name, run] of [
+      ['omitted argument', script + switches],
+      ['misplaced argument', switches ? script + switches + ' ' + repositoryArgument : repositoryArgument + ' ' + script],
+      ['quoted flag', script + " '-ExpectedRepository' $env:GITHUB_REPOSITORY" + switches],
+      ['single-quoted variable', script + " -ExpectedRepository '$env:GITHUB_REPOSITORY'" + switches],
+      ['double-quoted variable', script + ' -ExpectedRepository "$env:GITHUB_REPOSITORY"' + switches],
+      ['different variable', script + ' -ExpectedRepository $env:OTHER_REPOSITORY' + switches],
+      ['literal slug', script + ' -ExpectedRepository sample-org/sample-repo' + switches],
+      ['extra argument', script + ' ' + repositoryArgument + switches + ' extra'],
+    ]) {
+      candidate.run = run;
+      assert.throws(() => validateWorkflowObject(file, value, contract),
+        error => error.category === 'helper-call', `${file} ${job} ${role}: ${name}`);
+    }
+  }
+});
+
+test('other fixed helper calls reject the hosted repository argument', () => {
+  const value = clone(fixtures['build.yml']);
+  const artifact = value.jobs[contract.roles.artifactVerifier].steps[3];
+  artifact.run = artifact.run.trimEnd() + ' ' + repositoryArgument;
+  assert.throws(() => validateWorkflowObject('build.yml', value, contract), error => error.category === 'helper-call');
+  for (const [job, role] of [['policy', 'validate'], ['markdownlint', 'audit']]) {
+    const value = clone(fixtures['markdownlint.yml']);
+    const candidate = value.jobs[job].steps.find(item => item.id === role);
+    const lines = candidate.run.split('\n');
+    lines[1] = lines[1].replace('& node ', '& node ' + repositoryArgument + ' ');
+    candidate.run = lines.join('\n');
+    assert.throws(() => validateWorkflowObject('markdownlint.yml', value, contract), error => error.category === 'helper-call');
+  }
 });
 
 test('weekly audit can move to another valid time without a policy edit', () => {

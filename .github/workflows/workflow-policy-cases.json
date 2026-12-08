@@ -341,7 +341,7 @@
         "run"
       ],
       "operation": "set",
-      "value": "./.github/workflows/Initialize-CiToolchain.ps1",
+      "value": "./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY",
       "category": "helper-call"
     },
     {
@@ -355,7 +355,7 @@
         "run"
       ],
       "operation": "set",
-      "value": "./.github/workflows/Initialize-CiToolchain.ps1 -InstructionDependencies",
+      "value": "./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -InstructionDependencies",
       "category": "helper-call"
     },
     {

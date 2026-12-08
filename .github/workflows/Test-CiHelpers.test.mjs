@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import test from 'node:test';
-import { foundationTar, repositoryOrigin, repositorySlug } from './CiToolchainDownloadFixtures.mjs';
+import { foundationTar, inheritedRepositorySlug, repositoryOrigin, repositorySlug } from './CiToolchainDownloadFixtures.mjs';
 import './Test-CiToolchainDownloads.test.mjs';
 import { readContract } from './Validate-WorkflowPolicy.mjs';
 
@@ -19,14 +19,41 @@ import { readContract } from './Validate-WorkflowPolicy.mjs';
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const { parse } = createRequire(import.meta.url)('yaml');
 const linux = process.platform === 'linux';
-const [repositoryOwner, repositoryName] = repositorySlug.split('/');
-const differentName = repositoryName.toLowerCase() === 'fixture-other' ? 'fixture-alternate' : 'fixture-other';
-const differentRepositorySlug = `${repositoryOwner}/${differentName}`;
-const differentRepositoryOrigin = `https://github.com/${differentRepositorySlug}`;
 const head = 'a'.repeat(40), base = 'b'.repeat(40);
 const read = name => fs.readFileSync(path.join(directory, name), 'utf8');
 const artifactVerifier = readContract().roles.artifactVerifier;
 const quote = value => `'${value.replaceAll("'", "''")}'`;
+const expectedRepository = `-ExpectedRepository ${quote(repositorySlug)}`;
+const credentialCall = '& "$PSScriptRoot/Test-CheckoutCredentials.ps1" -ExpectedRepository $ExpectedRepository';
+const hostedRepositoryEnvironment = { GITHUB_ACTIONS: 'true', GITHUB_SERVER_URL: 'https://github.com',
+  GITHUB_REPOSITORY: inheritedRepositorySlug };
+
+const malformedFixtureRepository = '-Fixture-Owner/Fixture';
+
+function assertRepositoryParameterRefusals(f, guardScript, run) {
+  const cases = [
+    ['', /missing mandatory parameters: ExpectedRepository/iu, []],
+    ["-ExpectedRepository ''", /Cannot validate argument on parameter 'ExpectedRepository'/iu, []],
+    [`-ExpectedRepository ${quote(malformedFixtureRepository)}`, /Invalid expected GitHub repository/iu, [], guardScript],
+    ["-ExpectedRepository 'Fixture-Owner/Fixture.git'", /Invalid expected GitHub repository/iu, []],
+    [`-ExpectedRepository ${quote(inheritedRepositorySlug)}`, /origin is not a credential-free GitHub HTTPS URL/iu,
+      [['remote', 'get-url', '--all', 'origin']]],
+  ];
+  for (const [argument, diagnostic, calls, rejectingScript] of cases) {
+    const result = run(argument);
+    assert.notEqual(result.status, 0, result.stdout + result.stderr);
+    const stderr = stripVTControlCharacters(result.stderr);
+    assert.match(stderr.replace(/\r?\n[ \t]*\|[ \t]*/gu, ' '), diagnostic);
+    if (rejectingScript) {
+      const location = path.basename(stderr.trimStart().split(/\r?\n/u, 1)[0]);
+      assert.match(location, /:\d+$/u, 'The format refusal must identify its source location.');
+      assert.equal(location.replace(/:\d+$/u, ''), rejectingScript,
+        'The helper must reject the malformed repository before calling another script.');
+    }
+    assert.deepEqual(f.calls(), calls, argument);
+    if (calls.length !== 0) fs.unlinkSync(f.log);
+  }
+}
 const runtimePin = digest => ({ ...JSON.parse(read('ci-toolchain.json')), preferred: { ...JSON.parse(read('ci-toolchain.json')).preferred, linuxX64Sha256: digest } });
 
 
@@ -657,6 +684,75 @@ for (const [file, job] of [['build.yml', artifactVerifier],
   }
 }
 
+const acquisitionRoles = [
+  ['agent-instructions.yml', 'accepted-policy'], ['agent-instructions.yml', 'candidate-tests'],
+  ['build.yml', 'generator_windows_51', 'win32'], ['build.yml', 'generator_windows_7', 'win32'],
+  ['build.yml', 'generator_linux_7'], ['build.yml', artifactVerifier],
+  ['markdownlint.yml', 'policy'], ['markdownlint.yml', 'markdownlint'],
+  ['ci-toolchain-downloads.yml', 'native_linux'], ['ci-toolchain-downloads.yml', 'native_windows', 'win32'],
+  ['copilot-code-review.yml', 'copilot-setup-steps'], ['copilot-setup-steps.yml', 'copilot-setup-steps'],
+];
+const acquisitionInvalidSites = [
+  ...[undefined, '', 'https://GitHub.com', 'https://github.com/', 'https://github.com:443',
+    'http://github.com', 'https://github.com\n'].map(value => ['GITHUB_SERVER_URL', value]),
+  ...[undefined, '', '/Repo', 'Owner/', 'Owner/Repo/extra', '-Owner/Repo',
+    'Owner/.', 'Owner/..', 'Owner/Repo.GIT', 'Owner/Repo%2Fpart', 'Owner/Repo?ref=main',
+    'Owner/Repo#part', 'Owner/Repo\\part', 'Owner/Repo\n', 'Owner/Repo ',
+    `${'A'.repeat(40)}/Repo`, `Owner/${'A'.repeat(101)}`].map(value => ['GITHUB_REPOSITORY', value]),
+];
+for (const [file, job, platform = 'linux'] of acquisitionRoles) {
+  test(`${file}/${job}: bind initial acquisition to the canonical runner site`, {
+    skip: process.platform !== platform, timeout: 90000,
+  }, t => {
+    const f = fixture(t), git = path.join(f.root, 'identity-git.ps1');
+    fs.writeFileSync(git, `
+[IO.File]::AppendAllText($env:TEST_LOG, ((ConvertTo-Json -InputObject @($args) -Compress) + [Environment]::NewLine))
+$global:LASTEXITCODE = 0
+if ($args -contains 'rev-parse') { $env:TEST_REVISION }
+if ($args -contains 'get-url') { $env:TEST_ORIGIN }
+if ($args -contains '--get-regexp') { $global:LASTEXITCODE = 1 }
+if ($args -contains '--list') { 'local file:.git/config core.repositoryformatversion' }
+`);
+    const actual = parse(read(file)).jobs[job].steps.find(step => step.id === 'acquire').run;
+    const executable = quote(git);
+    const source = actual.replaceAll("'/usr/bin/git'", executable).replaceAll("'/bin/git'", executable)
+      .replaceAll('/usr/bin/git', executable).replace("'C:\\Program Files\\Git\\bin\\git.exe'", executable);
+    assert.notEqual(source, actual, 'Replace the fixed Git application with the local observer.');
+    const revision = job === 'accepted-policy' ? base : head;
+    const env = { EXPECTED_BASE: base, TEST_REVISION: revision,
+      GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
+      GIT_OBJECT_DIRECTORY: undefined, GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined };
+    // The third site models a fork with the same name at a different owner.
+    for (const site of [repositorySlug, inheritedRepositorySlug, 'Enabled-Fixture-Fork/' + repositorySlug.split('/')[1]]) {
+      const origin = 'https://github.com/' + site;
+      const result = f.run(source, { ...env, GITHUB_REPOSITORY: site, TEST_ORIGIN: origin });
+      assert.equal(result.status, 0, `${site}: ${result.stdout}${result.stderr}`);
+      const calls = f.calls();
+      assert.deepEqual(calls.filter(args => args[0] === 'remote' && args[1] === 'add'),
+        [['remote', 'add', 'origin', origin]]);
+      const fetch = calls.filter(args => args.includes('fetch'));
+      assert.equal(fetch.length, 1);
+      assert.deepEqual(fetch[0].slice(-2), ['origin', revision]);
+      fs.unlinkSync(f.log);
+    }
+    if (platform === 'win32') {
+      const result = f.run(source, { ...env, GITHUB_REPOSITORY: inheritedRepositorySlug,
+        TEST_ORIGIN: 'https://github.com/' + inheritedRepositorySlug.toLowerCase() });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /credential-policy: origin is not the exact credential-free repository/u);
+      assert.deepEqual(f.calls().at(-1), ['remote', 'get-url', '--all', 'origin']);
+      fs.unlinkSync(f.log);
+    }
+    for (const [name, value] of acquisitionInvalidSites) {
+      const context = `${file}/${job} ${name}=${JSON.stringify(value)}`;
+      const result = f.run(source, { ...env, [name]: value });
+      assert.notEqual(result.status, 0, context);
+      assert.match(result.stderr, /Unexpected acquisition repository|runner named an (?:unexpected server|invalid repository)/u, context);
+      assert.deepEqual(f.calls(), [], context);
+    }
+  });
+}
+
 // Harmless synthetic selectors replace ambient host inputs in private children only.
 const selectorSeeds = {
   STYLEGUIDE_RECOVERY_NODE22: 'fq23-stale-recovery', NODE_OPTIONS: '--no-warnings', NODE_PATH: '/fq23-unused-node-path',
@@ -748,9 +844,11 @@ if (process.env.TEST_MODE === 'nested-failure' && args.at(-1) === 'lint:md:neste
     if (Object.hasOwn(lintInvalidVersions, mode)) {
       fs.writeFileSync(path.join(f.work, 'package.json'), JSON.stringify({ engines: { node: lintInvalidVersions[mode], npm: '11.16.0' } }));
     }
-    const result = f.run(`${preference}& ${quote(path.join(workflows, 'Invoke-MarkdownLint.ps1'))}`, {
-      ...selectorEnvironment(family, false), TEST_MODE: mode,
+    const run = target => f.run(`${preference}& ${quote(path.join(workflows, 'Invoke-MarkdownLint.ps1'))} ${target}`, {
+      ...hostedRepositoryEnvironment, ...selectorEnvironment(family, false), TEST_MODE: mode,
     });
+    if (suffix === 'success') assertRepositoryParameterRefusals(f, 'Invoke-MarkdownLint.ps1', run);
+    const result = run(expectedRepository);
     assert.equal(result.status === 0, mode === '', result.stderr);
     if (mode.endsWith('-array')) {
       assert.match(result.stderr, /JSON input must be an object/u);
@@ -1002,7 +1100,7 @@ console.log('FQ37 clean startup');
   });
 }
 
-test('acquisition rejects credentials, wrong repository, refs and occupied workspaces', { skip: !linux }, t => {
+test('acquisition rejects credentials, malformed repository, refs and occupied workspaces', { skip: !linux }, t => {
   const job = parse(read('build.yml')).jobs[artifactVerifier];
   const source = job.steps.find(step => step.id === 'acquire').run;
   const valid = fixture(t);
@@ -1014,7 +1112,7 @@ test('acquisition rejects credentials, wrong repository, refs and occupied works
   const credentials = /Unexpected credentials or external Git configuration\./u;
   const wrongRepository = /Unexpected acquisition repository\./u;
   for (const [env, diagnostic] of [[{ GITHUB_TOKEN: 'fixture' }, credentials],
-    [{ GIT_CONFIG_COUNT: '1' }, credentials], [{ GITHUB_REPOSITORY: 'someone/else' }, wrongRepository],
+    [{ GIT_CONFIG_COUNT: '1' }, credentials], [{ GITHUB_REPOSITORY: 'someone/else.git' }, wrongRepository],
     [{ GITHUB_SERVER_URL: 'https://example.invalid' }, wrongRepository],
     [{ GITHUB_SHA: 'main' }, /A full commit hash is required\./u]]) {
     const f = fixture(t);
@@ -1059,7 +1157,7 @@ fs.writeFileSync(args[args.indexOf('--output')+1], 'incorrect archive bytes');
     const source = read('Initialize-CiToolchain.ps1').replaceAll('/usr/bin/curl', curl);
     fs.writeFileSync(path.join(workflows, 'Initialize-CiToolchain.ps1'), source);
     if (mode === 'unsafe-npm-config') fs.writeFileSync(path.join(f.work, '.npmrc'), 'script-shell=hostile\n');
-    const result = f.run(`& ${quote(path.join(workflows, 'Initialize-CiToolchain.ps1'))} -WorkflowDependencies`, { TEST_MODE: mode });
+    const result = f.run(`& ${quote(path.join(workflows, 'Initialize-CiToolchain.ps1'))} ${expectedRepository} -WorkflowDependencies`, { TEST_MODE: mode });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, mode === 'unsafe-npm-config' ? /npm configuration selector/ :
       mode.startsWith('invalid-') ? /runtime declaration is invalid/ :
@@ -1086,7 +1184,7 @@ for (const [file, variables] of [
     const f = fixture(t);
     const helper = path.join(f.root, file);
     fs.writeFileSync(helper, read(file));
-    const result = f.run(`& ${quote(helper)}`, { [variable]: value });
+    const result = f.run(`& ${quote(helper)} ${expectedRepository}`, { [variable]: value });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /requires (?:the )?runner environment/);
     assert.match(result.stderr, new RegExp(variable));
@@ -1143,7 +1241,7 @@ fs.copyFileSync(${JSON.stringify(archive)}, args[args.indexOf('--output')+1]);
 `, { mode: 0o700 });
   fs.writeFileSync(path.join(workflows, 'Initialize-CiToolchain.ps1'),
     read('Initialize-CiToolchain.ps1').replaceAll('/usr/bin/curl', curl));
-  const result = f.run(`& ${quote(path.join(workflows, 'Initialize-CiToolchain.ps1'))} -WorkflowDependencies -InstructionDependencies`,
+  const result = f.run(`& ${quote(path.join(workflows, 'Initialize-CiToolchain.ps1'))} ${expectedRepository} -WorkflowDependencies -InstructionDependencies`,
     { NPM_CONFIG_SCRIPT_SHELL: 'hostile', npm_config_ignore_scripts: 'false', npm_config_userconfig: '/hostile' });
   if (mode.startsWith('wrong-')) {
     assert.notEqual(result.status, 0);
@@ -1201,7 +1299,7 @@ fs.copyFileSync(${JSON.stringify(archive)}, args[args.indexOf('--output')+1]);
   const initializer = path.join(workflows, 'Initialize-CiToolchain.ps1');
   fs.writeFileSync(initializer, read('Initialize-CiToolchain.ps1').replaceAll('/usr/bin/curl', curl));
 
-  const positive = f.run(`& ${quote(initializer)} -WorkflowDependencies -InstructionDependencies`);
+  const positive = f.run(`& ${quote(initializer)} ${expectedRepository} -WorkflowDependencies -InstructionDependencies`);
   assert.equal(positive.status, 0, positive.stderr);
   assert.deepEqual(f.calls().filter(row => row[0] === 'npm').map(row => row.includes('ci') ? 'ci' : row.at(-1)),
     ['--version', 'ci', 'ci']);
@@ -1221,7 +1319,7 @@ if (globalThis.process.argv.includes('--preflight')) {
 }
 `;
   fs.writeFileSync(validatorPath, probe + validator);
-  const denied = f.run(`& ${quote(initializer)} -WorkflowDependencies -InstructionDependencies`);
+  const denied = f.run(`& ${quote(initializer)} ${expectedRepository} -WorkflowDependencies -InstructionDependencies`);
   assert.notEqual(denied.status, 0);
   assert.match(denied.stderr, /WRITE_ERR_ACCESS_DENIED/);
   assert.match(denied.stderr, /CHILD_ERR_ACCESS_DENIED/);
@@ -2170,7 +2268,40 @@ for (const mode of ['partial-root', 'root-symlink', 'nested-directory', 'declara
   });
 }
 
-for (const mode of ['clean', 'retry', 'failure', 'wrong-origin', 'wrong-type', 'wrong-head', 'multiline', 'zero']) {
+for (const workflow of ['copilot-setup-steps.yml', 'copilot-code-review.yml']) {
+  test(`${workflow}: follow-on identity guards reject invalid runner values before Git`, { skip: !linux }, t => {
+    const job = parse(read(workflow)).jobs['copilot-setup-steps'];
+    const f = copilotBodyFixture(t, 'work', job);
+    const adapter = path.join(f.root, 'git'), marker = path.join(f.root, 'git-marker');
+    fs.writeFileSync(adapter, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'reached');\nprocess.exit(19);\n`, { mode: 0o700 });
+    const replaceGit = source => {
+      const instrumented = source.replaceAll("'/usr/bin/git'", quote(adapter)).replaceAll("'/bin/git'", quote(adapter));
+      assert.notEqual(instrumented, source, 'The step must use the instrumented Git path.');
+      return instrumented;
+    };
+    const steps = [
+      ['Verify checkout credential cleanup', 'credential-policy: invalid runner repository identity'],
+      ['Acquire published main reference', 'main: invalid runner repository identity'],
+    ];
+    const invalid = [
+      ['GITHUB_REPOSITORY', malformedFixtureRepository],
+      ['GITHUB_SERVER_URL', 'https://fixture.invalid'],
+    ];
+    for (const [step, diagnostic] of steps) {
+      for (const [variable, value] of invalid) {
+        const label = `${workflow}/${step}/${variable}`;
+        const result = f.run(step, { ...hostedRepositoryEnvironment, [variable]: value }, replaceGit);
+        assert.notEqual(result.status, 0, label);
+        assert.equal(fs.existsSync(marker), false, `${label}: invalid identity reached Git`);
+        const lines = stripVTControlCharacters(result.stderr).split(/\r?\n/u)
+          .map(line => line.replace(/^\s*\|\s*/u, '').trim());
+        assert.ok(lines.includes(diagnostic), `${label}: ${result.stderr}`);
+      }
+    }
+  });
+}
+
+for (const mode of ['clean', 'second-site', 'retry', 'failure', 'wrong-origin', 'wrong-type', 'wrong-head', 'multiline', 'zero']) {
   test(`Copilot separate real-Git event ancestry and main authority: ${mode}`, { skip: !linux }, t => {
     const f = copilotBodyFixture(t); f.git('init', '-q'); f.put('history'); f.commit();
     const common = f.git('rev-parse', 'HEAD'); f.git('branch', '-M', 'main'); f.put('main-only'); f.commit();
@@ -2195,12 +2326,25 @@ if(${JSON.stringify(mode)}==='wrong-head'&&a[0]==='rev-parse'&&a[1]==='HEAD'&&fs
 const r=spawnSync('/usr/bin/git',a,{stdio:'inherit'});process.exit(r.status??99);
 `, { mode: 0o700 });
     const replace = source => source.replaceAll("'/usr/bin/git'", quote(adapter)).replaceAll("'/bin/git'", quote(adapter));
-    const env = { GITHUB_SHA: event, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: repositorySlug };
+    const site = mode === 'second-site' ? inheritedRepositorySlug : repositorySlug;
+    const env = { GITHUB_SHA: event, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: site };
     const acquired = f.run('Acquire triggering revision without an action', env, replace);
     assert.equal(acquired.status, 0, acquired.stderr);
     assert.equal(f.git('rev-list', '--count', 'HEAD'), '2', 'Event history must not be shallow.');
+    assert.equal(f.git('remote', 'get-url', 'origin'), 'https://github.com/' + site);
+    if (mode === 'second-site') {
+      const credentials = f.run('Verify checkout credential cleanup', env, replace);
+      assert.equal(credentials.status, 0, credentials.stderr);
+      const mismatch = { ...env, GITHUB_REPOSITORY: site.toLowerCase() };
+      const rejectedCredentials = f.run('Verify checkout credential cleanup', mismatch, replace);
+      assert.notEqual(rejectedCredentials.status, 0);
+      assert.match(rejectedCredentials.stderr, /origin is not a credential-free GitHub HTTPS URL/u);
+      const rejectedMain = f.run('Acquire published main reference', mismatch, replace);
+      assert.notEqual(rejectedMain.status, 0);
+      assert.match(rejectedMain.stderr, /main: origin identity is invalid/u);
+    }
     const result = f.run('Acquire published main reference', env, replace);
-    assert.equal(result.status === 0, ['clean', 'retry'].includes(mode), result.stderr);
+    assert.equal(result.status === 0, ['clean', 'second-site', 'retry'].includes(mode), result.stderr);
     const log = fs.readFileSync(calls, 'utf8').trim().split('\n').map(JSON.parse);
     const fetches = log.filter(args => args.includes('refs/heads/main:refs/remotes/origin/main'));
     assert.equal(fetches.length, mode === 'wrong-origin' ? 0 : ['retry', 'failure'].includes(mode) ? 3 : 1);
@@ -2863,7 +3007,7 @@ ${curlAction}
 process.exit(99);
 `, { mode: 0o700 });
   fs.writeFileSync(path.join(workflows, 'Initialize-CiToolchain.ps1'), source.replaceAll('/usr/bin/curl', curl));
-  const result = f.run(`${options.preference ?? ''}& ${quote(path.join(workflows, 'Initialize-CiToolchain.ps1'))}`, options.selectors ? selectorEnvironment(options.selectors) : {});
+  const result = f.run(`${options.preference ?? ''}& ${quote(path.join(workflows, 'Initialize-CiToolchain.ps1'))} ${expectedRepository}`, options.selectors ? selectorEnvironment(options.selectors) : {});
   const dispatches = fs.existsSync(dispatchLog) ? fs.readFileSync(dispatchLog, 'utf8').trim().split('\n') : [];
   return { ...f, result, dispatches };
 }
@@ -3068,13 +3212,13 @@ test('F5 ordinary valid declaration proves curl dispatch observation', { skip: !
   assert.equal(f.calls().filter(row => row[0] === 'FQ23 sanitation observer').length, 1);
   const initializer = path.join(f.work, '.github/workflows/Initialize-CiToolchain.ps1');
   const dispatchLog = path.join(f.root, 'curl-dispatches'), initialDispatches = fs.readFileSync(dispatchLog);
-  const whatIf = f.run(`$WhatIfPreference=$true; $ConfirmPreference='Low'; & ${quote(initializer)}`, selectorEnvironment('fixed'));
+  const whatIf = f.run(`$WhatIfPreference=$true; $ConfirmPreference='Low'; & ${quote(initializer)} ${expectedRepository}`, selectorEnvironment('fixed'));
   assertOrdinaryFailureCleanup({ ...f, result: whatIf });
   assert.match(whatIf.stderr, /Restricted staging directory creation was declined/u);
   assert.doesNotMatch(whatIf.stdout, /FQ23 cleanup stage/u);
   assert.equal(f.calls().filter(row => row[0] === 'FQ23 sanitation observer').length, 1);
   assert.deepEqual(fs.readFileSync(dispatchLog), initialDispatches, 'Inherited WhatIf must refuse before additional curl dispatch.');
-  const lowConfirm = f.run(`$ConfirmPreference='Low'; & ${quote(initializer)}`, selectorEnvironment('fixed'));
+  const lowConfirm = f.run(`$ConfirmPreference='Low'; & ${quote(initializer)} ${expectedRepository}`, selectorEnvironment('fixed'));
   assertOrdinaryFailureCleanup({ ...f, result: lowConfirm });
   assert.match(lowConfirm.stderr, /Runtime download failed: 99/u);
   assert.match(lowConfirm.stdout, /FQ23 cleanup stage/u);
@@ -3484,7 +3628,7 @@ process.exit(result.status ?? 97);
     for (const key of ['GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS']) delete env[key];
     const started = performance.now();
     const result = await new Promise((resolve, reject) => {
-      const child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', initializer], { cwd: f.work, env, windowsHide: true });
+      const child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', initializer, '-ExpectedRepository', repositorySlug], { cwd: f.work, env, windowsHide: true });
       let stdout = '', stderr = '', expired = false;
       const watchdog = setTimeout(() => { expired = true; child.kill('SIGKILL'); }, 20000);
       child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes);
@@ -3566,7 +3710,7 @@ fs.copyFileSync(archives[role],args[args.indexOf('--output')+1]);
     fs.writeFileSync(initializer, read('Initialize-CiToolchain.ps1').replaceAll('/usr/bin/curl', curl));
     const gitProgram = `${f.git}.cjs`; fs.renameSync(f.git, gitProgram);
     fs.writeFileSync(f.git, `#!/bin/sh\nunset NODE_OPTIONS NODE_PATH\nexec '${process.execPath}' '${gitProgram}' "$@"\n`, { mode: 0o700 });
-    const result = f.run(`& ${quote(initializer)} -WorkflowDependencies -InstructionDependencies -IncludeRecoveryCompatibility`, {
+    const result = f.run(`& ${quote(initializer)} ${expectedRepository} -WorkflowDependencies -InstructionDependencies -IncludeRecoveryCompatibility`, {
       TEST_MODE: mode, NODE_OPTIONS: '--require=/missing/preload', NODE_PATH: '/hostile', NPM_CONFIG_SCRIPT_SHELL: 'hostile',
       TAR_OPTIONS: '--fixture-must-not-be-read', XZ_DEFAULTS: '--fixture-must-not-be-read', XZ_OPT: '--fixture-must-not-be-read',
     });
@@ -3633,7 +3777,7 @@ else { throw 'R3 unexpected Git dispatch' }
     }
   }
   fs.writeFileSync(script, source);
-  function run(overrides = {}, target = script, cwd = f.work) {
+  function run(overrides = {}, target = script, cwd = f.work, argument = expectedRepository) {
     const env = { ...process.env, RUNNER_TEMP: f.root, TEST_LOG: f.log,
       GITHUB_PATH: f.channels.path, GITHUB_ENV: f.channels.env };
     const removed = [...r3GitSelectors, ...fq45AskpassNames, 'GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
@@ -3651,7 +3795,7 @@ if ($arrNames.Count -ne ${present ? 1 : 0}) { throw 'R3 fixture selector presenc
 ${present ? `if ([Environment]::GetEnvironmentVariable(${quote(name)}) -cne ${quote(expected.get(canonical(name)))}) { throw 'R3 fixture selector value mismatch' }` : ''}`;
     }).join('\n');
     const wrapper = path.join(f.root, 'r3-wrapper.ps1');
-    fs.writeFileSync(wrapper, `$ErrorActionPreference = 'Stop'\n${checks}\n& ${quote(target)}\nWrite-Output 'R3 helper completed'\n`);
+    fs.writeFileSync(wrapper, `$ErrorActionPreference = 'Stop'\n${checks}\n& ${quote(target)} ${argument}\nWrite-Output 'R3 helper completed'\n`);
     const result = assertCompletedProcess(spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', wrapper], {
       cwd, env, encoding: 'utf8', timeout: 15000, maxBuffer: 256 * 1024, windowsHide: true,
     }), 'R3 credential selector child');
@@ -3737,20 +3881,68 @@ function r3NativeCredentialRepository(t, origin = repositoryOrigin) {
   return { ...f, metadata, linked, admin, baseConfig };
 }
 
-test('fixture identity: workflow acquisition refuses a different repository before Git', t => {
-  const source = parse(read('build.yml')).jobs.generator_linux_7.steps.find(step => step.id === 'acquire').run;
-  const f = fixture(t), result = f.run(source, { GITHUB_REPOSITORY: differentRepositorySlug });
-  assert.notEqual(result.status, 0, result.stdout + result.stderr);
-  assert.match(stripVTControlCharacters(result.stderr), /Unexpected acquisition repository\./u);
-  assert.deepEqual(f.calls(), []);
+test('checkout credentials require an explicit checkout repository under inherited Actions identity', { skip: !linux }, t => {
+  const f = r3CredentialFixture(t);
+  assertRepositoryParameterRefusals(f, 'Test-CheckoutCredentials.ps1', argument => f.run(hostedRepositoryEnvironment, f.script, f.work, argument));
+  const result = f.run(hostedRepositoryEnvironment);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /R3 helper completed/u);
+  assert.deepEqual(f.calls(), [['remote', 'get-url', '--all', 'origin'],
+    ['config', '--null', '--includes', '--show-scope', '--name-only', '--list']]);
 });
 
 test('fixture identity: checkout credentials refuse a different bare HTTPS origin', { skip: !linux && process.platform !== 'win32' }, t => {
-  const f = r3NativeCredentialRepository(t, differentRepositoryOrigin);
+  const f = r3NativeCredentialRepository(t, `https://github.com/${inheritedRepositorySlug}`);
   const result = f.run();
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
   const diagnostic = stripVTControlCharacters(result.stderr).replace(/\r?\n[ \t]*\|[ \t]*/gu, ' ').replace(/\s+/gu, ' ');
   assert.ok(diagnostic.includes('credential-policy: origin is not a credential-free GitHub HTTPS URL'), diagnostic);
+});
+
+test('accepted PR-data step verifies the actual origin before dispatching the exact head fetch', { skip: !linux }, t => {
+  const workflow = parse(read('agent-instructions.yml')).jobs['accepted-policy'];
+  const actual = workflow.steps.find(step => step.id === 'validate').run;
+  const call = '& ./.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY';
+  assert.equal(actual.split(call).length, 2, 'Use the workflow’s exact credential verifier call.');
+  assert.equal(actual.split('& /usr/bin/git').length, 3, 'Only head fetch and its revision probe use inline Git.');
+  const site = inheritedRepositorySlug;
+  for (const admitted of [true, false]) {
+    const origin = 'https://github.com/' + (admitted ? site : site.toLowerCase());
+    const f = r3NativeCredentialRepository(t, origin);
+    assert.equal(fs.readFileSync(f.script, 'utf8'), read('Test-CheckoutCredentials.ps1'));
+    const step = path.join(f.root, 'accepted-validate.ps1');
+    fs.writeFileSync(step, actual.replaceAll('& /usr/bin/git', '& ' + quote(f.git)));
+    const metadataLog = path.join(f.root, 'metadata-classification.json');
+    const classifierLog = path.join(f.root, 'maintenance-classification.json');
+    const summary = path.join(f.root, 'summary');
+    fs.writeFileSync(path.join(f.scripts, 'Test-AgentInstructions.ps1'), `
+param([switch] $MetadataClassificationOnly, [string] $InputRevision, [string] $PublishedBaselineRevision)
+[IO.File]::WriteAllText(${quote(metadataLog)}, (ConvertTo-Json -InputObject @([bool]$MetadataClassificationOnly, $InputRevision, $PublishedBaselineRevision) -Compress))
+$global:LASTEXITCODE = 0
+`);
+    fs.writeFileSync(path.join(f.scripts, 'Classify-InstructionMaintenance.mjs'), `
+import fs from 'node:fs';
+fs.writeFileSync(${JSON.stringify(classifierLog)}, JSON.stringify(process.argv.slice(2)));
+console.log(JSON.stringify({ classification: 'maintenance_required' }));
+`);
+    const result = f.run({ ...hostedRepositoryEnvironment, EXPECTED_HEAD: head, EXPECTED_BASE: base,
+      TEST_REVISION: head, GITHUB_STEP_SUMMARY: summary }, step, f.work, '');
+    assert.equal(result.status === 0, admitted, result.stdout + result.stderr);
+    if (admitted) {
+      assert.deepEqual(f.calls(), [
+        ['-c', 'credential.helper=', '-c', 'http.extraheader=', '-c', 'core.hooksPath=/dev/null',
+          'fetch', '--depth', '1', '--no-tags', '--no-recurse-submodules', 'origin', head],
+        ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'],
+      ]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(metadataLog, 'utf8')), [true, head, base]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(classifierLog, 'utf8')), [f.work, base, head]);
+      assert.match(fs.readFileSync(summary, 'utf8'), /"classification":"maintenance_required"/u);
+    } else {
+      assert.match(result.stderr, /origin is not a credential-free GitHub HTTPS URL/u);
+      assert.deepEqual(f.calls(), []);
+      for (const file of [metadataLog, classifierLog, summary]) assert.equal(fs.existsSync(file), false);
+    }
+  }
 });
 
 test('R3 credential selectors: absent ordinary and linked-worktree real Git positives', { skip: !linux && process.platform !== 'win32' }, t => {
@@ -3926,8 +4118,7 @@ for (const caller of ['Initialize-CiToolchain.ps1', 'Invoke-MarkdownLint.ps1']) 
             caseIndex === 0 ? 'included' : 'worktree') : f.work;
         const curlLog = path.join(f.root, 'curl-calls'), curl = path.join(f.root, 'r3-curl.ps1');
         let source = read(caller);
-        const helperCall = '& "$PSScriptRoot/Test-CheckoutCredentials.ps1"';
-        assert.equal(source.split(helperCall).length, 2, 'The real credential helper call must remain exactly once');
+        assert.equal(source.split(credentialCall).length, 2, 'The real credential helper call must remain exactly once');
         fs.writeFileSync(path.join(f.work, 'package.json'), fs.readFileSync(path.join(directory, '../../package.json')));
         fs.writeFileSync(path.join(f.scripts, 'ci-toolchain.json'), read('ci-toolchain.json'));
         for (const name of ['path', 'env']) fs.writeFileSync(f.channels[name], '');
@@ -4158,7 +4349,7 @@ if ($args -contains 'get-url') {
     }
     if (mode === 'token') env.GH_TOKEN = 'fixture-secret';
     const success = mode === 'clean' || mode === 'inherited-config';
-    const result = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script], {
+    const result = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script, '-ExpectedRepository', repositorySlug], {
       cwd: work, env, encoding: 'utf8', timeout: 30000, windowsHide: true,
     });
     assertCompletedProcess(result, `Windows credential helper ${mode}`);
@@ -4186,7 +4377,7 @@ if ($args -contains 'get-url') {
       for (const whatIf of [true, false]) {
         const informationFile = path.join(root, `preference-information-${whatIf ? 'whatif' : 'confirm'}.log`);
         assert.equal(fs.existsSync(informationFile), false);
-        fs.writeFileSync(wrapper, `$ErrorActionPreference='Stop'\n$WhatIfPreference=$false\n$ConfirmPreference='None'\n& {\n    $WhatIfPreference=$${whatIf ? 'true' : 'false'}\n    $ConfirmPreference='Low'\n    & ${quote(script)}\n} 6> ${quote(informationFile)}\nWrite-Output 'FQ8 credential completed'\n`);
+        fs.writeFileSync(wrapper, `$ErrorActionPreference='Stop'\n$WhatIfPreference=$false\n$ConfirmPreference='None'\n& {\n    $WhatIfPreference=$${whatIf ? 'true' : 'false'}\n    $ConfirmPreference='Low'\n    & ${quote(script)} ${expectedRepository}\n} 6> ${quote(informationFile)}\nWrite-Output 'FQ8 credential completed'\n`);
         const controlled = assertCompletedProcess(spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', wrapper], {
           cwd: work, env, encoding: 'utf8', timeout: 30000, windowsHide: true,
         }), `Windows credential preference ${whatIf ? 'WhatIf' : 'low confirmation'}`);
@@ -4214,7 +4405,7 @@ test('R5 refuses the compatibility switch on actual Windows before external work
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'styleguide-r5-platform-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const script = path.join(root, 'Initialize-CiToolchain.ps1'); fs.writeFileSync(script, read('Initialize-CiToolchain.ps1'));
-  const result = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script, '-IncludeRecoveryCompatibility'], {
+  const result = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script, '-ExpectedRepository', repositorySlug, '-IncludeRecoveryCompatibility'], {
     cwd: root, encoding: 'utf8', timeout: 30000, windowsHide: true,
   });
   assertCompletedProcess(result, 'Windows compatibility refusal');
@@ -4390,7 +4581,7 @@ for (const inherited of [false, true]) for (const channel of ['GITHUB_ENV', 'GIT
     const target = channel === 'credential-tool' ? tool : env[channel];
     const wrapper = path.join(root, 'caller.ps1');
     fs.writeFileSync(wrapper, `$ErrorActionPreference = 'Stop'\n${aclOverlay(target, rights, false, false, { inherited })}\n` +
-      `${inherited ? `[void](Get-Acl -LiteralPath ${quote(target)})\n` : ''}` + `& ${quote(path.join(scripts, helper))}\n`);
+      `${inherited ? `[void](Get-Acl -LiteralPath ${quote(target)})\n` : ''}` + `& ${quote(path.join(scripts, helper))} ${expectedRepository}\n`);
     const result = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', wrapper], {
       cwd: work, env, encoding: 'utf8', timeout: 15000, windowsHide: true,
     });
@@ -4447,7 +4638,7 @@ test('FQ49 Windows command-directory authority is checked by the whole initializ
       const source = foundationOnce(weakened ? mutant : original,
         "Join-Path ([Environment]::SystemDirectory) 'curl.exe'", quote(curl));
       const target = path.join(scripts, 'Initialize-CiToolchain.ps1'); fs.writeFileSync(target, source);
-      const result = f.run(`${overlay}\n& ${quote(target)}`);
+      const result = f.run(`${overlay}\n& ${quote(target)} ${expectedRepository}`);
       assert.notEqual(result.status, 0, 'Every admitted fixture stops at the controlled capability boundary');
       const reached = item.pass || weakened;
       assert.equal(fs.existsSync(curlMarker), reached, `${item.name}: ${result.stdout}${result.stderr}`);
@@ -4583,12 +4774,26 @@ process.exit(result.status);
   assert.ok(dependencySwitches.every(value => ['WorkflowDependencies', 'InstructionDependencies'].includes(value)));
   return { ...f, runner, sentinel, scripts, script, env, source, archives,
     capturedOutput,
-    run({ captureOutput = false } = {}) {
-      const command = `& ${quote(script)}${dependencySwitches.map(value => ` -${value}`).join('')}${compatibility ? ' -IncludeRecoveryCompatibility' : ''}`;
+    run({ captureOutput = false, argument = expectedRepository } = {}) {
+      const command = `& ${quote(script)} ${argument}${dependencySwitches.map(value => ` -${value}`).join('')}${compatibility ? ' -IncludeRecoveryCompatibility' : ''}`;
       this.result = f.run(captureOutput ? `$arrFq36Result = @(${command}); [IO.File]::WriteAllText(${quote(capturedOutput)}, (ConvertTo-Json -InputObject $arrFq36Result -Compress))` : command, env);
       return this.result;
     } };
 }
+
+test('initializer requires an explicit checkout repository under inherited Actions identity', { skip: !linux }, t => {
+  const f = foundationFixture(t, { extraEnv: hostedRepositoryEnvironment, installs: true });
+  assertRepositoryParameterRefusals(f, 'Initialize-CiToolchain.ps1', argument => {
+    const result = f.run({ argument });
+    assert.equal(fs.existsSync(path.join(f.runner, 'styleguide-node')), false);
+    for (const name of ['path', 'env']) assert.equal(fs.readFileSync(f.channels[name], 'utf8'), '');
+    return result;
+  });
+  const result = f.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Reviewed runtime setup completed/u);
+  assert.equal(f.calls().filter(args => args.includes('ci')).length, 2);
+});
 
 test('FQ36 dependency logs stay outside the initializer success result', { skip: !linux, timeout: 180000 }, t => {
   for (const dependencySwitches of [[], ['WorkflowDependencies'], ['InstructionDependencies'], ['WorkflowDependencies', 'InstructionDependencies']]) {
@@ -5026,7 +5231,7 @@ throw 'FQ48 deliberate credential sentinel'
   const script = path.join(scripts, 'Initialize-CiToolchain.ps1');
   fs.writeFileSync(script, transform(read('Initialize-CiToolchain.ps1'), f));
   for (const role of ['path', 'env']) fs.writeFileSync(f.channels[role], '');
-  return { ...f, script, marker, run: () => f.run(`& ${quote(script)}`, { USER: 'untrusted-name', LOGNAME: 'untrusted-name' }) };
+  return { ...f, script, marker, run: () => f.run(`& ${quote(script)} ${expectedRepository}`, { USER: 'untrusted-name', LOGNAME: 'untrusted-name' }) };
 }
 
 function assertFq48BeforeWork(f, result, diagnostic) {
@@ -5213,7 +5418,7 @@ function foundationMutation(source, mode) {
     '[Runtime.InteropServices.Architecture]::Arm64 -ne [Runtime.InteropServices.Architecture]::X64', '$false');
   if (mode === 'path-node') return foundationOnce(source, '$arrNodeVersionOutput = @(& $strNodePath --version)', '$arrNodeVersionOutput = @(& node --version)');
   if (mode === 'path-npm') return foundationOnce(source, '$arrNpmVersionOutput = @(& $strNodePath $strNpmScriptPath --version)', '$arrNpmVersionOutput = @(& npm --version)');
-  if (mode === 'credential-bypass') return foundationOnce(source, '& "$PSScriptRoot/Test-CheckoutCredentials.ps1"', '');
+  if (mode === 'credential-bypass') return foundationOnce(source, credentialCall, '');
   if (mode === 'node22-install') return foundationOnce(source, '& $hashtablePreferredRuntime.Node $hashtablePreferredRuntime.Npm --prefix $strInstallRoot ci', '& $hashtableCompatibilityRuntime.Node $hashtableCompatibilityRuntime.Npm --prefix $strInstallRoot ci');
   if (mode === 'escape-admission') return foundationOnce(source, '        Assert-MemberTree $objArchiveMembers $ReleaseRoot\n        $objExtractionProcess =', '        $objExtractionProcess =');
   if (mode === 'native-status') return foundationOnce(source,
@@ -5290,7 +5495,7 @@ if(result.error)process.exit(98);process.exit(result.status??97);
   const env = { ...process.env, RUNNER_TEMP: f.root, GITHUB_PATH: f.channels.path, GITHUB_ENV: f.channels.env, CURL_HOME: f.root, TEST_LOG: f.log, TEST_MODE: '' };
   for (const key of ['GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS']) delete env[key];
   const result = await new Promise((resolve, reject) => {
-    const child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script], { cwd: f.work, env, windowsHide: true });
+    const child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script, '-ExpectedRepository', repositorySlug], { cwd: f.work, env, windowsHide: true });
     let stdout = '', stderr = '', expired = false;
     const watchdog = setTimeout(() => { expired = true; child.kill('SIGKILL'); }, 25000);
     child.stdout.on('data', bytes => stdout += bytes); child.stderr.on('data', bytes => stderr += bytes);
@@ -5438,7 +5643,7 @@ test('FQ40 shared fixed archive cap and capability call ordering', () => {
   const size = installer.indexOf('(Get-Item -LiteralPath $strArchive -Force -ErrorAction Stop).Length -gt $intMaximumRuntimeArchiveBytes');
   assert.ok(ordinary < size && size < installer.indexOf('(Get-FileHash -LiteralPath $strArchive'));
   const windows = source.indexOf('    Assert-CurlCapability -Path $strCurlPath -Windows');
-  assert.ok(windows > 0 && windows < source.indexOf('& "$PSScriptRoot/Test-CheckoutCredentials.ps1"'));
+  assert.ok(windows > 0 && windows < source.indexOf(credentialCall));
   const linuxCall = source.indexOf('        Assert-CurlCapability -Path $strCurlPath');
   const ownedTry = source.indexOf('$objEnvironmentChannel = $null\ntry {');
   assert.ok(ownedTry >= 0 && linuxCall > ownedTry);

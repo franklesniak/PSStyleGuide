@@ -6,8 +6,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { expectedRepository, acceptedBase, ciAudit, ciScope, documentationOnlyDiff, evaluateFindings, evaluateProposal, hostedAuthorityReference, interpretAudit, parseExceptions, parseJson, readCandidateExceptions, runAuditCommand, validateGraph } from './Check-NpmAudit.mjs';
+import { acceptedBase, ciAudit, ciScope, documentationOnlyDiff, evaluateFindings, evaluateProposal, hostedAuthorityReference, interpretAudit, parseExceptions, parseJson, readCandidateExceptions, runAuditCommand, validateGraph } from './Check-NpmAudit.mjs';
 
+const repository = 'Example-Org/Audit.Tools';
+const forkRepository = 'ForkOwner/Audit.Tools';
+const hostedSite = { GITHUB_ACTIONS: 'true', GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: repository };
 const id = 'GHSA-abcd-2345-cdef';
 const bytes = value => Buffer.from(JSON.stringify(value));
 const lock = { packages: { 'node_modules/example': { version: '1.0.0' }, 'node_modules/parent': { version: '2.0.0' } } };
@@ -73,9 +76,8 @@ test('CI scope uses real complete Git endpoints; mismatches and unavailable obje
     fs.writeFileSync(path.join(root, 'README.md'), '# After\n');
     const docs = commit('docs');
     const eventPath = path.join(root, 'event.json');
-    fs.writeFileSync(eventPath, bytes({ pull_request: { base: { sha: base, ref: 'topic', repo: { full_name: expectedRepository } } } }));
-    const environment = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: docs,
-      GITHUB_REPOSITORY: expectedRepository, GITHUB_EVENT_PATH: eventPath };
+    fs.writeFileSync(eventPath, bytes({ pull_request: { base: { sha: base, ref: 'topic', repo: { full_name: repository } } } }));
+    const environment = { ...hostedSite, GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: docs, GITHUB_EVENT_PATH: eventPath };
     const scope = () => ciScope({ root, environment });
     assert.equal(scope().applicable, false);
     assert.throws(() => ciScope({ root, environment: { ...environment, GITHUB_SHA: base } }), /checkout mismatch/u);
@@ -316,8 +318,8 @@ test('ordinary CLI keeps local authority under agent variables and reports parse
   const directory = path.join(root, '.github/workflows');
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:GIT_|NODE_PATH$)/iu.test(key)));
   Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null' });
-  Object.assign(env, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'dynamic',
-    GITHUB_REPOSITORY: expectedRepository, GITHUB_REF: 'refs/heads/copilot/proposal', GITHUB_SHA: 'a'.repeat(40) });
+  Object.assign(env, { ...hostedSite, GITHUB_SERVER_URL: 'https://example.invalid', GITHUB_EVENT_NAME: 'dynamic',
+    GITHUB_REF: 'refs/heads/copilot/proposal', GITHUB_SHA: 'a'.repeat(40) });
   const git = (...args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 10000 }).trim();
   try {
     fs.mkdirSync(directory, { recursive: true });
@@ -352,6 +354,15 @@ test('ordinary CLI keeps local authority under agent variables and reports parse
     assert.equal(malformedFailure.status, 'ERROR');
     assert.match(malformedFailure.message, /SyntaxError/u);
     assert.match(malformedFailure.message, /Correct the reported cause/u);
+    const invoke = (...args) => spawnSync(process.execPath, [path.join(directory, 'Check-NpmAudit.mjs'), ...args], {
+      cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 15000,
+    });
+    const usage = invoke('--other');
+    assert.equal(usage.status, 2);
+    assert.equal(JSON.parse(usage.stderr).message, 'Usage: node .github/workflows/Check-NpmAudit.mjs [--ci]');
+    const hosted = invoke('--ci');
+    assert.equal(hosted.status, 2);
+    assert.match(JSON.parse(hosted.stderr).message, /Unexpected hosted audit server/u);
   } finally {
     assert.equal(fs.realpathSync(path.dirname(root)), fs.realpathSync(os.tmpdir()));
     assert.ok(path.basename(root).startsWith('npm-audit-missing-parser-'));
@@ -361,18 +372,31 @@ test('ordinary CLI keeps local authority under agent variables and reports parse
 
 test('hosted authority is the native event base, not candidate or merge identity', () => {
   const base = 'a'.repeat(40), candidate = 'b'.repeat(40), merge = 'c'.repeat(40);
-  const environment = { GITHUB_REPOSITORY: expectedRepository, GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: merge };
-  const event = { pull_request: { base: { sha: base, ref: 'main', repo: { full_name: environment.GITHUB_REPOSITORY } },
-    head: { sha: candidate }, merge_commit_sha: merge } };
-  assert.equal(hostedAuthorityReference(environment, event), base);
+  const environment = { ...hostedSite, GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: merge };
+  const event = { pull_request: { base: { sha: base, ref: 'main', repo: { full_name: repository } },
+    head: { sha: candidate, repo: { full_name: forkRepository, fork: true } }, merge_commit_sha: merge } };
+  assert.equal(hostedAuthorityReference(environment, event, repository), base);
   const invalid = structuredClone(event); delete invalid.pull_request.base.sha;
   assert.throws(() => hostedAuthorityReference(environment, invalid), /full trusted event base/u);
   invalid.pull_request.base.sha = base; invalid.pull_request.base.ref = 'topic';
   assert.equal(hostedAuthorityReference(environment, invalid), 'refs/heads/main');
   assert.equal(hostedAuthorityReference({ ...environment, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' }), merge);
-  assert.throws(() => hostedAuthorityReference({ ...environment, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'franklesniak/Other' }), /Unexpected audit repository/u);
+  const otherSite = { ...environment, GITHUB_REPOSITORY: forkRepository, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' };
+  assert.equal(hostedAuthorityReference(otherSite, undefined, forkRepository), merge);
+  assert.throws(() => hostedAuthorityReference(otherSite, undefined, repository), /differs from the expected repository/u);
   assert.throws(() => hostedAuthorityReference({ ...environment, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/copilot/proposal' }), /must be the main branch/u);
   assert.throws(() => hostedAuthorityReference({ ...environment, GITHUB_EVENT_NAME: 'pull_request_target' }), /Unsupported/u);
+});
+
+test('hosted JavaScript entry points check the caller expectation before opening a PR event', () => {
+  const options = { environment: { ...hostedSite, GITHUB_EVENT_NAME: 'pull_request' } };
+  for (const call of [acceptedBase, ciScope, ciAudit]) {
+    for (const invalid of [null, '', 1, 'owner/../repository']) {
+      assert.throws(() => call({ ...options, hosted: true, expectedRepository: invalid }), /Invalid expected audit repository/u);
+    }
+    assert.throws(() => call({ ...options, hosted: true, expectedRepository: repository.toLowerCase() }),
+      /differs from the expected repository/u);
+  }
 });
 
 test('a missing accepted record is empty authority; a failed Git read is an error', () => {
@@ -391,16 +415,16 @@ test('a missing accepted record is empty authority; a failed Git read is an erro
     assert.equal(authority.sha, commit);
     assert.deepEqual(authority.exceptions, []);
     assert.match(authority.limitation, /Offline/u);
-    const agentEnvironment = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'dynamic',
-      GITHUB_REPOSITORY: expectedRepository, GITHUB_REF: 'refs/heads/copilot/proposal', GITHUB_SHA: 'a'.repeat(40) };
-    const agentAuthority = acceptedBase({ root, environment: agentEnvironment });
+    const agentEnvironment = { ...hostedSite, GITHUB_EVENT_NAME: 'dynamic',
+      GITHUB_REF: 'refs/heads/copilot/proposal', GITHUB_SHA: 'a'.repeat(40) };
+    const agentAuthority = acceptedBase({ root, environment: { ...agentEnvironment, GITHUB_SERVER_URL: '', GITHUB_REPOSITORY: '' } });
     assert.equal(agentAuthority.sha, commit);
     assert.deepEqual(agentAuthority.exceptions, []);
     assert.match(agentAuthority.limitation, /Offline/u);
     assert.throws(() => ciAudit({ root, environment: agentEnvironment }), /Unsupported hosted audit event/u);
     assert.throws(() => ciAudit({ root, environment: {} }), /requires a hosted event/u);
     // An available exact main commit needs no remote or extra network fetch.
-    const hosted = acceptedBase({ root, hosted: true, environment: { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: expectedRepository,
+    const hosted = acceptedBase({ root, hosted: true, expectedRepository: repository, environment: { ...hostedSite,
       GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: commit } });
     assert.equal(hosted.sha, commit);
     assert.deepEqual(hosted.exceptions, []);
@@ -423,10 +447,10 @@ test('a missing accepted record is empty authority; a failed Git read is an erro
   }
 });
 
-// Execute the unchanged audit entry point with real Git objects. Only the fixed
+// Execute the copied audit entry point with real Git objects. Only the hosted
 // HTTPS fetch destination and npm process boundary are substituted. No registry
 // or remote GitHub service is contacted by these fixtures.
-function hostedFixture(t) {
+function hostedFixture(t, runRepository = repository) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-hosted-authority-'));
   t.after(() => {
     assert.equal(fs.realpathSync(path.dirname(temporary)), fs.realpathSync(os.tmpdir()));
@@ -464,7 +488,7 @@ export function runBounded(executable, args, options) {
     assert.equal(options.env.GIT_NO_REPLACE_OBJECTS, '1');
     assert.equal(options.env.GIT_CONFIG_NOSYSTEM, '1');
     assert.equal(options.env.GIT_TERMINAL_PROMPT, '0');
-    assert.equal(args.at(-2), ${JSON.stringify(`https://github.com/${expectedRepository}`)});
+    assert.equal(args.at(-2), ${JSON.stringify(`https://github.com/${runRepository}`)});
     assert.ok(args.at(-1) === 'refs/heads/main' || /^[a-f0-9]{40}$/.test(args.at(-1)));
     if (mode === 'fetch-failure') return {status:7,stdout:Buffer.alloc(0)};
     if (mode === 'fetch-timeout') throw new Error('Fixture bounded fetch timeout');
@@ -515,8 +539,10 @@ export function withNpmEnvironment(callback) {
   // Poisoned local tracking state must not authorize the current candidate.
   git('update-ref', 'refs/remotes/origin/main', head);
   const eventPath = path.join(temporary, 'event.json'), log = path.join(temporary, 'calls.jsonl');
-  const event = (sha = base, ref = 'topic', repository = expectedRepository) => fs.writeFileSync(eventPath,
-    bytes({ pull_request: { base: { sha, ref, repo: { full_name: repository } } } }));
+  const event = (sha = base, ref = 'topic', baseRepository = runRepository) => fs.writeFileSync(eventPath,
+    bytes({ repository: { full_name: runRepository, fork: runRepository === forkRepository },
+      pull_request: { base: { sha, ref, repo: { full_name: baseRepository } },
+        head: { repo: { full_name: 'Contributor/Audit.Tools', fork: true } } } }));
   const pushEvent = created => fs.writeFileSync(eventPath, bytes({ created,
     before: created ? '0'.repeat(40) : base, after: head, deleted: false }));
   event();
@@ -525,8 +551,8 @@ export function withNpmEnvironment(callback) {
     const result = spawnSync(command ? 'pwsh' : process.execPath,
       command ? ['-NoProfile', '-NonInteractive', '-Command', command] : [path.join(destination, 'Check-NpmAudit.mjs'), '--ci'], {
         cwd: root, encoding: 'utf8', timeout: 30000, windowsHide: true,
-        env: { ...env, GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/topic',
-          GITHUB_REPOSITORY: expectedRepository, GITHUB_SHA: git('rev-parse', 'HEAD'), GITHUB_EVENT_PATH: eventPath,
+        env: { ...env, ...hostedSite, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/topic',
+          GITHUB_REPOSITORY: runRepository, GITHUB_SHA: git('rev-parse', 'HEAD'), GITHUB_EVENT_PATH: eventPath,
           FIXTURE_REMOTE: remote, FIXTURE_LOG: log, FIXTURE_BASE: base, ...overrides },
       });
     assert.equal(result.error, undefined, result.stderr);
@@ -562,7 +588,7 @@ test('hosted live branches and tags use fetched main; exact main events keep the
     { GITHUB_REF: 'refs/heads/bad..name' }, { GITHUB_REF: 'refs/tags/bad tag' },
     { GITHUB_REF: 'main' }, { GITHUB_REF: 'refs/pull/1/merge' }, { GITHUB_REF: '' },
     { GITHUB_SHA: '0'.repeat(40) }, { GITHUB_SHA: 'short' },
-    { GITHUB_REPOSITORY: 'other/repository' }, { GITHUB_EVENT_NAME: 'dynamic' },
+    { GITHUB_EVENT_NAME: 'dynamic' },
     { GITHUB_EVENT_NAME: 'schedule' }, { GITHUB_EVENT_NAME: 'workflow_dispatch' },
     { GITHUB_EVENT_NAME: 'pull_request_target' },
   ]) {
@@ -572,8 +598,27 @@ test('hosted live branches and tags use fetched main; exact main events keep the
   }
 });
 
-test('PR applicability uses actual target B, independently of accepted main A', t => {
+test('invalid runner identity refuses before any Git or npm command', t => {
   const f = hostedFixture(t);
+  for (const [name, values, error] of [
+    ['GITHUB_ACTIONS', [undefined, 'false'], /requires a hosted event/u],
+    ['GITHUB_SERVER_URL', [undefined, '', 'http://github.com', 'https://github.com/',
+      'https://github.com:443', 'https://GitHub.com', 'https://github.com.example'], /Unexpected hosted audit server/u],
+    ['GITHUB_REPOSITORY', [undefined, '', 'owner', '/repo', 'owner/', 'owner/one/two', '-owner/repo', 'owner-/repo',
+      'owner/.', 'owner/..', 'owner/repo.GiT', 'owner/repo%2fsub', 'owner/repo?query', 'owner/repo#frag', 'owner/repo\\part',
+      'owner/repo\n', 'owner:443/repo', 'é/repo', 'a'.repeat(40) + '/repo', 'owner/' + 'a'.repeat(101)], /Invalid hosted audit repository/u],
+  ]) {
+    for (const value of values) {
+      const result = f.run({ [name]: value });
+      assert.equal(result.status, 2, JSON.stringify({ name, value }));
+      assert.match(result.value.message, error);
+      assert.deepEqual(result.calls, []);
+    }
+  }
+});
+
+test('a hosting fork uses its own accepted main and the actual PR target for a contributed change', t => {
+  const f = hostedFixture(t, forkRepository);
   f.git('checkout', '--quiet', '--detach', f.docs);
   const docs = f.run({ GITHUB_EVENT_NAME: 'pull_request', FIXTURE_FORCE_BASE: f.base });
   assert.equal(docs.status, 0, docs.stderr);
@@ -582,7 +627,9 @@ test('PR applicability uses actual target B, independently of accepted main A', 
   assert.equal(docs.value.head, f.docs);
   assert.equal(docs.value.authority, f.main);
   assert.equal(docs.value.authoritySource, 'remote-main');
-  assert.deepEqual(docs.calls.filter(row => row.includes('fetch')).map(row => row.at(-1)), ['refs/heads/main', f.base]);
+  const url = 'https://github.com/ForkOwner/Audit.Tools';
+  const fetches = run => run.calls.filter(row => row.includes('fetch')).map(row => row.slice(-2));
+  assert.deepEqual(fetches(docs), [[url, 'refs/heads/main'], [url, f.base]]);
   assert.equal(docs.calls.some(row => row[0] === 'npm'), false);
   f.git('checkout', '--quiet', '--detach', f.head);
   const code = f.run({ GITHUB_EVENT_NAME: 'pull_request' });
@@ -596,6 +643,10 @@ test('PR applicability uses actual target B, independently of accepted main A', 
   assert.equal(mainPR.value.authority, f.main);
   assert.equal(mainPR.value.authoritySource, 'event-main');
   assert.equal(mainPR.calls.some(row => row.includes('fetch')), false);
+  const missingMain = f.run({ GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: f.main, FIXTURE_FORCE_BASE: f.main });
+  assert.equal(missingMain.status, 0, missingMain.stderr);
+  assert.equal(missingMain.value.authority, f.main);
+  assert.deepEqual(fetches(missingMain), [[url, f.main]]);
   f.event();
   for (const overrides of [{ GITHUB_SHA: f.main }, { FIXTURE_MODE: 'incomplete-diff' }, { FIXTURE_MODE: 'base-mismatch' }]) {
     assert.equal(f.run({ GITHUB_EVENT_NAME: 'pull_request', ...overrides }).status, 2);
@@ -604,11 +655,13 @@ test('PR applicability uses actual target B, independently of accepted main A', 
   assert.equal(f.run({ GITHUB_EVENT_NAME: 'pull_request' }).status, 2);
   f.event(f.base, 'bad..branch');
   assert.equal(f.run({ GITHUB_EVENT_NAME: 'pull_request' }).status, 2);
-  f.event(f.base, 'topic', 'other/repository');
-  const foreign = f.run({ GITHUB_EVENT_NAME: 'pull_request' });
-  assert.equal(foreign.status, 2);
-  assert.match(foreign.value.message, /Unexpected PR authority repository/);
-  assert.equal(foreign.calls.some(row => row.includes('fetch') || row[0] === 'npm'), false);
+  for (const foreignBase of [repository, forkRepository.toLowerCase()]) {
+    f.event(f.base, 'topic', foreignBase);
+    const foreign = f.run({ GITHUB_EVENT_NAME: 'pull_request' });
+    assert.equal(foreign.status, 2);
+    assert.match(foreign.value.message, /Unexpected PR authority repository/);
+    assert.deepEqual(foreign.calls, []);
+  }
 });
 
 test('candidate grants and unavailable main cannot become accepted hosted authority', t => {
