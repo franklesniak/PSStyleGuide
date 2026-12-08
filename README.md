@@ -4,7 +4,7 @@ A comprehensive style guide for writing consistent, maintainable, and profession
 
 ## About
 
-Use this guide to apply the same coding conventions in hand-written and AI-generated code.
+Use this guide to apply the same coding conventions in code written by hand or with a coding agent.
 
 ## Documentation
 
