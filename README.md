@@ -8,7 +8,7 @@ Use this guide to apply the same coding conventions in hand-written and AI-gener
 
 ## Documentation
 
-The complete style guide is available in [STYLE_GUIDE.md](STYLE_GUIDE.md). Extended rationale, design philosophy, and historical context are documented in the companion [STYLE_GUIDE_RATIONALE.md](STYLE_GUIDE_RATIONALE.md).
+The complete style guide is available in [STYLE_GUIDE.md](STYLE_GUIDE.md). Extended rationale, design philosophy, and historical context are documented in the companion [STYLE_GUIDE_RATIONALE.md](STYLE_GUIDE_RATIONALE.md). For a concise picture of the skills expected of a typical human reader, see the [reader skill profile](docs/reader-skill-profile.md).
 
 ### Generated Versions
 
