@@ -1,6 +1,16 @@
 # .SYNOPSIS
 # Validates governed agent instructions and optional authenticated Git ranges.
 #
+# .DESCRIPTION
+# Local self-tests may use AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION to compare
+# changed document metadata with an exact PR-base commit. The commit must be a
+# full lowercase SHA that is an ancestor of HEAD. The override is rejected in
+# CI and outside local SelfTest mode.
+#
+# .PARAMETER SelfTest
+# Runs the repository's mutation and integration self-tests after ordinary
+# validation.
+#
 # .PARAMETER RequireStagedInputMatch
 # Requires staged validator inputs to match the worktree content being checked.
 # Applies only to local validation, including SelfTest; cannot combine revision modes.
@@ -21,9 +31,40 @@
 # Requires distinct nonzero endpoints and checkout H. This is not accepted
 # policy, owner, merge or finalization authority. Cannot combine other modes.
 #
+# .PARAMETER InputRevision
+# The exact full lowercase commit hash for candidate H in endpoint modes.
+#
+# .PARAMETER PublishedBaselineRevision
+# The exact full lowercase commit hash for accepted baseline B in endpoint modes.
+#
+# .EXAMPLE
+# $env:AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION = $strPullRequestBaseRevision
+# & .\.github\workflows\Test-AgentInstructions.ps1 -SelfTest
+#
+# # Output: local validation status and self-test results; failures terminate.
+# # Checks metadata against the exact PR base. Clear the process variable after validation.
+#
+# .EXAMPLE
+# $hashtableEndpointArguments = @{
+#     InputRevision = $strCandidateRevision
+#     PublishedBaselineRevision = $strBaseRevision
+# }
+# & .\.github\workflows\Test-AgentInstructions.ps1 -MetadataClassificationOnly @hashtableEndpointArguments
+#
+# # Output: Metadata classification data validated with the B/H commit identities.
+# # Validates classification data while checked out at accepted baseline B.
+#
+# .INPUTS
+# None. This script does not accept pipeline input.
+#
+# .OUTPUTS
+# [string] One or more status or diagnostic messages. Validation failures are
+# terminating errors.
+#
 # .NOTES
 # Positional parameters are not supported.
-# Version: 1.25.20261015.0
+#
+# Version: 1.26.20261222.0
 
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
@@ -39,12 +80,123 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$arrValidatorGitEnvironmentNames = @(
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_NAMESPACE',
+    'GIT_GRAFT_FILE',
+    'GIT_TEMPLATE_DIR',
+    'GIT_SHALLOW_FILE',
+    'GIT_CONFIG',
+    'GIT_CONFIG_COUNT',
+    'GIT_CONFIG_PARAMETERS',
+    'GIT_CONFIG_GLOBAL',
+    'GIT_CONFIG_SYSTEM',
+    'GIT_CONFIG_NOSYSTEM'
+)
+$arrValidatorGitEnvironmentNames = [string[]]$arrValidatorGitEnvironmentNames
+
+function Get-ValidatorGitEnvironmentVariable {
+    # .SYNOPSIS
+    # Lists active Git environment variables that can alter validation.
+    #
+    # .DESCRIPTION
+    # Finds present repository, index, storage, configuration, template, shallow,
+    # graft and trace settings without returning their values. It permits only
+    # the exact no-system/no-global-config pair used by Linux CI.
+    #
+    # .PARAMETER KnownVariableName
+    # The exact Git environment variable names to check.
+    #
+    # .PARAMETER LinuxHost
+    # Whether the validator is running on Linux and can accept its CI no-config pair.
+    #
+    # .EXAMPLE
+    # Get-ValidatorGitEnvironmentVariable -KnownVariableName $arrKnownGitNames -LinuxHost:$IsLinux
+    #
+    # # Returns active Git variables that could alter repository validation.
+    #
+    # .EXAMPLE
+    # $arrActiveGitNames = @(
+    #     Get-ValidatorGitEnvironmentVariable -KnownVariableName $arrKnownGitNames -LinuxHost:$IsLinux
+    # )
+    #
+    # # Returns names only and does not expose the variable values.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] Each active Git environment variable name.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261221.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]] $KnownVariableName,
+
+        [Parameter()][switch] $LinuxHost
+    )
+
+    $setKnownVariableNames = [Collections.Generic.HashSet[string]]::new(
+        [StringComparer]::OrdinalIgnoreCase)
+    foreach ($strKnownVariableName in $KnownVariableName) {
+        [void]($setKnownVariableNames.Add($strKnownVariableName))
+    }
+    $setPresentVariableNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $boolAllowLinuxNoConfigurationPair = $LinuxHost -and
+        [string]::Equals(
+            [Environment]::GetEnvironmentVariable('GIT_CONFIG_GLOBAL', 'Process'),
+            '/dev/null',
+            [StringComparison]::Ordinal
+        ) -and
+        [string]::Equals(
+            [Environment]::GetEnvironmentVariable('GIT_CONFIG_NOSYSTEM', 'Process'),
+            '1',
+            [StringComparison]::Ordinal
+        )
+    foreach ($objEnvironmentName in [Environment]::GetEnvironmentVariables('Process').Keys) {
+        $strEnvironmentName = [string]$objEnvironmentName
+        if (($setKnownVariableNames.Contains($strEnvironmentName) -or
+                $strEnvironmentName.StartsWith('GIT_TRACE', [StringComparison]::OrdinalIgnoreCase)) -and
+            $null -ne [Environment]::GetEnvironmentVariable($strEnvironmentName, 'Process') -and
+            $setPresentVariableNames.Add($strEnvironmentName)) {
+            if ($boolAllowLinuxNoConfigurationPair -and
+                ([string]::Equals($strEnvironmentName, 'GIT_CONFIG_GLOBAL', [StringComparison]::Ordinal) -or
+                    [string]::Equals($strEnvironmentName, 'GIT_CONFIG_NOSYSTEM', [StringComparison]::Ordinal))) {
+                continue
+            }
+            Write-Output $strEnvironmentName
+        }
+    }
+}
+
+$arrPresentValidatorGitEnvironmentNames = @(
+    Get-ValidatorGitEnvironmentVariable -KnownVariableName $arrValidatorGitEnvironmentNames -LinuxHost:$IsLinux
+)
+if ($arrPresentValidatorGitEnvironmentNames.Count -gt 0) {
+    throw (
+        'Validator requires unset Git repository, storage, graft, configuration and trace variables: ' +
+        ($arrPresentValidatorGitEnvironmentNames -join ', ')
+    )
+}
 $intAgentsMaximumInputBytes = 32768
 $intClaudeMaximumInputBytes = 131072
 $intCodexConfigMaximumInputBytes = 65536
 $intGitIgnoreMaximumInputBytes = 65536
 $intDocsInstructionsMaximumInputBytes = 131072
 $intInstructionDocumentMaximumInputBytes = 131072
+$intReaderSkillRatingScaleMaximumInputBytes = 196608
 $intStyleGuideRationaleMaximumInputBytes = 196608
 $intStyleGuideMaximumInputBytes = 524288
 $intGitPathListMaximumBytes = 1048576
@@ -59,6 +211,8 @@ $hashtableRuntimeContext = @{
     PythonCommandContext = $null
     PythonResolutionKey = ''
     NodeApplicationContext = $null
+    LinuxPlatform = $IsLinux
+    ValidatorGitEnvironmentVariableNames = $arrValidatorGitEnvironmentNames
 }
 $script:objValidationUtcNow = [DateTimeOffset]::UtcNow
 $script:strMaximumMetadataUtcDate = $script:objValidationUtcNow.ToString('yyyy-MM-dd')
@@ -263,7 +417,7 @@ function ConvertFrom-ParserJsonContext {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 1.2.20261222.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -307,11 +461,11 @@ function ConvertFrom-ParserJsonContext {
             ([System.Text.Json.JsonValueKind]::Number) {
                 $intValue = [int64]0
                 if ($Element.TryGetInt64([ref]$intValue)) { return $intValue }
-                $doubleValue = $Element.GetDouble()
-                if ([double]::IsNaN($doubleValue) -or [double]::IsInfinity($doubleValue)) {
+                $dblValue = $Element.GetDouble()
+                if ([double]::IsNaN($dblValue) -or [double]::IsInfinity($dblValue)) {
                     throw 'The parser returned an unsupported JSON number.'
                 }
-                return $doubleValue
+                return $dblValue
             }
             ([System.Text.Json.JsonValueKind]::True) { return $true }
             ([System.Text.Json.JsonValueKind]::False) { return $false }
@@ -537,6 +691,11 @@ function Read-AgentSetupInputContent {
     #
     # # Reads all required setup inputs with the matching byte bounds.
     #
+    # .EXAMPLE
+    # Read-AgentSetupInputContent -RepositoryRootPath $strRoot -Revision $strBase -StagedInputPaths $setEmpty
+    #
+    # # Reads the setup closure from the exact immutable commit.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -547,7 +706,7 @@ function Read-AgentSetupInputContent {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 1.1.20261220.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([hashtable])]
     param(
@@ -558,6 +717,9 @@ function Read-AgentSetupInputContent {
     )
     $hashtableContent = @{}
     foreach ($objSpec in @(Get-AgentSetupInputSpec)) {
+        $strInputPath = Get-WindowsSafeRepositoryPath `
+            -RepositoryRootPath $RepositoryRootPath `
+            -RepositoryRelativePath $objSpec.Path
         if ($objSpec.Optional) {
             $strOptionalBlob = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
                 -RepositoryRelativePath $objSpec.Path -Revision $Revision -AllowMissing
@@ -567,7 +729,7 @@ function Read-AgentSetupInputContent {
                     throw 'Staged optional setup input is absent from the Git index.'
                 }
                 try {
-                    $null = Get-Item -Force -LiteralPath (Join-Path $RepositoryRootPath $objSpec.Path) `
+                    $null = Get-Item -Force -LiteralPath $strInputPath `
                         -ErrorAction Stop
                 } catch [System.Management.Automation.ItemNotFoundException] {
                     # Only an exact missing item and an empty successful index
@@ -578,7 +740,7 @@ function Read-AgentSetupInputContent {
         }
         $hashtableContent[$objSpec.Path] = if ([string]::IsNullOrEmpty($Revision)) {
             ConvertFrom-StrictUtf8Data -Bytes (Read-RepositoryInputData `
-                    -Path (Join-Path $RepositoryRootPath $objSpec.Path) `
+                    -Path $strInputPath `
                     -RepositoryRootPath $RepositoryRootPath -RepositoryRelativePath $objSpec.Path `
                     -DisplayName $objSpec.Path -MaximumBytes $objSpec.MaximumBytes `
                     -RequireIndexContentMatch:($StagedInputPaths.Contains($objSpec.Path))) `
@@ -965,9 +1127,10 @@ function Get-AgentPreCommitBehaviorFailure {
     # [string] One diagnostic for each invalid behavior field.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261007.0
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][hashtable] $HookBodies)
@@ -1461,6 +1624,14 @@ function Test-InitialMetadataCoveragePath {
     #
     # # Returns true only for a proved previously ungoverned path.
     #
+    # .EXAMPLE
+    # $strLookalikePath = 'docs/Guida' + [char]0x200B + 'nce.md'
+    # Test-InitialMetadataCoveragePath -HasTrustedBaselineManifest $true `
+    #     -TrustedBaselineExemptPath @('docs/Guidance.md') `
+    #     -RepositoryRelativePath $strLookalikePath
+    #
+    # # Returns false because exemption matching uses ordinal path identity.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -1471,7 +1642,7 @@ function Test-InitialMetadataCoveragePath {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261002.0
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -1480,17 +1651,17 @@ function Test-InitialMetadataCoveragePath {
         [Parameter(Mandatory)][string] $RepositoryRelativePath
     )
 
-    $arrProvedPriorGovernedPaths = @(
+    [string[]] $arrProvedPriorGovernedPaths = @(
         'AGENTS.md', 'CLAUDE.md', '.github/copilot-instructions.md',
         '.github/instructions/docs.instructions.md', '.github/instructions/yaml.instructions.md',
         'docs/ISSUE_EVALUATION_PROMPT.md', 'STYLE_GUIDE_RATIONALE.md',
         '.github/workflows/MARKDOWN-LINTING-IMPLEMENTATION.md', '.github/workflows/scripts-README.md')
-    if ($arrProvedPriorGovernedPaths -ccontains $RepositoryRelativePath -or
+    if ([Array]::IndexOf($arrProvedPriorGovernedPaths, $RepositoryRelativePath) -ge 0 -or
         $RepositoryRelativePath -cmatch '^docs/decisions/[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$') {
         return $false
     }
     if ($HasTrustedBaselineManifest) {
-        return $TrustedBaselineExemptPath -ccontains $RepositoryRelativePath
+        return [Array]::IndexOf($TrustedBaselineExemptPath, $RepositoryRelativePath) -ge 0
     }
     return $false
 }
@@ -1500,7 +1671,8 @@ function ConvertFrom-StrictUtf8Data {
     # Decodes trusted bytes as strict UTF-8 without a byte-order mark.
     #
     # .DESCRIPTION
-    # Rejects recognized byte-order marks or malformed UTF-8 before decoding.
+    # Rejects recognized byte-order marks or malformed UTF-8 before decoding. An
+    # empty byte sequence decodes to an empty string.
     #
     # .PARAMETER Bytes
     # Trusted bytes to decode.
@@ -1522,11 +1694,12 @@ function ConvertFrom-StrictUtf8Data {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261222.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
         [byte[]] $Bytes,
 
         [Parameter(Mandatory)]
@@ -1916,7 +2089,12 @@ function Read-BoundedProcessData {
     # Reads bounded data from a child process.
     #
     # .DESCRIPTION
-    # Starts one shell-free child process, reads its standard output through a strict byte cap, waits through a strict timeout, and always reaps and disposes the process.
+    # Starts one shell-free child process, reads its standard output through a
+    # strict byte cap, waits through a strict timeout, and always reaps and
+    # disposes the process. For a Git child, it sets GIT_NO_REPLACE_OBJECTS to
+    # 1 in that child process. This replaces a caller-supplied child value but
+    # does not change the parent process environment. The Process instance is
+    # disposed after each call; callers must create a new instance per call.
     #
     # .PARAMETER Process
     # The configured shell-free process to start.
@@ -1938,6 +2116,12 @@ function Read-BoundedProcessData {
     #
     # # Runs with validated named arguments.
     #
+    # .EXAMPLE
+    # $objProcessResult = Read-BoundedProcessData @hashtableArguments
+    # $objProcessResult.ExitCode
+    #
+    # # Returns the child exit code after bounded output collection.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -1948,7 +2132,7 @@ function Read-BoundedProcessData {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261003.0
+    # Version: 1.2.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -1962,6 +2146,12 @@ function Read-BoundedProcessData {
         -not $Process.StartInfo.RedirectStandardOutput -or
         -not $Process.StartInfo.RedirectStandardError) {
         throw "$DisplayName requires shell-free redirected process streams."
+    }
+    if ([string]::Equals(
+            [IO.Path]::GetFileNameWithoutExtension($Process.StartInfo.FileName),
+            'git',
+            [StringComparison]::OrdinalIgnoreCase)) {
+        $Process.StartInfo.Environment['GIT_NO_REPLACE_OBJECTS'] = '1'
     }
     $objCancel = [Threading.CancellationTokenSource]::new($TimeoutMilliseconds)
     $objTimer = [Diagnostics.Stopwatch]::StartNew()
@@ -2303,6 +2493,124 @@ function Read-GitStagedInputPath {
     ConvertFrom-GitPathListData -Bytes $objResult.Bytes
 }
 
+function Assert-WindowsSafeRepositoryRelativePath {
+    # .SYNOPSIS
+    # Validates an original repository-relative path before resolution.
+    #
+    # .DESCRIPTION
+    # Checks each unnormalized component for Windows aliases and invalid names.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The original Git repository-relative path to validate.
+    #
+    # .EXAMPLE
+    # Assert-WindowsSafeRepositoryRelativePath @hashtableArguments
+    #
+    # # Returns no output when every original path component is safe.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'docs/NUL.md'
+    # Assert-WindowsSafeRepositoryRelativePath @hashtableArguments
+    #
+    # # Reports the JSON-escaped original name before resolving the alias.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [void] No output. Throws when the original relative path is unsafe.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $RepositoryRelativePath
+    )
+
+    $strOriginalPathDisplay = ConvertTo-Json -InputObject $RepositoryRelativePath -Compress
+    $strUnsafePathMessage = (
+        "The original Windows repository-relative path $strOriginalPathDisplay is unsafe."
+    )
+    $arrPathComponents = $RepositoryRelativePath.Split('/')
+    $strReservedDevicePattern = (
+        '(?i)^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|' +
+        'COM(?:[1-9]|\u00B9|\u00B2|\u00B3)|' +
+        'LPT(?:[1-9]|\u00B9|\u00B2|\u00B3))(?: *\..*)?$'
+    )
+    foreach ($strPathComponent in $arrPathComponents) {
+        if ([string]::IsNullOrEmpty($strPathComponent) -or
+            [string]::Equals($strPathComponent, '.', [StringComparison]::Ordinal) -or
+            [string]::Equals($strPathComponent, '..', [StringComparison]::Ordinal) -or
+            $strPathComponent.EndsWith('.', [StringComparison]::Ordinal) -or
+            $strPathComponent.EndsWith(' ', [StringComparison]::Ordinal) -or
+            $strPathComponent -match '[<>:"|?*\p{Cc}]' -or
+            $strPathComponent -match $strReservedDevicePattern) {
+            throw $strUnsafePathMessage
+        }
+    }
+    if ($RepositoryRelativePath.StartsWith('-', [StringComparison]::Ordinal) -or
+        $RepositoryRelativePath.Contains('\', [StringComparison]::Ordinal)) {
+        throw $strUnsafePathMessage
+    }
+}
+
+function Get-WindowsSafeRepositoryPath {
+    # .SYNOPSIS
+    # Joins a root with a validated original Git path.
+    #
+    # .DESCRIPTION
+    # Validates every original component before Join-Path touches the input.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The trusted repository root path.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The original Git repository-relative path to validate and join.
+    #
+    # .EXAMPLE
+    # Get-WindowsSafeRepositoryPath @hashtableArguments
+    #
+    # # Returns the resolved path after every original component passes checks.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'docs/NUL.md'
+    # Get-WindowsSafeRepositoryPath @hashtableArguments
+    #
+    # # Throws before Join-Path can normalize an unsafe Windows name.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The absolute path under the repository root.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $RepositoryRelativePath
+    )
+
+    Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $RepositoryRelativePath
+    return Join-Path -Path $RepositoryRootPath -ChildPath $RepositoryRelativePath
+}
+
 function Read-RepositoryInputData {
     # .SYNOPSIS
     # Reads one governed repository file safely.
@@ -2333,6 +2641,12 @@ function Read-RepositoryInputData {
     #
     # # Runs with validated named arguments.
     #
+    # .EXAMPLE
+    # $hashtableArguments.RequireIndexContentMatch = $true
+    # $arrBytes = Read-RepositoryInputData @hashtableArguments
+    #
+    # # Returns the bounded input only when staged and worktree bytes match.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -2343,7 +2657,7 @@ function Read-RepositoryInputData {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261003.0
+    # Version: 1.2.20261220.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([byte])]
     param(
@@ -2366,8 +2680,28 @@ function Read-RepositoryInputData {
         [Parameter()][switch] $RequireIndexContentMatch
     )
 
-    $arrGitIndexEntries = @(& git -C $RepositoryRootPath ls-files --stage -- $RepositoryRelativePath 2>&1)
-    if ($LASTEXITCODE -ne 0) {
+    Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $RepositoryRelativePath
+    $strGitNoReplaceObjectsName = 'GIT_NO_REPLACE_OBJECTS'
+    $strPreviousGitNoReplaceObjects = [Environment]::GetEnvironmentVariable(
+        $strGitNoReplaceObjectsName, 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable(
+            $strGitNoReplaceObjectsName, '1', 'Process')
+        $arrGitIndexEntries = @(& git --literal-pathspecs -C $RepositoryRootPath `
+                ls-files --stage -- $RepositoryRelativePath 2>&1)
+        $intGitIndexExitCode = $LASTEXITCODE
+    } finally {
+        $strGitNoReplaceObjectsRestoreValue = if ($null -eq $strPreviousGitNoReplaceObjects) {
+            [System.Management.Automation.Language.NullString]::Value
+        } else {
+            $strPreviousGitNoReplaceObjects
+        }
+        [Environment]::SetEnvironmentVariable(
+            $strGitNoReplaceObjectsName,
+            $strGitNoReplaceObjectsRestoreValue,
+            'Process')
+    }
+    if ($intGitIndexExitCode -ne 0) {
         throw "Could not inspect the Git index entry for $DisplayName`: $($arrGitIndexEntries -join ' ')"
     }
 
@@ -2384,11 +2718,6 @@ function Read-RepositoryInputData {
         }
     }
 
-    if ([IO.Path]::IsPathRooted($RepositoryRelativePath) -or
-        $RepositoryRelativePath.Contains('\', [StringComparison]::Ordinal) -or
-        $RepositoryRelativePath -match '(^|/)\.\.?(/|$)') {
-        throw "$DisplayName has an invalid repository-relative input path."
-    }
     $strRepositoryRootFullPath = [IO.Path]::GetFullPath(
         $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
             $RepositoryRootPath
@@ -2757,8 +3086,9 @@ function Read-PublishedBaselineDocumentText {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -2770,7 +3100,12 @@ function Read-PublishedBaselineDocumentText {
         [int] $CurrentMaximumBytes
     )
 
-    $intParentMaximumBytes = if ($RepositoryRelativePath -ceq 'AGENTS.md') {
+    $boolIsAgentsPath = [string]::Equals(
+        $RepositoryRelativePath,
+        'AGENTS.md',
+        [StringComparison]::Ordinal
+    )
+    $intParentMaximumBytes = if ($boolIsAgentsPath) {
         65536
     } else {
         $CurrentMaximumBytes
@@ -2780,13 +3115,76 @@ function Read-PublishedBaselineDocumentText {
         -MaximumBytes $intParentMaximumBytes -RequireRegularFile
 }
 
-function Get-PublishedBaselineDocumentContext {
+function Read-OptionalPublishedBaselineDocumentText {
     # .SYNOPSIS
-    # Gets the local HEAD baseline for one governed worktree document.
+    # Reads an optional published document with fail-closed presence checks.
     #
     # .DESCRIPTION
-    # Reads the published local baseline from HEAD and reports whether the
-    # worktree content differs from it.
+    # Returns null only when a successful bounded Git tree listing proves that
+    # the exact path is absent. A listed entry must pass the strict blob reader.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the repository containing the baseline commit.
+    #
+    # .PARAMETER Revision
+    # The exact validated baseline commit.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The exact repository-relative path to inspect.
+    #
+    # .PARAMETER CurrentMaximumBytes
+    # The current bounded read size for the document.
+    #
+    # .EXAMPLE
+    # $strContent = Read-OptionalPublishedBaselineDocumentText @hashtableArguments
+    #
+    # # Returns strict UTF-8 content or null only for a successful absent path.
+    #
+    # .EXAMPLE
+    # $strContent = Read-OptionalPublishedBaselineDocumentText `
+    #     -RepositoryRootPath $strRoot -Revision $strBase -RepositoryRelativePath 'docs/item.md' `
+    #     -CurrentMaximumBytes 131072
+    #
+    # # Throws when a listed baseline entry cannot be read safely.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The complete content, or no object only for an absent baseline path.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Revision,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRelativePath,
+        [Parameter(Mandatory)][ValidateRange(1, 2147483646)][int] $CurrentMaximumBytes
+    )
+
+    $strBaselineBlobId = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
+        -Revision $Revision -RepositoryRelativePath $RepositoryRelativePath -AllowMissing
+    if ($null -eq $strBaselineBlobId) {
+        return
+    }
+    return Read-PublishedBaselineDocumentText -RepositoryRootPath $RepositoryRootPath `
+        -Revision $Revision -RepositoryRelativePath $RepositoryRelativePath `
+        -CurrentMaximumBytes $CurrentMaximumBytes
+}
+
+function Get-PublishedBaselineDocumentContext {
+    # .SYNOPSIS
+    # Gets the published baseline context for one governed worktree document.
+    #
+    # .DESCRIPTION
+    # Reads BaselineRevision when supplied or local HEAD otherwise. Compares the
+    # worktree document with that baseline. ParentContent is null when the file
+    # is absent from the baseline. ExpectedUtcDate is set only for a transition.
     #
     # .PARAMETER RepositoryRootPath
     # The absolute path of the trusted Git repository.
@@ -2797,66 +3195,552 @@ function Get-PublishedBaselineDocumentContext {
     # .PARAMETER MaximumBytes
     # The maximum permitted output size in bytes.
     #
+    # .PARAMETER BaselineRevision
+    # An already validated exact baseline commit; empty means local HEAD.
+    #
     # .EXAMPLE
+    # $hashtableArguments = @{
+    #     RepositoryRootPath = $strRepositoryRootPath
+    #     RepositoryRelativePath = 'docs/profile.md'
+    #     MaximumBytes = 131072
+    # }
+    # $objContext = Get-PublishedBaselineDocumentContext @hashtableArguments
+    #
+    # # Output: one context object with the baseline content, expected date,
+    # # baseline revision and transition flag.
+    # # Reads local HEAD when BaselineRevision is empty.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.BaselineRevision = $strValidatedPullRequestBaseRevision
     # Get-PublishedBaselineDocumentContext @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # Output: the same context object, now based on the supplied exact commit.
+    # # Use only after the caller validates the full commit SHA and ancestry.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Management.Automation.PSCustomObject] One validated context object described in the function description.
+    # [System.Management.Automation.PSCustomObject] ParentContent is a string or
+    # null; ExpectedUtcDate and ParentRevision are strings; IsWorktreeTransition
+    # is a Boolean.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261220.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string] $RepositoryRootPath,
 
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string] $RepositoryRelativePath,
 
         [Parameter(Mandatory)]
         [ValidateRange(1, 2147483646)]
-        [int] $MaximumBytes
+        [int] $MaximumBytes,
+
+        [Parameter()][AllowEmptyString()][string] $BaselineRevision = ''
     )
 
-    & git -C $RepositoryRootPath diff --quiet HEAD -- $RepositoryRelativePath
-    $intDiffExitCode = $LASTEXITCODE
-    if ($intDiffExitCode -notin @(0, 1)) {
-        throw "Could not compare $RepositoryRelativePath with HEAD."
-    }
-
-    $strParentRevision = 'HEAD'
-    $strExpectedUtcDate = if ($intDiffExitCode -eq 1) {
-        [DateTimeOffset]::UtcNow.ToString('yyyy-MM-dd')
+    $strParentRevision = if ([string]::IsNullOrEmpty($BaselineRevision)) {
+        'HEAD'
     } else {
-        ''
+        $BaselineRevision
     }
+    $strGitNoReplaceObjectsName = 'GIT_NO_REPLACE_OBJECTS'
+    $strPreviousGitNoReplaceObjects = [Environment]::GetEnvironmentVariable(
+        $strGitNoReplaceObjectsName, 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable(
+            $strGitNoReplaceObjectsName, '1', 'Process')
+        & git --literal-pathspecs -C $RepositoryRootPath diff --quiet `
+            --no-ext-diff --no-textconv $strParentRevision -- $RepositoryRelativePath
+        $intDiffExitCode = $LASTEXITCODE
+        if ($intDiffExitCode -notin @(0, 1)) {
+            throw "Could not compare $RepositoryRelativePath with $strParentRevision."
+        }
 
-    & git -C $RepositoryRootPath cat-file -e `
-        "$strParentRevision`:$RepositoryRelativePath" 2>$null
-    $strParentContent = if ($LASTEXITCODE -eq 0) {
-        Read-PublishedBaselineDocumentText `
-            -RepositoryRootPath $RepositoryRootPath `
-            -Revision $strParentRevision `
-            -RepositoryRelativePath $RepositoryRelativePath `
-            -CurrentMaximumBytes $MaximumBytes
-    } else {
-        $null
+        $strExpectedUtcDate = if ($intDiffExitCode -eq 1) {
+            [DateTimeOffset]::UtcNow.ToString('yyyy-MM-dd')
+        } else {
+            ''
+        }
+
+        $hashtableBaselineReadArguments = @{
+            RepositoryRootPath = $RepositoryRootPath
+            Revision = $strParentRevision
+            RepositoryRelativePath = $RepositoryRelativePath
+            CurrentMaximumBytes = $MaximumBytes
+        }
+        $strParentContent = Read-OptionalPublishedBaselineDocumentText @hashtableBaselineReadArguments
+        return [pscustomobject]@{
+            ParentContent = $strParentContent
+            ExpectedUtcDate = $strExpectedUtcDate
+            ParentRevision = $strParentRevision
+            IsWorktreeTransition = $intDiffExitCode -eq 1
+        }
+    } finally {
+        $strGitNoReplaceObjectsRestoreValue = if ($null -eq $strPreviousGitNoReplaceObjects) {
+            [System.Management.Automation.Language.NullString]::Value
+        } else {
+            $strPreviousGitNoReplaceObjects
+        }
+        [Environment]::SetEnvironmentVariable(
+            $strGitNoReplaceObjectsName,
+            $strGitNoReplaceObjectsRestoreValue,
+            'Process')
     }
-    return [pscustomobject]@{
-        ParentContent = $strParentContent
-        ExpectedUtcDate = $strExpectedUtcDate
-        ParentRevision = $strParentRevision
-        IsWorktreeTransition = $intDiffExitCode -eq 1
+}
+
+
+function ConvertFrom-GitGraftPathOutput {
+    # .SYNOPSIS
+    # Parses one terminated absolute Git graft-path output record.
+    #
+    # .DESCRIPTION
+    # Rejects empty, relative, malformed, or multi-record Git output before a
+    # filesystem check can treat an unrelated path as absent.
+    #
+    # .PARAMETER OutputBytes
+    # The exact bounded UTF-8 bytes written by Git for the graft path.
+    #
+    # .EXAMPLE
+    # ConvertFrom-GitGraftPathOutput -OutputBytes $arrGitPathOutputBytes
+    #
+    # # Returns the fully qualified graft path from one LF-terminated record.
+    # # Rejects extra records and relative paths.
+    #
+    # .EXAMPLE
+    # $strGraftPath = ConvertFrom-GitGraftPathOutput @hashtableArguments
+    #
+    # # Preserves spaces in the path while rejecting embedded line breaks.
+    # # Throws when the output is empty, malformed, or unterminated.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] One fully qualified repository-local Git graft path.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [byte[]] $OutputBytes
+    )
+
+    if ($OutputBytes.Count -lt 2 -or $OutputBytes[$OutputBytes.Count - 1] -ne 10) {
+        throw 'Git did not return one nonempty LF-terminated graft path.'
     }
+    $intGitGraftPathByteCount = $OutputBytes.Count - 1
+    for ($intByteIndex = 0; $intByteIndex -lt $intGitGraftPathByteCount; $intByteIndex++) {
+        if ($OutputBytes[$intByteIndex] -eq 10 -or $OutputBytes[$intByteIndex] -eq 13) {
+            throw 'Git returned multiple graft-path records or an embedded line break.'
+        }
+    }
+    $arrGitGraftPathBytes = $OutputBytes[0..($intGitGraftPathByteCount - 1)]
+    $strGitGraftPath = ConvertFrom-StrictUtf8Data `
+        -Bytes $arrGitGraftPathBytes `
+        -DisplayName 'Git graft path'
+    if ([string]::IsNullOrEmpty($strGitGraftPath) -or
+        $strGitGraftPath.Contains([char]0) -or
+        -not [IO.Path]::IsPathFullyQualified($strGitGraftPath)) {
+        throw 'Git returned an empty or non-absolute graft path.'
+    }
+    return $strGitGraftPath
+}
+
+function Get-GitGraftPath {
+    # .SYNOPSIS
+    # Resolves one repository-local Git graft path.
+    #
+    # .DESCRIPTION
+    # Uses a bounded Git process and strict output parsing to return the
+    # repository's absolute info/grafts path.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute Git repository path to inspect.
+    #
+    # .EXAMPLE
+    # Get-GitGraftPath -RepositoryRootPath $strRepositoryRootPath
+    #
+    # # Returns one absolute info/grafts path for an ordinary checkout.
+    # # Throws if Git fails or emits malformed output.
+    #
+    # .EXAMPLE
+    # $strGitGraftPath = Get-GitGraftPath @hashtableArguments
+    #
+    # # Resolves the linked-worktree Git directory through Git itself.
+    # # Rejects multiple, relative, or malformed output records.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] One fully qualified repository-local info/grafts path.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath
+    )
+
+    $objGitGraftPathStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+    $objGitGraftPathStartInfo.UseShellExecute = $false
+    $objGitGraftPathStartInfo.CreateNoWindow = $true
+    $objGitGraftPathStartInfo.RedirectStandardOutput = $true
+    $objGitGraftPathStartInfo.RedirectStandardError = $true
+    foreach ($strArgument in @(
+            '-C', $RepositoryRootPath,
+            'rev-parse', '--path-format=absolute', '--git-path', 'info/grafts'
+        )) {
+        $objGitGraftPathStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objGitGraftPathProcess = [Diagnostics.Process]::new()
+    $objGitGraftPathProcess.StartInfo = $objGitGraftPathStartInfo
+    $objGitGraftPathResult = Read-BoundedProcessData `
+        -Process $objGitGraftPathProcess `
+        -MaximumBytes 32768 `
+        -TimeoutMilliseconds 10000 `
+        -DisplayName 'Git graft path'
+    if ($objGitGraftPathResult.ExitCode -ne 0) {
+        throw 'The repository-local Git graft path could not be resolved.'
+    }
+    return ConvertFrom-GitGraftPathOutput -OutputBytes $objGitGraftPathResult.Bytes
+}
+
+function Assert-NoActiveGitGraftFile {
+    # .SYNOPSIS
+    # Rejects a repository-local Git graft file before ancestry validation.
+    #
+    # .DESCRIPTION
+    # Resolves the repository's info/grafts path through Git and fails closed if
+    # the file exists, because it can change reported commit ancestry.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute repository path whose Git directory is checked.
+    #
+    # .EXAMPLE
+    # Assert-NoActiveGitGraftFile -RepositoryRootPath $strRepositoryRootPath
+    #
+    # # Completes when the repository has no info/grafts file.
+    # # Throws before a graft can change a PR-base ancestry decision.
+    #
+    # .EXAMPLE
+    # $null = Assert-NoActiveGitGraftFile -RepositoryRootPath $strFixtureRoot
+    #
+    # # Uses Git's resolved info/grafts path for a linked or ordinary worktree.
+    # # Does not remove or modify repository metadata.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [void] No output. Throws if path resolution fails or grafts are present.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath
+    )
+
+    $strGitGraftPath = Get-GitGraftPath -RepositoryRootPath $RepositoryRootPath
+    try {
+        $objGitGraftPathAttributes = [IO.File]::GetAttributes($strGitGraftPath)
+    } catch [IO.FileNotFoundException] {
+        return
+    } catch [IO.DirectoryNotFoundException] {
+        return
+    }
+    if (($objGitGraftPathAttributes -band [IO.FileAttributes]::Directory) -ne 0) {
+        throw 'The repository-local Git graft path is a directory, not an absent file.'
+    }
+    throw 'A repository-local Git graft file prevents trusted PR-base ancestry validation.'
+}
+
+function Resolve-LocalPullRequestBaseRevision {
+    # .SYNOPSIS
+    # Resolves the optional local pull request base revision.
+    #
+    # .DESCRIPTION
+    # Requires an exact available commit that is an ancestor of the task branch.
+    # The caller supplies mode and CI state. Only a local SelfTest is eligible.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the trusted Git repository.
+    #
+    # .PARAMETER Revision
+    # The optional full lowercase commit hash from the process environment.
+    #
+    # .PARAMETER RevisionIsPresent
+    # Whether the process setting was present, including an empty value.
+    #
+    # .PARAMETER SelfTest
+    # Whether the validator is running its local self-test mode.
+    #
+    # .PARAMETER HasOtherMode
+    # Whether another endpoint or finalization mode is also active.
+    #
+    # .PARAMETER IsCIEnvironment
+    # Whether a CI environment marker is present.
+    #
+    # .EXAMPLE
+    # $hashtableArguments = @{
+    #     RepositoryRootPath = $strRepositoryRootPath
+    #     Revision = $strRequestedPullRequestBaseRevision
+    #     SelfTest = $true
+    #     HasOtherMode = $false
+    #     IsCIEnvironment = $false
+    # }
+    # $strRevision = Resolve-LocalPullRequestBaseRevision @hashtableArguments
+    #
+    # # Output: the validated exact commit, or an empty string when unset.
+    # # Returns the supplied PR base only for a local SelfTest outside CI.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.IsCIEnvironment = $true
+    # $strRevision = Resolve-LocalPullRequestBaseRevision @hashtableArguments
+    # # Output: a terminating error when a PR-base override is set in CI.
+    # # Rejects an override that could change CI validation.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The validated exact commit, or an empty string when unset.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath,
+
+        [Parameter()][AllowEmptyString()][string] $Revision = '',
+
+        [Parameter()][bool] $RevisionIsPresent = $true,
+
+        [Parameter(Mandatory)]
+        [bool] $SelfTest,
+
+        [Parameter(Mandatory)]
+        [bool] $HasOtherMode,
+
+        [Parameter(Mandatory)]
+        [bool] $IsCIEnvironment
+    )
+
+    if (-not $RevisionIsPresent) {
+        return ''
+    }
+    if ([string]::IsNullOrEmpty($Revision)) {
+        throw 'The local PR-base revision must not be empty when the process variable is present.'
+    }
+    if (-not $SelfTest -or $HasOtherMode -or $IsCIEnvironment) {
+        throw 'The local PR-base revision is available only to a local SelfTest outside CI.'
+    }
+    if ($Revision -cnotmatch '\A[0-9a-f]{40}\z') {
+        throw 'The local PR-base revision must be a full lowercase commit hash.'
+    }
+    $strGitNoReplaceObjectsName = 'GIT_NO_REPLACE_OBJECTS'
+    $strPreviousGitNoReplaceObjects = [Environment]::GetEnvironmentVariable(
+        $strGitNoReplaceObjectsName, 'Process')
+    try {
+        [Environment]::SetEnvironmentVariable(
+            $strGitNoReplaceObjectsName, '1', 'Process')
+        $arrRevisionResolveArguments = @(
+            '-C', $RepositoryRootPath,
+            'rev-parse', '--quiet', '--verify', "$Revision`^{commit}"
+        )
+        $strResolvedRevision = [string] (& git @arrRevisionResolveArguments)
+        if ($LASTEXITCODE -ne 0 -or -not [string]::Equals(
+                $strResolvedRevision.Trim(), $Revision, [StringComparison]::Ordinal)) {
+            throw "The local PR-base revision is unavailable: $Revision"
+        }
+        Assert-NoActiveGitGraftFile -RepositoryRootPath $RepositoryRootPath
+        & git -C $RepositoryRootPath merge-base --is-ancestor $Revision HEAD
+        if ($LASTEXITCODE -ne 0) {
+            throw 'The local PR-base revision must be an ancestor of the checked-out task branch.'
+        }
+        Write-Verbose "Using explicit local PR base $Revision for SelfTest metadata validation."
+        return $Revision
+    } finally {
+        $strGitNoReplaceObjectsRestoreValue = if ($null -eq $strPreviousGitNoReplaceObjects) {
+            [System.Management.Automation.Language.NullString]::Value
+        } else {
+            $strPreviousGitNoReplaceObjects
+        }
+        [Environment]::SetEnvironmentVariable(
+            $strGitNoReplaceObjectsName,
+            $strGitNoReplaceObjectsRestoreValue,
+            'Process')
+    }
+}
+
+function Get-LocalPullRequestBaseRevisionFromEnvironment {
+    # .SYNOPSIS
+    # Reads and validates the optional local pull request base setting.
+    #
+    # .DESCRIPTION
+    # Distinguishes an unset process variable from a present empty value. It
+    # rejects every set value outside local SelfTest mode or when a CI marker is present.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the repository to validate.
+    #
+    # .PARAMETER SelfTest
+    # Whether the validator is running local self-test mode.
+    #
+    # .PARAMETER HasOtherMode
+    # Whether another validation mode or revision endpoint is active.
+    #
+    # .EXAMPLE
+    # $strRevision = Get-LocalPullRequestBaseRevisionFromEnvironment `
+    #     -RepositoryRootPath $strRoot -SelfTest $true -HasOtherMode $false
+    #
+    # # Returns the validated base commit or an empty string when unset.
+    #
+    # .EXAMPLE
+    # $strRevision = Get-LocalPullRequestBaseRevisionFromEnvironment @hashtableArguments
+    #
+    # # Rejects empty, malformed, non-ancestor, CI, and ineligible mode settings.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The validated base commit, or an empty string when the setting is unset.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][bool] $SelfTest,
+        [Parameter(Mandatory)][bool] $HasOtherMode
+    )
+
+    $strEnvironmentVariableName = 'AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION'
+    $strRevision = [Environment]::GetEnvironmentVariable($strEnvironmentVariableName, 'Process')
+    if ($null -eq $strRevision) {
+        return ''
+    }
+    if ([string]::IsNullOrEmpty($strRevision)) {
+        throw 'The local PR-base revision must not be empty when the process variable is present.'
+    }
+    $boolIsCIEnvironment = $null -ne [Environment]::GetEnvironmentVariable('CI', 'Process') -or
+        $null -ne [Environment]::GetEnvironmentVariable('GITHUB_ACTIONS', 'Process')
+    $hashtableResolveArguments = @{
+        RepositoryRootPath = $RepositoryRootPath
+        Revision = $strRevision
+        RevisionIsPresent = $true
+        SelfTest = $SelfTest
+        HasOtherMode = $HasOtherMode
+        IsCIEnvironment = $boolIsCIEnvironment
+    }
+    return Resolve-LocalPullRequestBaseRevision @hashtableResolveArguments
+}
+
+function Resolve-GitCommitRevision {
+    # .SYNOPSIS
+    # Resolves one Git commit without following replacement refs.
+    #
+    # .DESCRIPTION
+    # Uses the bounded Git process reader to resolve one revision expression to
+    # a full lowercase commit hash.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the trusted Git repository.
+    #
+    # .PARAMETER Revision
+    # The exact commit hash or trusted symbolic expression to resolve.
+    #
+    # .EXAMPLE
+    # $strCommit = Resolve-GitCommitRevision -RepositoryRootPath $strRoot -Revision 'HEAD'
+    #
+    # # Returns the exact full commit hash for HEAD.
+    #
+    # .EXAMPLE
+    # $strCommit = Resolve-GitCommitRevision @hashtableArguments
+    #
+    # # Rejects missing or non-commit revisions.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] One full lowercase Git commit hash.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Revision
+    )
+
+    $objStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+    $objStartInfo.UseShellExecute = $false
+    $objStartInfo.CreateNoWindow = $true
+    $objStartInfo.RedirectStandardOutput = $true
+    $objStartInfo.RedirectStandardError = $true
+    foreach ($strArgument in @(
+            '-C', $RepositoryRootPath, 'rev-parse', '--quiet', '--verify', "$Revision`^{commit}"
+        )) {
+        $objStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objProcess = [Diagnostics.Process]::new()
+    $objProcess.StartInfo = $objStartInfo
+    $objResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes 128 `
+        -TimeoutMilliseconds 10000 -DisplayName "Git commit resolution for $Revision"
+    if ($objResult.ExitCode -ne 0) {
+        throw "The Git commit revision is unavailable: $Revision"
+    }
+    $strResolvedRevision = (ConvertFrom-StrictUtf8Data -Bytes $objResult.Bytes `
+        -DisplayName "Git commit resolution for $Revision").Trim()
+    if ($strResolvedRevision -cnotmatch '\A[0-9a-f]{40}\z') {
+        throw "Git did not return one full lowercase commit hash for $Revision."
+    }
+    return $strResolvedRevision
 }
 
 function Assert-OversizedStreamMutationRejected {
@@ -3892,8 +4776,10 @@ function Get-MarkdownParseReuseSlot {
     # System.Management.Automation.PSCustomObject. One private empty slot.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param([Parameter()][AllowNull()][pscustomobject] $Budget)
@@ -3923,8 +4809,10 @@ function Clear-MarkdownParseReuseSlot {
     # None.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param([Parameter()][AllowNull()][object] $Slot)
@@ -3967,8 +4855,10 @@ function Copy-MarkdownParseReuseContext {
     # System.Management.Automation.PSCustomObject. Isolated context and accounting, or null.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -4089,6 +4979,11 @@ function Get-MarkdownParseContext {
     #
     # # Returns validated Markdown block, list-item, and prose context.
     #
+    # .EXAMPLE
+    # Get-MarkdownParseContext -Content 'One operative line.' -LineCount 1
+    #
+    # # Returns a context whose source-line count is one.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
@@ -4099,7 +4994,7 @@ function Get-MarkdownParseContext {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.3.20261007.0
+    # Version: 1.3.20261220.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -4127,9 +5022,9 @@ function Get-MarkdownParseContext {
         $strRepositoryRootPath = [IO.Path]::GetDirectoryName(
             [IO.Path]::GetDirectoryName($PSScriptRoot)
         )
-        $strMarkdownParserPath = Join-Path `
-            -Path $strRepositoryRootPath `
-            -ChildPath 'node_modules/markdown-it/package.json'
+        $strMarkdownParserPath = Get-WindowsSafeRepositoryPath `
+            -RepositoryRootPath $strRepositoryRootPath `
+            -RepositoryRelativePath 'node_modules/markdown-it/package.json'
         if (-not (Test-Path -LiteralPath $strMarkdownParserPath -PathType Leaf)) {
             throw 'The locked markdown-it package is required to validate operative Markdown.'
         }
@@ -5493,6 +6388,11 @@ function Get-MarkdownParserBootstrapFailure {
     #
     # # Runs with validated named arguments.
     #
+    # .EXAMPLE
+    # Get-MarkdownParserBootstrapFailure -RepositoryRootPath $strRepositoryRootPath
+    #
+    # # Returns a diagnostic when the locked parser package is missing.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -5503,13 +6403,14 @@ function Get-MarkdownParserBootstrapFailure {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261220.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][string] $RepositoryRootPath)
 
-    $strMarkdownParserPath = Join-Path -Path $RepositoryRootPath `
-        -ChildPath 'node_modules/markdown-it/package.json'
+    $strMarkdownParserPath = Get-WindowsSafeRepositoryPath `
+        -RepositoryRootPath $RepositoryRootPath `
+        -RepositoryRelativePath 'node_modules/markdown-it/package.json'
     if (-not (Test-Path -LiteralPath $strMarkdownParserPath -PathType Leaf)) {
         Write-Output (
             'Locked Node.js dependencies are missing. Run ' +
@@ -6541,6 +7442,18 @@ function Get-DocumentMetadataClassificationContext {
     #
     # # Returns an empty, valid exemption set.
     #
+    # .EXAMPLE
+    # $strClassification = @{
+    #     schemaVersion = 2
+    #     authorizedExemptionPaths = @()
+    #     tier2Paths = @('docs/../unsafe.md')
+    #     generatedPaths = @()
+    # } | ConvertTo-Json -Compress
+    # Get-DocumentMetadataClassificationContext -Content $strClassification `
+    #     -TrackedPath @('docs/../unsafe.md')
+    #
+    # # Returns a failure that identifies the unsafe original path in JSON.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
@@ -6553,7 +7466,7 @@ function Get-DocumentMetadataClassificationContext {
     # contract may change without notice.
     #
     # This function does not support positional parameters.
-    # Version: 1.2.20261002.0
+    # Version: 1.2.20261220.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -6663,14 +7576,18 @@ function Get-DocumentMetadataClassificationContext {
                     )
                 }
                 $strPath = $objPathValue.GetString()
+                $strEscapedPath = ConvertTo-Json -InputObject $strPath -Compress
+                try {
+                    Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $strPath
+                } catch {
+                    return & $scriptBlockFailure -Message (
+                        "The document classification contains an unsafe path: $strEscapedPath"
+                    )
+                }
                 if ([string]::IsNullOrWhiteSpace($strPath) -or
-                    [System.IO.Path]::IsPathRooted($strPath) -or
-                    $strPath.Contains('\', [System.StringComparison]::Ordinal) -or
-                    $strPath -match '(?:^|/)\.\.(?:/|$)' -or
-                    $strPath -match '[\x00-\x1f\x7f]' -or
                     $strPath -inotmatch '\.(?:md|mdc)$') {
                     return & $scriptBlockFailure -Message (
-                        "The document classification contains an unsafe path: $strPath"
+                        "The document classification contains an unsafe path: $strEscapedPath"
                     )
                 }
                 if ($null -ne $strPreviousPath -and
@@ -6712,14 +7629,18 @@ function Get-DocumentMetadataClassificationContext {
                 )
             }
             $strPath = $objPathValue.GetString()
+            $strEscapedPath = ConvertTo-Json -InputObject $strPath -Compress
+            try {
+                Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $strPath
+            } catch {
+                return & $scriptBlockFailure -Message (
+                    "The document classification contains an unsafe path: $strEscapedPath"
+                )
+            }
             if ([string]::IsNullOrWhiteSpace($strPath) -or
-                [System.IO.Path]::IsPathRooted($strPath) -or
-                $strPath.Contains('\', [System.StringComparison]::Ordinal) -or
-                $strPath -match '(?:^|/)\.\.(?:/|$)' -or
-                $strPath -match '[\x00-\x1f\x7f]' -or
                 $strPath -inotmatch '\.(?:md|mdc)$') {
                 return & $scriptBlockFailure -Message (
-                    "The document classification contains an unsafe path: $strPath"
+                    "The document classification contains an unsafe path: $strEscapedPath"
                 )
             }
             if ($null -ne $strPreviousAuthorizationPath -and
@@ -6980,11 +7901,18 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
     #
     # # Returns docs/RELEASE-RUNBOOK.md for Tier 1 metadata validation.
     #
+    # .EXAMPLE
+    # Get-DiscoveredGovernedMarkdownDocumentPath `
+    #     -CandidatePath @('docs/NUL .md') `
+    #     -KnownGovernedPath @() -ExemptPath @()
+    #
+    # # Throws with the original unsafe path JSON-escaped in its diagnostic.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
     # .OUTPUTS
-    # [string] One newly discovered governed Markdown path.
+    # [string] Zero or more newly discovered governed Markdown paths.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the
@@ -6992,7 +7920,7 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
     # contract may change without notice.
     #
     # This function does not support positional parameters.
-    # Version: 1.1.20261002.0
+    # Version: 1.1.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -7015,13 +7943,11 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
             [string] $InventoryName
         )
 
+        $strEscapedPath = ConvertTo-Json -InputObject $Path -Compress
+        Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $Path
         if ([string]::IsNullOrWhiteSpace($Path) -or
-            [System.IO.Path]::IsPathRooted($Path) -or
-            $Path.Contains('\', [System.StringComparison]::Ordinal) -or
-            $Path -match '(?:^|/)\.\.(?:/|$)' -or
-            $Path -match '[\x00-\x1f\x7f]' -or
             $Path -inotmatch '\.(?:md|mdc)$') {
-            throw "$InventoryName contains an unsafe Markdown path: $Path"
+            throw "$InventoryName contains an unsafe Markdown path: $strEscapedPath"
         }
     }
 
@@ -7070,14 +7996,136 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
         }
     }
 
-    return @(
-        $setCandidates |
-            Where-Object {
-                -not $setKnownGoverned.Contains($_) -and
-                -not $setExempt.Contains($_)
-            } |
-            Sort-Object -CaseSensitive
+    $setSortedCandidates = [System.Collections.Generic.SortedSet[string]]::new(
+        [System.StringComparer]::Ordinal
     )
+    foreach ($strCandidatePath in $setCandidates) {
+        if (-not $setKnownGoverned.Contains($strCandidatePath) -and
+            -not $setExempt.Contains($strCandidatePath)) {
+            [void]($setSortedCandidates.Add($strCandidatePath))
+        }
+    }
+    foreach ($strCandidatePath in $setSortedCandidates) {
+        Write-Output $strCandidatePath
+    }
+}
+
+function Get-GovernedInstructionContentDictionary {
+    # .SYNOPSIS
+    # Creates the ordinal path cache for governed instruction content.
+    #
+    # .DESCRIPTION
+    # Keeps repository-relative document paths distinct by exact spelling.
+    #
+    # .PARAMETER AgentsContent
+    # The content read for AGENTS.md.
+    #
+    # .PARAMETER ClaudeContent
+    # The content read for CLAUDE.md.
+    #
+    # .PARAMETER DocsInstructionsContent
+    # The content read for the documentation instruction file.
+    #
+    # .EXAMPLE
+    # Get-GovernedInstructionContentDictionary @hashtableArguments
+    #
+    # # Returns an ordinal dictionary seeded with the three core instruction paths.
+    #
+    # .EXAMPLE
+    # $dictionaryContent = Get-GovernedInstructionContentDictionary @hashtableArguments
+    # $dictionaryContent.Add('docs/reader-skill-rating-scale.md', $strRatingScaleContent)
+    #
+    # # Adds another exact repository-relative path without folding its case.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [Collections.Generic.Dictionary[string, object]] The exact-path content cache.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([Collections.Generic.Dictionary[string, object]])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string] $AgentsContent,
+        [Parameter(Mandatory)][AllowEmptyString()][string] $ClaudeContent,
+        [Parameter(Mandatory)][AllowEmptyString()][string] $DocsInstructionsContent
+    )
+
+    $dictionaryContent = [Collections.Generic.Dictionary[string, object]]::new(
+        [StringComparer]::Ordinal)
+    $dictionaryContent.Add('AGENTS.md', $AgentsContent)
+    $dictionaryContent.Add('CLAUDE.md', $ClaudeContent)
+    $dictionaryContent.Add('.github/instructions/docs.instructions.md', $DocsInstructionsContent)
+    return $dictionaryContent
+}
+
+function Get-DiscoveredGovernedMarkdownInputLimit {
+    # .SYNOPSIS
+    # Gets the exact bounded input size for a discovered Markdown path.
+    #
+    # .DESCRIPTION
+    # Grants the rating-scale capacity only to its exact ordinal repository path.
+    # Other discovered Markdown keeps the ordinary instruction-document bound.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The exact repository-relative path selected for bounded metadata checks.
+    #
+    # .PARAMETER DefaultMaximumBytes
+    # The ordinary byte limit for discovered Markdown documents.
+    #
+    # .PARAMETER RatingScaleMaximumBytes
+    # The byte limit for the exact reader-rating-scale path.
+    #
+    # .EXAMPLE
+    # Get-DiscoveredGovernedMarkdownInputLimit @hashtableArguments
+    #
+    # # Returns the exact path's applicable byte limit.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'docs/reader-skill-Rating-scale.md'
+    # Get-DiscoveredGovernedMarkdownInputLimit @hashtableArguments
+    #
+    # # Returns the ordinary limit for a case-variant path.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [int] The maximum UTF-8 input size in bytes.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRelativePath,
+
+        [Parameter(Mandatory)]
+        [ValidateRange(1, 2147483646)]
+        [int] $DefaultMaximumBytes,
+
+        [Parameter(Mandatory)]
+        [ValidateRange(1, 2147483646)]
+        [int] $RatingScaleMaximumBytes
+    )
+
+    if ([string]::Equals(
+            $RepositoryRelativePath,
+            'docs/reader-skill-rating-scale.md',
+            [StringComparison]::Ordinal)) {
+        return $RatingScaleMaximumBytes
+    }
+    return $DefaultMaximumBytes
 }
 
 function Test-DocumentMetadataHeaderIntent {
@@ -8596,12 +9644,18 @@ function Assert-FixtureAccepted {
 $strWorkflowsDirectoryPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PSScriptRoot)
 $strGitHubDirectoryPath = [IO.Path]::GetDirectoryName($strWorkflowsDirectoryPath)
 $strRepositoryRootPath = [IO.Path]::GetDirectoryName($strGitHubDirectoryPath)
-$strAgentsPath = Join-Path -Path $strRepositoryRootPath -ChildPath 'AGENTS.md'
-$strClaudePath = Join-Path -Path $strRepositoryRootPath -ChildPath 'CLAUDE.md'
-$strCodexConfigPath = Join-Path -Path $strRepositoryRootPath -ChildPath '.codex/config.toml'
-$strDocsInstructionsPath = Join-Path `
-    -Path $strRepositoryRootPath `
-    -ChildPath '.github/instructions/docs.instructions.md'
+$strAgentsPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath 'AGENTS.md'
+$strClaudePath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath 'CLAUDE.md'
+$strCodexConfigPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath '.codex/config.toml'
+$strDocsInstructionsPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath '.github/instructions/docs.instructions.md'
 $arrGovernedInstructionDocuments = @(
     [pscustomobject]@{
         Path = 'AGENTS.md'
@@ -8683,21 +9737,29 @@ if ($FinalizeMetadataNow -and ($SelfTest -or $MetadataClassificationOnly -or
 if ($boolPublishedEndpointsRequested -and [string]::IsNullOrEmpty($InputRevision)) {
     throw 'An exact published baseline requires an exact input commit.'
 }
+$boolLocalPullRequestBaseHasOtherMode = $MetadataClassificationOnly -or $FinalizeMetadataNow -or
+    $ProposedPolicy -or -not [string]::IsNullOrEmpty($InputRevision) -or
+    -not [string]::IsNullOrEmpty($PublishedBaselineRevision)
+$hashtableLocalPullRequestBaseEnvironmentArguments = @{
+    RepositoryRootPath = $strRepositoryRootPath
+    SelfTest = [bool]$SelfTest
+    HasOtherMode = $boolLocalPullRequestBaseHasOtherMode
+}
+$strLocalPullRequestBaseRevision =
+    Get-LocalPullRequestBaseRevisionFromEnvironment @hashtableLocalPullRequestBaseEnvironmentArguments
 foreach ($strRevision in @($InputRevision, $PublishedBaselineRevision)) {
     if ([string]::IsNullOrEmpty($strRevision)) { continue }
-    if ($strRevision -cnotmatch '^[0-9a-f]{40}$') {
+    if ($strRevision -cnotmatch '\A[0-9a-f]{40}\z') {
         throw 'Instruction validation requires a full lowercase commit hash.'
     }
-    $strResolvedRevision = [string] (& git -C $strRepositoryRootPath rev-parse --verify "$strRevision`^{commit}")
-    if ($LASTEXITCODE -ne 0 -or $strResolvedRevision.Trim() -cne $strRevision) {
+    $strResolvedRevision = Resolve-GitCommitRevision `
+        -RepositoryRootPath $strRepositoryRootPath -Revision $strRevision
+    if ($strResolvedRevision -cne $strRevision) {
         throw "The instruction input commit is unavailable: $strRevision"
     }
 }
-$strCheckedOutRevision = [string] (& git -C $strRepositoryRootPath rev-parse --verify 'HEAD^{commit}')
-if ($LASTEXITCODE -ne 0 -or $strCheckedOutRevision.Trim() -cnotmatch '^[0-9a-f]{40}$') {
-    throw 'The checked-out instruction policy revision is unavailable.'
-}
-$strCheckedOutRevision = $strCheckedOutRevision.Trim()
+$strCheckedOutRevision = Resolve-GitCommitRevision `
+    -RepositoryRootPath $strRepositoryRootPath -Revision 'HEAD'
 if ($ProposedPolicy) {
     if ($strCheckedOutRevision -cne $InputRevision) {
         throw 'The proposed instruction checker must be checked out at the exact candidate head.'
@@ -8717,7 +9779,10 @@ if ($RequireStagedInputMatch) {
     foreach ($strExecutableInputPath in @('.github/workflows/Test-AgentInstructions.ps1',
             '.github/workflows/Test-AgentInstructions.SelfTest.ps1')) {
         if ($setStagedInputPaths.Contains($strExecutableInputPath)) {
-            $null = Read-RepositoryInputData -Path (Join-Path $strRepositoryRootPath $strExecutableInputPath) `
+            $strExecutableInputFullPath = Get-WindowsSafeRepositoryPath `
+                -RepositoryRootPath $strRepositoryRootPath `
+                -RepositoryRelativePath $strExecutableInputPath
+            $null = Read-RepositoryInputData -Path $strExecutableInputFullPath `
                 -RepositoryRootPath $strRepositoryRootPath -RepositoryRelativePath $strExecutableInputPath `
                 -DisplayName $strExecutableInputPath -MaximumBytes $intGitPathListMaximumBytes `
                 -RequireIndexContentMatch
@@ -8739,8 +9804,9 @@ if ($arrCompiledPythonFailures.Count -gt 0) {
 
 # Classification is candidate data. Use only the existing bounded safe readers.
 $strDocumentClassificationRelativePath = '.github/document-metadata-classification.json'
-$strDocumentClassificationPath = Join-Path -Path $strRepositoryRootPath `
-    -ChildPath $strDocumentClassificationRelativePath
+$strDocumentClassificationPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath $strDocumentClassificationRelativePath
 $strDocumentClassificationContent = if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
     ConvertFrom-StrictUtf8Data `
         -Bytes (Read-RepositoryInputData `
@@ -8767,6 +9833,8 @@ if ($null -ne $objDocumentClassificationContext.Failure) {
 }
 $strDocumentClassificationBaselineRevision = if ($boolPublishedEndpointsRequested) {
     $PublishedBaselineRevision
+} elseif (-not [string]::IsNullOrEmpty($strLocalPullRequestBaseRevision)) {
+    $strLocalPullRequestBaseRevision
 } elseif (-not [string]::IsNullOrEmpty($strValidatedInputRevision)) {
     $strValidatedInputRevision
 } else { $strCheckedOutRevision }
@@ -8891,17 +9959,17 @@ $arrDecisionRecordInventoryPaths = @(
         Where-Object { $_ -cmatch $script:strDecisionRecordDirectoryPathPattern } |
         Sort-Object -Unique
 )
-$arrGovernedMetadataDocuments += @(
-    $arrDecisionRecordInventoryPaths |
-        ForEach-Object {
-            [pscustomobject]@{
-                Path = $_
-                MaximumBytes = $intInstructionDocumentMaximumInputBytes
-                RequiresMetadata = $true
-                RequiresVersion = $false
-            }
+$arrDecisionRecordDocuments = @(
+    foreach ($strDecisionRecordPath in $arrDecisionRecordInventoryPaths) {
+        [pscustomobject]@{
+            Path = $strDecisionRecordPath
+            MaximumBytes = $intInstructionDocumentMaximumInputBytes
+            RequiresMetadata = $true
+            RequiresVersion = $false
         }
+    }
 )
+$arrGovernedMetadataDocuments += $arrDecisionRecordDocuments
 $arrTrackedGovernedInstructionPaths = @(
     @($arrTrackedRepositoryPaths + $arrPublishedGovernedInstructionPaths) |
         Where-Object {
@@ -8933,22 +10001,35 @@ $arrDiscoveredGovernedMarkdownPaths = @(
         -CandidatePath $arrTrackedRepositoryPaths `
         -KnownGovernedPath @($arrGovernedMetadataDocuments.Path) `
         -ExemptPath $objDocumentClassificationContext.ExemptPaths)
-foreach ($strDiscoveredGovernedMarkdownPath in $arrDiscoveredGovernedMarkdownPaths) {
-    $arrGovernedMetadataDocuments += [pscustomobject]@{
-        Path = $strDiscoveredGovernedMarkdownPath
-        MaximumBytes = $intInstructionDocumentMaximumInputBytes
-        RequiresMetadata = $true
-        RequiresVersion = $false
+$arrDiscoveredGovernedMetadataDocuments = @(
+    foreach ($strDiscoveredGovernedMarkdownPath in $arrDiscoveredGovernedMarkdownPaths) {
+        $hashtableDiscoveredMaximumArguments = @{
+            RepositoryRelativePath = $strDiscoveredGovernedMarkdownPath
+            DefaultMaximumBytes = $intInstructionDocumentMaximumInputBytes
+            RatingScaleMaximumBytes = $intReaderSkillRatingScaleMaximumInputBytes
+        }
+        $intDiscoveredGovernedMarkdownMaximumBytes = Get-DiscoveredGovernedMarkdownInputLimit `
+            @hashtableDiscoveredMaximumArguments
+        [pscustomobject]@{
+            Path = $strDiscoveredGovernedMarkdownPath
+            MaximumBytes = $intDiscoveredGovernedMarkdownMaximumBytes
+            RequiresMetadata = $true
+            RequiresVersion = $false
+        }
     }
-}
-foreach ($strOptionalMetadataPath in $objDocumentClassificationContext.Tier2Paths) {
-    $arrGovernedMetadataDocuments += [pscustomobject]@{
-        Path = $strOptionalMetadataPath
-        MaximumBytes = $intInstructionDocumentMaximumInputBytes
-        RequiresMetadata = $false
-        RequiresVersion = $false
+)
+$arrGovernedMetadataDocuments += $arrDiscoveredGovernedMetadataDocuments
+$arrOptionalMetadataDocuments = @(
+    foreach ($strOptionalMetadataPath in $objDocumentClassificationContext.Tier2Paths) {
+        [pscustomobject]@{
+            Path = $strOptionalMetadataPath
+            MaximumBytes = $intInstructionDocumentMaximumInputBytes
+            RequiresMetadata = $false
+            RequiresVersion = $false
+        }
     }
-}
+)
+$arrGovernedMetadataDocuments += $arrOptionalMetadataDocuments
 
 if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
     $arrRequiredPaths = @($strCodexConfigPath)
@@ -8959,7 +10040,9 @@ if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
                 $arrTrackedRepositoryPaths -ccontains $_.Path
             } |
             ForEach-Object {
-                Join-Path -Path $strRepositoryRootPath -ChildPath $_.Path
+                Get-WindowsSafeRepositoryPath `
+                    -RepositoryRootPath $strRepositoryRootPath `
+                    -RepositoryRelativePath $_.Path
             }
     )
     foreach ($strRequiredPath in $arrRequiredPaths) {
@@ -9041,18 +10124,20 @@ $strDocsInstructionsContent = if ([string]::IsNullOrEmpty($strValidatedInputRevi
         -MaximumBytes $intDocsInstructionsMaximumInputBytes `
         -RequireRegularFile
 }
-$hashtableGovernedInstructionContent = @{
-    'AGENTS.md' = $strAgentsContent
-    'CLAUDE.md' = $strClaudeContent
-    '.github/instructions/docs.instructions.md' = $strDocsInstructionsContent
+$hashtableGovernedInstructionContentArguments = @{
+    AgentsContent = $strAgentsContent
+    ClaudeContent = $strClaudeContent
+    DocsInstructionsContent = $strDocsInstructionsContent
 }
+$dictionaryGovernedInstructionContent = Get-GovernedInstructionContentDictionary `
+    @hashtableGovernedInstructionContentArguments
 foreach ($objDocumentSpec in $arrGovernedMetadataDocuments) {
-    if ($hashtableGovernedInstructionContent.ContainsKey($objDocumentSpec.Path)) {
+    if ($dictionaryGovernedInstructionContent.ContainsKey($objDocumentSpec.Path)) {
         continue
     }
-    $strDocumentPath = Join-Path `
-        -Path $strRepositoryRootPath `
-        -ChildPath $objDocumentSpec.Path
+    $strDocumentPath = Get-WindowsSafeRepositoryPath `
+        -RepositoryRootPath $strRepositoryRootPath `
+        -RepositoryRelativePath $objDocumentSpec.Path
     $boolPublishedBaselineOnlyDocument =
         $arrPublishedBaselinePaths -ccontains $objDocumentSpec.Path -and
         $arrTrackedRepositoryPaths -cnotcontains $objDocumentSpec.Path
@@ -9076,7 +10161,7 @@ foreach ($objDocumentSpec in $arrGovernedMetadataDocuments) {
             -MaximumBytes $objDocumentSpec.MaximumBytes `
             -RequireRegularFile
     }
-    $hashtableGovernedInstructionContent[$objDocumentSpec.Path] = $strDocumentContent
+    $dictionaryGovernedInstructionContent.Add($objDocumentSpec.Path, $strDocumentContent)
 }
 
 $objDocumentParseBudget = [pscustomobject]@{ Retained = 0 }
@@ -9094,15 +10179,14 @@ try {
             $strMetadataBaselineRevision =
                 $strEffectivePublishedBaselineRevision
             if (-not [string]::IsNullOrEmpty($strMetadataBaselineRevision)) {
-                & git -C $strRepositoryRootPath cat-file -e `
-                    "$strMetadataBaselineRevision`:$($objDocumentSpec.Path)" 2>$null
-                if ($LASTEXITCODE -eq 0) {
-                    $strPublishedBaselineContent = Read-PublishedBaselineDocumentText `
-                        -RepositoryRootPath $strRepositoryRootPath `
-                        -Revision $strMetadataBaselineRevision `
-                        -RepositoryRelativePath $objDocumentSpec.Path `
-                        -CurrentMaximumBytes $objDocumentSpec.MaximumBytes
+                $hashtableOptionalBaselineReadArguments = @{
+                    RepositoryRootPath = $strRepositoryRootPath
+                    Revision = $strMetadataBaselineRevision
+                    RepositoryRelativePath = $objDocumentSpec.Path
+                    CurrentMaximumBytes = $objDocumentSpec.MaximumBytes
                 }
+                $strPublishedBaselineContent = Read-OptionalPublishedBaselineDocumentText `
+                    @hashtableOptionalBaselineReadArguments
             }
             [pscustomobject]@{
                 ParentContent = $strPublishedBaselineContent
@@ -9111,13 +10195,16 @@ try {
                 IsWorktreeTransition = $false
             }
         } elseif ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
-            Get-PublishedBaselineDocumentContext `
-                -RepositoryRootPath $strRepositoryRootPath `
-                -RepositoryRelativePath $objDocumentSpec.Path `
-                -MaximumBytes $objDocumentSpec.MaximumBytes
+            $hashtableLocalBaselineArguments = @{
+                RepositoryRootPath = $strRepositoryRootPath
+                RepositoryRelativePath = $objDocumentSpec.Path
+                MaximumBytes = $objDocumentSpec.MaximumBytes
+                BaselineRevision = $strLocalPullRequestBaseRevision
+            }
+            Get-PublishedBaselineDocumentContext @hashtableLocalBaselineArguments
         } else {
             [pscustomobject]@{
-                ParentContent = $hashtableGovernedInstructionContent[$objDocumentSpec.Path]
+                ParentContent = $dictionaryGovernedInstructionContent[$objDocumentSpec.Path]
                 ExpectedUtcDate = ''
                 ParentRevision = $strValidatedInputRevision
                 IsWorktreeTransition = $false
@@ -9128,11 +10215,12 @@ try {
         }
         $boolInitialMetadataCoverage = $false
         $objMetadataParentContent = $objParentContext.ParentContent
+        $strGovernedInstructionContent = $dictionaryGovernedInstructionContent[$objDocumentSpec.Path]
         $boolValidateMetadata = $objDocumentSpec.RequiresMetadata
         if (-not $boolValidateMetadata -and
-            $null -ne $hashtableGovernedInstructionContent[$objDocumentSpec.Path]) {
+            $null -ne $strGovernedInstructionContent) {
             $boolValidateMetadata = Test-DocumentMetadataHeaderIntent `
-                -Content $hashtableGovernedInstructionContent[$objDocumentSpec.Path] -ReuseSlot $objCurrentParseReuse
+                -Content $strGovernedInstructionContent -ReuseSlot $objCurrentParseReuse
         }
         if ($boolValidateMetadata -and -not $objDocumentSpec.RequiresVersion -and
             $null -ne $objMetadataParentContent) {
@@ -9158,7 +10246,7 @@ try {
                 ParentParseReuse = $objParentParseReuse
                 Path = $objDocumentSpec.Path
                 MaximumBytes = $objDocumentSpec.MaximumBytes
-                Content = $hashtableGovernedInstructionContent[$objDocumentSpec.Path]
+                Content = $strGovernedInstructionContent
                 ParentContent = $objParentContext.ParentContent
                 MetadataParentContent = $objMetadataParentContent
                 IsInitialMetadataCoverage = $boolInitialMetadataCoverage
@@ -9181,7 +10269,9 @@ try {
     $strGitIgnoreContent = if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
         ConvertFrom-StrictUtf8Data `
             -Bytes (Read-RepositoryInputData `
-                -Path (Join-Path $strRepositoryRootPath '.gitignore') `
+                -Path (Get-WindowsSafeRepositoryPath `
+                    -RepositoryRootPath $strRepositoryRootPath `
+                    -RepositoryRelativePath '.gitignore') `
                 -RepositoryRootPath $strRepositoryRootPath `
                 -RepositoryRelativePath '.gitignore' `
                 -DisplayName '.gitignore' `
@@ -10245,12 +11335,37 @@ if ($SelfTest) {
     } else {
         $strValidatedInputRevision
     }
-    & (Join-Path $strRepositoryRootPath $strExtractedSelfTestPath) `
-        -RuntimeContext $hashtableRuntimeContext `
+    $strLocalPullRequestBaseEnvironmentVariableName = 'AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION'
+    $strSavedLocalPullRequestBaseRevision = [Environment]::GetEnvironmentVariable(
+        $strLocalPullRequestBaseEnvironmentVariableName, 'Process')
+    $boolHasSavedLocalPullRequestBaseRevision =
+        -not [string]::IsNullOrEmpty($strSavedLocalPullRequestBaseRevision)
+    $hashtableExtractedSelfTestArguments = @{
+        RuntimeContext = $hashtableRuntimeContext
+        RepositoryRootPath = $strRepositoryRootPath
+        Revision = $strExtractedSelfTestRevision
+        MaximumBytes = $intGitPathListMaximumBytes
+        MaximumMetadataUtcDate = $script:strMaximumMetadataUtcDate
+    }
+    $strExtractedSelfTestFullPath = Get-WindowsSafeRepositoryPath `
         -RepositoryRootPath $strRepositoryRootPath `
-        -Revision $strExtractedSelfTestRevision `
-        -MaximumBytes $intGitPathListMaximumBytes `
-        -MaximumMetadataUtcDate $script:strMaximumMetadataUtcDate
+        -RepositoryRelativePath $strExtractedSelfTestPath
+    try {
+        if ($boolHasSavedLocalPullRequestBaseRevision) {
+            [Environment]::SetEnvironmentVariable(
+                $strLocalPullRequestBaseEnvironmentVariableName,
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+        }
+        & $strExtractedSelfTestFullPath @hashtableExtractedSelfTestArguments
+    } finally {
+        if ($boolHasSavedLocalPullRequestBaseRevision) {
+            [Environment]::SetEnvironmentVariable(
+                $strLocalPullRequestBaseEnvironmentVariableName,
+                $strSavedLocalPullRequestBaseRevision,
+                'Process')
+        }
+    }
     foreach ($strExactValidatorInputPath in $script:arrPushGovernedExactPaths) {
         if (-not (Test-AgentInstructionWorkflowPath `
                     -RepositoryRelativePath $strExactValidatorInputPath)) {

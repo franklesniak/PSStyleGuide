@@ -25,6 +25,20 @@
 # & ./Test-AgentInstructions.SelfTest.ps1 @hashtableArguments
 #
 # # Runs the extracted self-tests with validated named arguments.
+# # Throws if any fixture or assertion fails.
+#
+# .EXAMPLE
+# $hashtableArguments = @{
+#     RuntimeContext = $hashtableRuntimeContext
+#     RepositoryRootPath = $strRepositoryRootPath
+#     Revision = $strValidatedRevision
+#     MaximumBytes = 1048576
+#     MaximumMetadataUtcDate = $strMaximumMetadataUtcDate
+# }
+# & ./Test-AgentInstructions.SelfTest.ps1 @hashtableArguments
+#
+# # Output: none when the complete self-test suite passes.
+# # Uses the shared runtime context and the authenticated fixture revision.
 #
 # .INPUTS
 # None. This script does not accept pipeline input.
@@ -33,7 +47,9 @@
 # None. The script throws when a self-test fails.
 #
 # .NOTES
-# Version: 1.17.20261128.0
+# Positional parameters are not supported.
+#
+# Version: 1.18.20261222.0
 
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([void])]
@@ -49,7 +65,325 @@ param(
     [string] $MaximumMetadataUtcDate
 )
 
+Set-StrictMode -Version Latest
 $hashtableRuntimeContext = $RuntimeContext
+$arrSelfTestGitRedirectionVariableNames = @(
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_NAMESPACE',
+    'GIT_GRAFT_FILE',
+    'GIT_TEMPLATE_DIR',
+    'GIT_SHALLOW_FILE',
+    'GIT_CONFIG',
+    'GIT_CONFIG_COUNT',
+    'GIT_CONFIG_PARAMETERS',
+    'GIT_CONFIG_GLOBAL',
+    'GIT_CONFIG_SYSTEM',
+    'GIT_CONFIG_NOSYSTEM'
+)
+$scriptBlockHasExactGitEnvironmentNameSet = {
+    param(
+        [string[]] $CandidateNames,
+        [string[]] $ExpectedNames
+    )
+
+    $setCandidateNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($strCandidateName in $CandidateNames) {
+        [void]($setCandidateNames.Add($strCandidateName))
+    }
+    if ($setCandidateNames.Count -ne $ExpectedNames.Count) {
+        return $false
+    }
+    foreach ($strExpectedName in $ExpectedNames) {
+        if (-not $setCandidateNames.Contains($strExpectedName)) {
+            return $false
+        }
+    }
+    return $true
+}
+$strComposedAccent = [string][char]0x00E9
+$strDecomposedAccent = 'e' + [char]0x0301
+$setOrdinalStringProbe = [Collections.Generic.HashSet[string]]::new(
+    [string[]]@($strDecomposedAccent),
+    [StringComparer]::Ordinal
+)
+if ($setOrdinalStringProbe.Contains($strComposedAccent)) {
+    throw 'Ordinal string membership accepted canonically equivalent text.'
+}
+$arrRuntimeGitRedirectionVariableNames = [string[]]$hashtableRuntimeContext.ValidatorGitEnvironmentVariableNames
+if (-not (& $scriptBlockHasExactGitEnvironmentNameSet `
+            -CandidateNames $arrRuntimeGitRedirectionVariableNames `
+            -ExpectedNames $arrSelfTestGitRedirectionVariableNames)) {
+    throw 'The validator Git environment-name inventory differs from the independent expected set.'
+}
+$arrDeliberatelyOmittedGitEnvironmentNames = @(
+    $arrSelfTestGitRedirectionVariableNames | Where-Object {
+        -not [string]::Equals([string]$_, 'GIT_DIR', [StringComparison]::Ordinal)
+    }
+)
+if (& $scriptBlockHasExactGitEnvironmentNameSet `
+        -CandidateNames $arrDeliberatelyOmittedGitEnvironmentNames `
+        -ExpectedNames $arrSelfTestGitRedirectionVariableNames) {
+    throw 'The validator Git environment-name assertion accepted a deliberately omitted variable.'
+}
+$boolSelfTestLinuxPlatform = [bool]$hashtableRuntimeContext.LinuxPlatform
+$arrSelfTestGitEnvironmentProbeNames = @(
+    $arrSelfTestGitRedirectionVariableNames + 'GIT_TRACE_CODEX_SELFTEST_PROBE'
+)
+$arrPresentSelfTestGitEnvironmentNames = @(
+    Get-ValidatorGitEnvironmentVariable `
+        -KnownVariableName $arrSelfTestGitRedirectionVariableNames `
+        -LinuxHost:$boolSelfTestLinuxPlatform
+)
+if ($arrPresentSelfTestGitEnvironmentNames.Count -gt 0) {
+    throw (
+        'Self-test requires unset Git repository, storage, graft, configuration and trace variables: ' +
+        ($arrPresentSelfTestGitEnvironmentNames -join ', ')
+    )
+}
+foreach ($strProbeGitVariableName in $arrSelfTestGitEnvironmentProbeNames) {
+    $strPriorProbeGitVariableValue = [Environment]::GetEnvironmentVariable(
+        $strProbeGitVariableName, 'Process')
+    $boolGitEnvironmentGuardRejected = $false
+    try {
+        [Environment]::SetEnvironmentVariable(
+            $strProbeGitVariableName,
+            'codex-selftest-environment-guard-probe',
+            'Process')
+        $arrPresentSelfTestGitEnvironmentNames = @(
+            Get-ValidatorGitEnvironmentVariable `
+                -KnownVariableName $arrSelfTestGitRedirectionVariableNames `
+                -LinuxHost:$boolSelfTestLinuxPlatform
+        )
+        $setPresentSelfTestGitEnvironmentNames = [Collections.Generic.HashSet[string]]::new(
+            [string[]]$arrPresentSelfTestGitEnvironmentNames,
+            [StringComparer]::Ordinal
+        )
+        $boolGitEnvironmentGuardRejected = $setPresentSelfTestGitEnvironmentNames.Contains(
+            $strProbeGitVariableName
+        )
+        if (-not $boolGitEnvironmentGuardRejected) {
+            throw "The self-test Git environment guard ignored $strProbeGitVariableName."
+        }
+    } finally {
+        if ($null -eq $strPriorProbeGitVariableValue) {
+            [Environment]::SetEnvironmentVariable(
+                $strProbeGitVariableName,
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+        } else {
+            [Environment]::SetEnvironmentVariable(
+                $strProbeGitVariableName,
+                $strPriorProbeGitVariableValue,
+                'Process')
+        }
+    }
+}
+
+$strPriorGitGlobalConfiguration = [Environment]::GetEnvironmentVariable(
+    'GIT_CONFIG_GLOBAL', 'Process')
+$strPriorGitNoSystemConfiguration = [Environment]::GetEnvironmentVariable(
+    'GIT_CONFIG_NOSYSTEM', 'Process')
+try {
+    [Environment]::SetEnvironmentVariable('GIT_CONFIG_GLOBAL', '/dev/null', 'Process')
+    [Environment]::SetEnvironmentVariable('GIT_CONFIG_NOSYSTEM', '1', 'Process')
+    $arrPresentSelfTestGitEnvironmentNames = @(
+        Get-ValidatorGitEnvironmentVariable `
+            -KnownVariableName $arrSelfTestGitRedirectionVariableNames `
+            -LinuxHost:$true
+    )
+    $setPresentSelfTestGitEnvironmentNames = [Collections.Generic.HashSet[string]]::new(
+        [string[]]$arrPresentSelfTestGitEnvironmentNames,
+        [StringComparer]::Ordinal
+    )
+    if ($setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_GLOBAL') -or
+        $setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_NOSYSTEM')) {
+        throw 'The exact Linux no-global/no-system Git configuration pair was rejected.'
+    }
+
+    $arrPresentSelfTestGitEnvironmentNames = @(
+        Get-ValidatorGitEnvironmentVariable `
+            -KnownVariableName $arrSelfTestGitRedirectionVariableNames
+    )
+    $setPresentSelfTestGitEnvironmentNames = [Collections.Generic.HashSet[string]]::new(
+        [string[]]$arrPresentSelfTestGitEnvironmentNames,
+        [StringComparer]::Ordinal
+    )
+    if (-not $setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_GLOBAL') -or
+        -not $setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_NOSYSTEM')) {
+        throw 'The Linux no-config pair was incorrectly permitted on a non-Linux host.'
+    }
+
+    [Environment]::SetEnvironmentVariable(
+        'GIT_CONFIG_NOSYSTEM',
+        [System.Management.Automation.Language.NullString]::Value,
+        'Process')
+    $arrPresentSelfTestGitEnvironmentNames = @(
+        Get-ValidatorGitEnvironmentVariable `
+            -KnownVariableName $arrSelfTestGitRedirectionVariableNames `
+            -LinuxHost:$true
+    )
+    $setPresentSelfTestGitEnvironmentNames = [Collections.Generic.HashSet[string]]::new(
+        [string[]]$arrPresentSelfTestGitEnvironmentNames,
+        [StringComparer]::Ordinal
+    )
+    if (-not $setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_GLOBAL') -or
+        $setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_NOSYSTEM')) {
+        throw 'GIT_CONFIG_GLOBAL was incorrectly permitted without the exact Linux pair.'
+    }
+
+    [Environment]::SetEnvironmentVariable(
+        'GIT_CONFIG_GLOBAL',
+        [System.Management.Automation.Language.NullString]::Value,
+        'Process')
+    [Environment]::SetEnvironmentVariable('GIT_CONFIG_NOSYSTEM', '1', 'Process')
+    $arrPresentSelfTestGitEnvironmentNames = @(
+        Get-ValidatorGitEnvironmentVariable `
+            -KnownVariableName $arrSelfTestGitRedirectionVariableNames `
+            -LinuxHost:$true
+    )
+    $setPresentSelfTestGitEnvironmentNames = [Collections.Generic.HashSet[string]]::new(
+        [string[]]$arrPresentSelfTestGitEnvironmentNames,
+        [StringComparer]::Ordinal
+    )
+    if ($setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_GLOBAL') -or
+        -not $setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_NOSYSTEM')) {
+        throw 'GIT_CONFIG_NOSYSTEM was incorrectly permitted without the exact Linux pair.'
+    }
+
+    [Environment]::SetEnvironmentVariable('GIT_CONFIG_GLOBAL', '/tmp/codex-selftest-config', 'Process')
+    $arrPresentSelfTestGitEnvironmentNames = @(
+        Get-ValidatorGitEnvironmentVariable `
+            -KnownVariableName $arrSelfTestGitRedirectionVariableNames `
+            -LinuxHost:$true
+    )
+    $setPresentSelfTestGitEnvironmentNames = [Collections.Generic.HashSet[string]]::new(
+        [string[]]$arrPresentSelfTestGitEnvironmentNames,
+        [StringComparer]::Ordinal
+    )
+    if (-not $setPresentSelfTestGitEnvironmentNames.Contains('GIT_CONFIG_GLOBAL')) {
+        throw 'The Linux Git configuration exception accepted an arbitrary global config path.'
+    }
+} finally {
+    $objGitGlobalConfigurationRestoreValue = if ($null -eq $strPriorGitGlobalConfiguration) {
+        [System.Management.Automation.Language.NullString]::Value
+    } else {
+        $strPriorGitGlobalConfiguration
+    }
+    [Environment]::SetEnvironmentVariable(
+        'GIT_CONFIG_GLOBAL', $objGitGlobalConfigurationRestoreValue, 'Process')
+    $objGitNoSystemConfigurationRestoreValue = if ($null -eq $strPriorGitNoSystemConfiguration) {
+        [System.Management.Automation.Language.NullString]::Value
+    } else {
+        $strPriorGitNoSystemConfiguration
+    }
+    [Environment]::SetEnvironmentVariable(
+        'GIT_CONFIG_NOSYSTEM', $objGitNoSystemConfigurationRestoreValue, 'Process')
+}
+
+$arrPresentSelfTestGitEnvironmentNames = @(
+    Get-ValidatorGitEnvironmentVariable `
+        -KnownVariableName $arrSelfTestGitRedirectionVariableNames `
+        -LinuxHost:$boolSelfTestLinuxPlatform
+)
+if ($arrPresentSelfTestGitEnvironmentNames.Count -gt 0) {
+    throw 'The self-test Git environment probe did not restore its process values.'
+}
+
+function Assert-GitGraftPathOutputSelfTest {
+    # .SYNOPSIS
+    # Checks strict parsing of Git's graft-path output.
+    #
+    # .DESCRIPTION
+    # Confirms that one absolute LF-terminated output record is accepted and
+    # malformed, relative, unterminated, or multiple records fail closed.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute repository path used to build an absolute path fixture.
+    #
+    # .EXAMPLE
+    # Assert-GitGraftPathOutputSelfTest -RepositoryRootPath $strRepositoryRootPath
+    #
+    # # Accepts one absolute Git path record, including spaces in the path.
+    # # Rejects output that could name a different graft file.
+    #
+    # .EXAMPLE
+    # Assert-GitGraftPathOutputSelfTest @hashtableArguments
+    #
+    # # Exercises empty, relative, unterminated, and multiple-record output.
+    # # Performs no filesystem writes.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. Throws if an invalid path record is accepted.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath
+    )
+
+    $objUtf8Encoding = [Text.UTF8Encoding]::new($false, $true)
+    $strExpectedGitGraftPath = [IO.Path]::GetFullPath(
+        (Join-Path $RepositoryRootPath 'grafts with spaces'))
+    $arrValidGitGraftPathOutput = $objUtf8Encoding.GetBytes($strExpectedGitGraftPath + "`n")
+    $strParsedGitGraftPath = ConvertFrom-GitGraftPathOutput `
+        -OutputBytes $arrValidGitGraftPathOutput
+    if (-not [string]::Equals(
+            $strParsedGitGraftPath, $strExpectedGitGraftPath, [StringComparison]::Ordinal)) {
+        throw 'Git graft-path output did not preserve one absolute path record.'
+    }
+    $arrInvalidGitGraftPathOutput = @(
+        @{
+            Name = 'multiple path records'
+            Bytes = $objUtf8Encoding.GetBytes("$strExpectedGitGraftPath`nsecond-path`n")
+        },
+        @{
+            Name = 'relative path'
+            Bytes = $objUtf8Encoding.GetBytes("relative/info/grafts`n")
+        },
+        @{
+            Name = 'empty path'
+            Bytes = $objUtf8Encoding.GetBytes("`n")
+        },
+        @{
+            Name = 'invalid UTF-8'
+            Bytes = [byte[]]@(255, 10)
+        },
+        @{
+            Name = 'CRLF-terminated record'
+            Bytes = $objUtf8Encoding.GetBytes("$strExpectedGitGraftPath`r`n")
+        },
+        @{
+            Name = 'unterminated path'
+            Bytes = $objUtf8Encoding.GetBytes($strExpectedGitGraftPath)
+        }
+    )
+    foreach ($hashtableInvalidOutput in $arrInvalidGitGraftPathOutput) {
+        $boolGitGraftPathOutputRejected = $false
+        try {
+            $null = ConvertFrom-GitGraftPathOutput -OutputBytes $hashtableInvalidOutput.Bytes
+        } catch {
+            $boolGitGraftPathOutputRejected = $true
+        }
+        if (-not $boolGitGraftPathOutputRejected) {
+            throw "The graft-path parser accepted $($hashtableInvalidOutput.Name)."
+        }
+    }
+}
 
 function Assert-ParserJsonConversionSelfTest {
     # .SYNOPSIS
@@ -71,9 +405,10 @@ function Assert-ParserJsonConversionSelfTest {
     # None. A failed contract throws.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
     # Positional parameters are disabled for internal callers.
-    # Version: 1.0.20261006.0
+    # Version: 1.0.20261222.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param()
@@ -471,8 +806,10 @@ function Assert-MarkdownParseReuseSelfTest {
     # None. Throws on an incorrect result.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; there are no parameters.
+    # Version: 1.0.20261222.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param()
@@ -484,7 +821,55 @@ function Assert-MarkdownParseReuseSelfTest {
     $scriptBlockActualContext = ${function:Get-MarkdownParseContext}
     $hashtableProbe = @{ Processes = 0; Decodes = 0; NativeDecodes = 0; RuntimeDecodes = 0; NodeChecks = 0; Mode = ''; OverrideCalls = 0 }
     function Invoke-MarkdownParserProcess {
-        param($StartInfo, $Content)
+        # .SYNOPSIS
+        # Tracks parser calls and can inject a controlled parser result.
+        #
+        # .DESCRIPTION
+        # Calls the real parser, updates the enclosing probe counters, and
+        # applies the selected bad-JSON or bad-range test mutation.
+        #
+        # .PARAMETER StartInfo
+        # Process start information passed to the real Markdown parser.
+        #
+        # .PARAMETER Content
+        # Markdown text passed unchanged to the real parser.
+        #
+        # .EXAMPLE
+        # $objResult = Invoke-MarkdownParserProcess -StartInfo $objStartInfo -Content $strMarkdown
+        #
+        # # $objResult contains the real parser process-result object.
+        #
+        # .EXAMPLE
+        # $hashtableProbe.Mode = 'bad-json'
+        # $objResult = Invoke-MarkdownParserProcess -StartInfo $objStartInfo -Content $strMarkdown
+        #
+        # # The output contains the controlled duplicate-key JSON fixture.
+        #
+        # .INPUTS
+        # None. This function does not accept pipeline input.
+        #
+        # .OUTPUTS
+        # [pscustomobject]. The parser process result with output text and
+        # native exit information.
+        #
+        # .NOTES
+        # PRIVATE/INTERNAL HELPER - This function is not part of the public
+        # API surface. Parameters, return shape, and positional contract may
+        # change without notice.
+        #
+        # This function supports positional parameters
+        # (internal-caller contract only; subject to change):
+        #
+        #   Position 0: StartInfo
+        #   Position 1: Content
+        #
+        # Version: 1.0.20261222.0
+        [CmdletBinding()]
+        [OutputType([pscustomobject])]
+        param(
+            [Parameter(Mandatory)][Diagnostics.ProcessStartInfo] $StartInfo,
+            [Parameter(Mandatory)][AllowEmptyString()][string] $Content
+        )
         $hashtableProbe.Processes++
         if ($hashtableProbe.Mode -ceq 'native-failure') { throw 'Fresh parser failure control.' }
         $objResult = & $scriptBlockActualParser -StartInfo $StartInfo -Content $Content
@@ -497,7 +882,64 @@ function Assert-MarkdownParseReuseSelfTest {
         return $objResult
     }
     function ConvertFrom-ParserJsonContext {
-        param($Content, $MaximumBytes, [switch] $UseNativeStructuralConversion)
+        # .SYNOPSIS
+        # Counts JSON decoder calls before invoking the real decoder.
+        #
+        # .DESCRIPTION
+        # Updates the enclosing probe counters and forwards each argument to
+        # the production decoder without changing its result.
+        #
+        # .PARAMETER Content
+        # JSON text supplied to the production decoder.
+        #
+        # .PARAMETER MaximumBytes
+        # Maximum UTF-8 input size accepted by the production decoder.
+        #
+        # .PARAMETER UseNativeStructuralConversion
+        # Selects the production decoder's native structural-conversion path.
+        #
+        # .EXAMPLE
+        # $objContext = ConvertFrom-ParserJsonContext -Content $strJson -MaximumBytes 16777216
+        #
+        # # $objContext contains the decoded parser context.
+        #
+        # .EXAMPLE
+        # $hashtableArguments = @{
+        #     Content = $strJson
+        #     MaximumBytes = 16777216
+        #     UseNativeStructuralConversion = $true
+        # }
+        # $objContext = ConvertFrom-ParserJsonContext @hashtableArguments
+        #
+        # # The probe records a native structural-conversion call.
+        #
+        # .INPUTS
+        # None. This function does not accept pipeline input.
+        #
+        # .OUTPUTS
+        # [pscustomobject]. The parser context returned by the production
+        # decoder.
+        #
+        # .NOTES
+        # PRIVATE/INTERNAL HELPER - This function is not part of the public
+        # API surface. Parameters, return shape, and positional contract may
+        # change without notice.
+        #
+        # Content and MaximumBytes support positional parameters
+        # (internal-caller contract only; subject to change):
+        #
+        #   Position 0: Content
+        #   Position 1: MaximumBytes
+        # UseNativeStructuralConversion must be supplied by name.
+        #
+        # Version: 1.0.20261222.0
+        [CmdletBinding(PositionalBinding = $false)]
+        [OutputType([pscustomobject])]
+        param(
+            [Parameter(Mandatory, Position = 0)][AllowEmptyString()][string] $Content,
+            [Parameter(Mandatory, Position = 1)][ValidateRange(1, 16777216)][int] $MaximumBytes,
+            [Parameter()][switch] $UseNativeStructuralConversion
+        )
         if ($MaximumBytes -eq 16777216) {
             $hashtableProbe.Decodes++
             if ($UseNativeStructuralConversion) { $hashtableProbe.NativeDecodes++ }
@@ -508,6 +950,42 @@ function Assert-MarkdownParseReuseSelfTest {
             -UseNativeStructuralConversion:$UseNativeStructuralConversion
     }
     function Get-NodeApplicationContext {
+        # .SYNOPSIS
+        # Counts Node application-context checks and delegates the lookup.
+        #
+        # .DESCRIPTION
+        # Returns the production lookup result, or null when the fixture
+        # selects the missing-Node control.
+        #
+        # .EXAMPLE
+        # $objNode = Get-NodeApplicationContext
+        #
+        # # $objNode contains the detected Node application context.
+        #
+        # .EXAMPLE
+        # $hashtableProbe.Mode = 'missing-node'
+        # $objNode = Get-NodeApplicationContext
+        #
+        # # $null indicates that the fixture hid the Node application.
+        #
+        # .INPUTS
+        # None. This function does not accept pipeline input.
+        #
+        # .OUTPUTS
+        # [pscustomobject] when Node is available. The fixture or delegated
+        # lookup returns $null when Node is unavailable.
+        #
+        # .NOTES
+        # PRIVATE/INTERNAL HELPER - This function is not part of the public
+        # API surface. Parameters, return shape, and positional contract may
+        # change without notice.
+        #
+        # This function supports no positional parameters.
+        #
+        # Version: 1.0.20261221.0
+        [CmdletBinding()]
+        [OutputType([pscustomobject])]
+        param()
         $hashtableProbe.NodeChecks++
         if ($hashtableProbe.Mode -ceq 'missing-node') { return $null }
         return & $scriptBlockActualNode
@@ -689,7 +1167,49 @@ function Assert-MarkdownParseReuseSelfTest {
     $hashtableOwnerProbe = @{ Allocations = 0; FailSecond = $false; FailCleanup = $false }
     $listOwnedSlots = [Collections.Generic.List[object]]::new()
     function Get-MarkdownParseReuseSlot {
-        param($Budget)
+        # .SYNOPSIS
+        # Creates and records a private test slot for a shared budget.
+        #
+        # .DESCRIPTION
+        # Delegates slot creation to the production helper and retains each
+        # returned slot in the fixture-owned list. A configured second call
+        # throws before creating or recording that slot.
+        #
+        # .PARAMETER Budget
+        # Shared retained-snapshot counter, or null for a new owner.
+        #
+        # .EXAMPLE
+        # $objSlot = Get-MarkdownParseReuseSlot -Budget $objBudget
+        #
+        # # $objSlot is a new slot that refers to the supplied budget.
+        #
+        # .EXAMPLE
+        # $objFirstSlot = Get-MarkdownParseReuseSlot -Budget $objBudget
+        # $objSecondSlot = Get-MarkdownParseReuseSlot -Budget $objBudget
+        #
+        # # Each successful call creates and records a distinct slot.
+        #
+        # .INPUTS
+        # None. This function does not accept pipeline input.
+        #
+        # .OUTPUTS
+        # [pscustomobject]. One new document-owned slot with Budget and
+        # Snapshot properties.
+        #
+        # .NOTES
+        # PRIVATE/INTERNAL HELPER - This function is not part of the public
+        # API surface. Parameters, return shape, and positional contract may
+        # change without notice.
+        #
+        # This function supports positional parameters
+        # (internal-caller contract only; subject to change):
+        #
+        #   Position 0: Budget
+        #
+        # Version: 1.0.20261222.0
+        [CmdletBinding()]
+        [OutputType([pscustomobject])]
+        param([Parameter()][AllowNull()][pscustomobject] $Budget)
         $hashtableOwnerProbe.Allocations++
         if ($hashtableOwnerProbe.FailSecond -and $hashtableOwnerProbe.Allocations -eq 2) {
             throw 'Second-slot allocation control.'
@@ -699,7 +1219,50 @@ function Assert-MarkdownParseReuseSelfTest {
         return $objOwnedSlot
     }
     function Clear-MarkdownParseReuseSlot {
-        param($Slot)
+        # .SYNOPSIS
+        # Clears a caller-owned slot and can inject a cleanup failure.
+        #
+        # .DESCRIPTION
+        # Calls the production helper first. It clears Snapshot only when the
+        # property exists and is non-null. It reduces Budget.Retained only when
+        # that property exists and is a positive integer. An absent or already
+        # null Snapshot leaves the slot unchanged. Repeated calls do not reduce
+        # the counter again. The cleanup-failure control throws after the clear.
+        #
+        # .PARAMETER Slot
+        # Caller-owned document slot passed to the production clear helper.
+        #
+        # .EXAMPLE
+        # Clear-MarkdownParseReuseSlot -Slot $objSlot
+        #
+        # # The slot snapshot is null after the call.
+        #
+        # .EXAMPLE
+        # Clear-MarkdownParseReuseSlot -Slot $objSlot
+        # Clear-MarkdownParseReuseSlot -Slot $objSlot
+        #
+        # # The second call leaves the already cleared slot unchanged.
+        #
+        # .INPUTS
+        # None. This function does not accept pipeline input.
+        #
+        # .OUTPUTS
+        # None. Cleanup-control failures throw after the production clear.
+        #
+        # .NOTES
+        # PRIVATE/INTERNAL HELPER - This function is not part of the public
+        # API surface. Parameters, return shape, and positional contract may
+        # change without notice.
+        #
+        # This function supports positional parameters
+        # (internal-caller contract only; subject to change):
+        #
+        #   Position 0: Slot
+        #
+        # Version: 1.0.20261222.0
+        [CmdletBinding()]
+        [OutputType([void])]
+        param([Parameter()][AllowNull()][object] $Slot)
         & $scriptBlockActualClear -Slot $Slot
         if ($hashtableOwnerProbe.FailCleanup) { throw 'Cleanup failure control.' }
     }
@@ -805,6 +1368,12 @@ function Assert-DocumentMetadataClassificationSelfTest {
     #
     # # Throws if classification permits an unsafe exemption or misses a path.
     #
+    # .EXAMPLE
+    # $strTestDate = '2026-10-02'
+    # Assert-DocumentMetadataClassificationSelfTest -MaximumMetadataUtcDate $strTestDate
+    #
+    # # Exercises invalid-path diagnostics, baseline trust and initial coverage.
+    #
     # .INPUTS
     # None. This function does not accept pipeline input.
     #
@@ -815,7 +1384,7 @@ function Assert-DocumentMetadataClassificationSelfTest {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261002.0
+    # Version: 1.1.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param([Parameter(Mandatory)][string] $MaximumMetadataUtcDate)
@@ -871,6 +1440,17 @@ function Assert-DocumentMetadataClassificationSelfTest {
                 -Content ($hashtableManifest | ConvertTo-Json -Compress) -TrackedPath $arrSuffixPaths
             if ($objSuffixContext.Failure) { throw "Valid Markdown suffix classification failed: $strSuffixPath" }
         }
+    }
+    $strOrdinalTieLookalikePath = 'AGENTS' + [char]0x200B + '.md'
+    $arrOrdinalSortedMarkdownPaths = @(Get-DiscoveredGovernedMarkdownDocumentPath `
+            -CandidatePath @($strOrdinalTieLookalikePath, 'AGENTS.md') `
+            -KnownGovernedPath @() -ExemptPath @())
+    if ($arrOrdinalSortedMarkdownPaths.Count -ne 2 -or
+        -not [string]::Equals(
+            $arrOrdinalSortedMarkdownPaths[0], 'AGENTS.md', [StringComparison]::Ordinal) -or
+        -not [string]::Equals(
+            $arrOrdinalSortedMarkdownPaths[1], $strOrdinalTieLookalikePath, [StringComparison]::Ordinal)) {
+        throw 'Ordinal Markdown path ordering merged or reordered distinct lookalike paths.'
     }
     foreach ($strCaseAlias in @('AGENTS.MD', '.cursor/rules/operations.MDC')) {
         if (-not (Test-GovernedInstructionPathCaseMismatch -RepositoryRelativePath $strCaseAlias `
@@ -1069,18 +1649,42 @@ function Assert-DocumentMetadataClassificationSelfTest {
             throw 'An omitted, expanded, authorized or reclassified initial mapping was accepted.'
         }
     }
-    foreach ($strUnsafeDiscoveryPath in @('../escape.md', '/root.md', 'docs\bad.md')) {
+    foreach ($strUnsafeDiscoveryPath in @(
+            '../escape.md',
+            '/root.md',
+            'docs\bad.md',
+            'docs/NUL .md',
+            [string]::Concat('docs/control', [char]0x000A, '.md')
+        )) {
+        $strEscapedUnsafeDiscoveryPath = ConvertTo-Json `
+            -InputObject $strUnsafeDiscoveryPath -Compress
         $boolDiscoveryRejected = $false
         try {
             $null = @(Get-DiscoveredGovernedMarkdownDocumentPath `
                     -CandidatePath @($strUnsafeDiscoveryPath) `
                     -KnownGovernedPath @() -ExemptPath @())
         } catch {
+            if (-not $_.Exception.Message.Contains(
+                    $strEscapedUnsafeDiscoveryPath, [StringComparison]::Ordinal)) {
+                throw
+            }
             $boolDiscoveryRejected = $true
         }
         if (-not $boolDiscoveryRejected) {
-            throw "Unsafe tracked document discovery was accepted: $strUnsafeDiscoveryPath"
+            throw "Unsafe tracked document discovery was accepted: $strEscapedUnsafeDiscoveryPath"
         }
+    }
+    $strUnsafeClassificationPath = 'docs/NUL.md'
+    $strEscapedUnsafeClassificationPath = ConvertTo-Json `
+        -InputObject $strUnsafeClassificationPath -Compress
+    $objUnsafeClassificationContext = Get-DocumentMetadataClassificationContext `
+        -Content ('{"schemaVersion":2,"authorizedExemptionPaths":[],"tier2Paths":["' +
+            $strUnsafeClassificationPath + '"],"generatedPaths":[]}') `
+        -TrackedPath @($strUnsafeClassificationPath)
+    if ($null -eq $objUnsafeClassificationContext.Failure -or
+        -not $objUnsafeClassificationContext.Failure.Contains(
+            $strEscapedUnsafeClassificationPath, [StringComparison]::Ordinal)) {
+        throw 'Unsafe classification path rejection omitted the JSON-escaped original path.'
     }
     $boolGovernedExemptionRejected = $false
     try {
@@ -1199,8 +1803,17 @@ function Assert-DocumentMetadataClassificationSelfTest {
 
     $strLegacyMetadataContent = "# Procedure`n`nInvalid prior metadata.`n"
     $strInitialGovernedContent = "# Procedure`n`n## Metadata`n`n- **Status:** Active`n- **Owner:** Maintainers`n- **Last Updated:** $MaximumMetadataUtcDate`n- **Scope:** Operational procedure.`n"
+    $strLookalikeExemptPath = 'docs/Guida' + [char]0x200B + 'nce.md'
     foreach ($objPromotionFixture in @(
             [pscustomobject]@{ Name = 'trusted exempt promotion'; Path = 'README.md'; Exempt = @('README.md'); Current = $strInitialGovernedContent; Allowed = $true; Fails = $false },
+            [pscustomobject]@{
+                Name = 'zero-width exemption alias is not prior coverage'
+                Path = $strLookalikeExemptPath
+                Exempt = @('docs/Guidance.md')
+                Current = $strInitialGovernedContent
+                Allowed = $false
+                Fails = $true
+            },
             [pscustomobject]@{ Name = 'stale promoted document'; Path = 'README.md'; Exempt = @('README.md'); Current = $strInitialGovernedContent.Replace($MaximumMetadataUtcDate, '2020-01-01'); Allowed = $true; Fails = $true },
             [pscustomobject]@{ Name = 'invalid promoted header'; Path = 'README.md'; Exempt = @('README.md'); Current = $strLegacyMetadataContent; Allowed = $true; Fails = $true },
             [pscustomobject]@{ Name = 'nonexempt invalid parent'; Path = 'docs/RUNBOOK.md'; Exempt = @('README.md'); Current = $strInitialGovernedContent; Allowed = $false; Fails = $true },
@@ -1264,7 +1877,7 @@ function Assert-PublishedMetadataGitFixture {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261002.0
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param([Parameter(Mandatory)][string] $MaximumMetadataUtcDate)
@@ -1708,7 +2321,8 @@ function Invoke-AgentInstructionFixtureClock {
     #
     # .DESCRIPTION
     # Pins the exact validator's two UTC date consumers without changing its
-    # bytes or production interface. Breakpoints exist only for this action.
+    # bytes or production interface. Supports both function indentations.
+    # Breakpoints exist only for this action.
     #
     # .PARAMETER CheckerPath
     # The absolute path of the actual validator supplying both clock anchors.
@@ -1730,6 +2344,21 @@ function Invoke-AgentInstructionFixtureClock {
     #
     # # Runs the exact checker with the private fixture date.
     #
+    # .EXAMPLE
+    # $hashtableClockArguments = @{
+    #     CheckerPath = $strCheckerPath
+    #     UtcNow = [DateTimeOffset]::Parse('2000-01-02T03:04:05Z')
+    #     Action = {
+    #         & $strCheckerPath
+    #     }
+    #     LocalOnly = $true
+    #     RequireLocal = $true
+    # }
+    # Invoke-AgentInstructionFixtureClock @hashtableClockArguments
+    #
+    # # Output: action output with its local clock fixed to the supplied UTC time.
+    # # Requires one exact source anchor at either supported function indentation.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -1740,7 +2369,7 @@ function Invoke-AgentInstructionFixtureClock {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261006.0
+    # Version: 1.1.20261220.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([object])]
     param(
@@ -1765,15 +2394,29 @@ $script:objMaximumCommitUtcTimestamp = $script:objValidationUtcNow.AddMinutes(5)
         ''
     }
 '@
-    $arrLines = foreach ($strAnchor in @($strInitialization, $strLocal)) {
-        $strPattern = [regex]::Escape($strAnchor.Replace("`r`n", "`n")).Replace('\n', '\r?\n')
-        $arrMatches = @([regex]::Matches($strSource, '(?m)^' + $strPattern + '\r?$'))
-        if ($arrMatches.Count -ne 1) {
-            throw 'Fixture clock requires one exact initialization and local-date anchor.'
-        }
-        # Break on the first executable statement after the complete assignment.
-        1 + [regex]::Matches($strSource.Substring(0, $arrMatches[0].Index + $arrMatches[0].Length), "`n").Count + 1
+    $strIndentedLocal = $strLocal -replace '(?m)^ {4}', '        '
+    $strInitializationPattern = [regex]::Escape(
+        $strInitialization.Replace("`r`n", "`n")).Replace('\n', '\r?\n')
+    $arrInitializationMatches = @([regex]::Matches(
+            $strSource,
+            '(?m)^' + $strInitializationPattern + '\r?$'))
+    $arrLocalMatches = foreach ($strAnchor in @($strLocal, $strIndentedLocal)) {
+        $strLocalPattern = [regex]::Escape($strAnchor.Replace("`r`n", "`n")).Replace('\n', '\r?\n')
+        [regex]::Matches($strSource, '(?m)^' + $strLocalPattern + '\r?$')
     }
+    if ($arrInitializationMatches.Count -ne 1 -or @($arrLocalMatches).Count -ne 1) {
+        throw 'Fixture clock requires one exact initialization and local-date anchor.'
+    }
+    $arrLines = @(
+        1 + [regex]::Matches(
+            $strSource.Substring(
+                0,
+                $arrInitializationMatches[0].Index + $arrInitializationMatches[0].Length),
+            "`n").Count + 1
+        1 + [regex]::Matches(
+            $strSource.Substring(0, $arrLocalMatches[0].Index + $arrLocalMatches[0].Length),
+            "`n").Count + 1
+    )
     $strTimestamp = $UtcNow.ToUniversalTime().ToString('o')
     $strDate = $UtcNow.ToUniversalTime().ToString('yyyy-MM-dd')
     $strStateName = 'hashtableFixtureClock' + [Guid]::NewGuid().ToString('N')
@@ -1863,8 +2506,10 @@ function Get-AgentFinalizationDateMutant {
     # System.String. The checked private mutant source.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -1967,8 +2612,10 @@ function Assert-AgentFinalizationDateMutationSelfTest {
     # None. Throws when construction or refusal changes.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; there are no parameters.
+    # Version: 1.0.20261222.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param()
@@ -2022,6 +2669,7 @@ function Assert-AuthorFinalizationGitFixture {
     # Installs proposed checker code in a scratch accepted B, reads candidate H
     # as Git data, and exercises new, promoted and versioned document consumers.
     # A debugger clock shim changes only the test clock, never repository bytes.
+    # Reuse the validator's verified direct Node executable for this fixture.
     #
     # .PARAMETER RepositoryRootPath
     # The repository supplying proposed code and locked Markdown dependencies.
@@ -2041,7 +2689,7 @@ function Assert-AuthorFinalizationGitFixture {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 1.2.20261222.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param([Parameter(Mandatory)][string] $RepositoryRootPath)
@@ -2059,9 +2707,11 @@ function Assert-AuthorFinalizationGitFixture {
         'agent-finalization-hooks-' + [Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($strEmptyHooks)
     $strHostPath = (Get-Process -Id $PID).Path
-    $objFixtureNodeCommand = Get-Command -Name 'node' -CommandType Application -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($null -eq $objFixtureNodeCommand) { throw 'Finalization fixture requires the trusted Node application.' }
+    $objFixtureNodeContext = Get-NodeApplicationContext
+    if ($null -eq $objFixtureNodeContext -or $objFixtureNodeContext.Path -isnot [string]) {
+        throw 'Finalization fixture requires the verified direct Node application.'
+    }
+    $strFixtureNodePath = $objFixtureNodeContext.Path
     $objFixtureUtcNow = [DateTimeOffset]::UtcNow
     $strCurrentDate = $objFixtureUtcNow.ToString('yyyy-MM-dd')
     $strPriorDate = $objFixtureUtcNow.AddDays(-1).ToString('yyyy-MM-dd')
@@ -2084,7 +2734,7 @@ function Assert-AuthorFinalizationGitFixture {
     $scriptblockFileInquiry = {
         param([string] $Path)
         if (-not [IO.Path]::IsPathRooted($Path)) { throw 'Finalization file inquiry requires an absolute path.' }
-        $objStartInfo = [Diagnostics.ProcessStartInfo]::new($objFixtureNodeCommand.Source)
+        $objStartInfo = [Diagnostics.ProcessStartInfo]::new($strFixtureNodePath)
         $objStartInfo.UseShellExecute = $false
         $objStartInfo.CreateNoWindow = $true
         $objStartInfo.RedirectStandardOutput = $true
@@ -2105,6 +2755,8 @@ function Assert-AuthorFinalizationGitFixture {
         }
         return $strRecord
     }
+    $strSnapshotIndexEntryPattern =
+        '\A(?<mode>100644|100755) (?<blob>[0-9a-f]{40}) 0\t(?<path>[^\x00]+)\z'
     $scriptblockSnapshot = {
         param([string] $Root)
         $objStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
@@ -2130,13 +2782,15 @@ function Assert-AuthorFinalizationGitFixture {
             throw 'Finalization fixture index has an unsupported count or unresolved stages.'
         }
         $setPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        $dictComponents = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $objPathComponents = [Collections.Generic.Dictionary[string, string]]::new(
+            [StringComparer]::OrdinalIgnoreCase)
         $listSnapshot = [Collections.Generic.List[object]]::new()
         $longTotalBytes = 0L
         foreach ($strEntry in $arrEntries) {
-            $objEntry = [regex]::Match($strEntry, '^(?<mode>100644|100755) (?<blob>[0-9a-f]{40}) 0\t(?<path>.+)$')
+            $objEntry = [regex]::Match($strEntry, $strSnapshotIndexEntryPattern)
             if (-not $objEntry.Success) { throw 'Finalization fixture requires stage-0 regular Git files.' }
             $strPath = $objEntry.Groups['path'].Value
+            Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $strPath
             if ([IO.Path]::IsPathRooted($strPath) -or $strPath -match '[\\:\x00-\x1f\x7f]' -or
                 $strPath -match '(?:^|/)(?:\.{1,2}|\.git|node_modules)(?:/|$)' -or
                 $strPath.Contains('//', [StringComparison]::Ordinal) -or -not $setPaths.Add($strPath) -or
@@ -2150,11 +2804,15 @@ function Assert-AuthorFinalizationGitFixture {
             foreach ($strComponent in $strPath.Split('/')) {
                 if ($strComponent -match '[. ]$') { throw 'Finalization fixture contains an aliased path component.' }
                 $strRelativeComponent = ($strRelativeComponent + '/' + $strComponent).TrimStart('/')
-                if ($dictComponents.ContainsKey($strRelativeComponent) -and
-                    $dictComponents[$strRelativeComponent] -cne $strRelativeComponent) {
+                if ($objPathComponents.ContainsKey($strRelativeComponent) -and
+                    -not [string]::Equals(
+                        $objPathComponents[$strRelativeComponent],
+                        $strRelativeComponent,
+                        [StringComparison]::Ordinal
+                    )) {
                     throw 'Finalization fixture contains a case-colliding path component.'
                 }
-                $dictComponents[$strRelativeComponent] = $strRelativeComponent
+                $objPathComponents[$strRelativeComponent] = $strRelativeComponent
                 $strComponentPath = [IO.Path]::Combine($strComponentPath, $strComponent)
                 $objItem = Get-Item -LiteralPath $strComponentPath -Force
                 if (($objItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $objItem.LinkType) {
@@ -2238,19 +2896,19 @@ function Assert-AuthorFinalizationGitFixture {
         $setSeen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($strEntry in $strEntries.TrimEnd([char]0).Split([char]0)) {
             $objEntry = [regex]::Match($strEntry,
-                '^(?<mode>100644|100755) (?:blob [0-9a-f]{40}|[0-9a-f]{40} 0)\t(?<path>.+)$')
+                '\A(?<mode>100644|100755) (?:blob [0-9a-f]{40}|[0-9a-f]{40} 0)\t(?<path>[^\x00]+)\z')
             if (-not $objEntry.Success -or -not $setSeen.Add($objEntry.Groups['path'].Value)) {
                 throw 'Finalization intended modes contain unsafe or unresolved entries.'
             }
             $strPath = $objEntry.Groups['path'].Value
-            $strExpectedMode = if ($dictExpectedModes.ContainsKey($strPath)) {
-                $dictExpectedModes[$strPath]
+            $strExpectedMode = if ($objExpectedModes.ContainsKey($strPath)) {
+                $objExpectedModes[$strPath]
             } else { '100644' }
             if ($objEntry.Groups['mode'].Value -cne $strExpectedMode) {
                 throw "Finalization intended Git mode changed: $strPath."
             }
         }
-        foreach ($strPath in $dictExpectedModes.Keys) {
+        foreach ($strPath in $objExpectedModes.Keys) {
             if (-not $setSeen.Contains($strPath)) { throw "Finalization installed path disappeared: $strPath." }
         }
     }
@@ -2436,11 +3094,84 @@ Read-FixtureClock -intDiffExitCode $Difference
             throw 'Finalization fixture source HEAD is invalid.'
         }
         & git -C $strFixtureRoot -c "core.hooksPath=$strEmptyHooks" checkout --quiet --detach $strSourceHead
-        if ($LASTEXITCODE -ne 0) { throw 'Finalization fixture source checkout failed.' }
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Finalization fixture source checkout failed.'
+        }
+        $strUnsafeSnapshotBlobOutput = & git -C $strFixtureRoot rev-parse --verify 'HEAD:STYLE_GUIDE.md'
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Finalization unsafe-path fixture blob lookup failed.'
+        }
+        $strUnsafeSnapshotBlob = ([string]$strUnsafeSnapshotBlobOutput).Trim()
+        if ($strUnsafeSnapshotBlob -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Finalization unsafe-path fixture blob is invalid.'
+        }
+        $strTrailingLineFeedPath = "docs/report.txt`n"
+        $strTrailingLineFeedEntry =
+            "100644 $strUnsafeSnapshotBlob 0`t$strTrailingLineFeedPath"
+        $objTrailingLineFeedMatch = [regex]::Match(
+            $strTrailingLineFeedEntry, $strSnapshotIndexEntryPattern)
+        if (-not $objTrailingLineFeedMatch.Success -or
+            $objTrailingLineFeedMatch.Groups['path'].Value -cne $strTrailingLineFeedPath) {
+            throw 'Finalization Git path parser changed the original trailing line feed.'
+        }
+        $strEscapedTrailingLineFeedPath = ConvertTo-Json `
+            -InputObject $strTrailingLineFeedPath -Compress
+        $boolTrailingLineFeedRejected = $false
+        try {
+            Assert-WindowsSafeRepositoryRelativePath `
+                -RepositoryRelativePath $objTrailingLineFeedMatch.Groups['path'].Value
+        } catch {
+            if (-not $_.Exception.Message.Contains(
+                    $strEscapedTrailingLineFeedPath, [StringComparison]::Ordinal) -or
+                -not $_.Exception.Message.Contains('is unsafe', [StringComparison]::Ordinal)) {
+                throw
+            }
+            $boolTrailingLineFeedRejected = $true
+        }
+        if (-not $boolTrailingLineFeedRejected) {
+            throw 'Finalization Git path validation accepted an original trailing line feed.'
+        }
+        $strUnsafeSnapshotPath = 'docs/NUL .txt'
+        $arrUnsafeSnapshotIndexArguments = @('-C', $strFixtureRoot)
+        if ($IsWindows) {
+            $arrUnsafeSnapshotIndexArguments += @('-c', 'core.protectNTFS=false')
+        }
+        $arrUnsafeSnapshotIndexArguments += @(
+            'update-index',
+            '--add',
+            '--cacheinfo',
+            "100644,$strUnsafeSnapshotBlob,$strUnsafeSnapshotPath"
+        )
+        & git @arrUnsafeSnapshotIndexArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Finalization unsafe-path fixture index setup failed.'
+        }
+        $boolUnsafeSnapshotPathRejected = $false
+        $strEscapedUnsafeSnapshotPath = ConvertTo-Json `
+            -InputObject $strUnsafeSnapshotPath -Compress
+        try {
+            $null = & $scriptblockSnapshot $strFixtureRoot
+        } catch {
+            if (-not $_.Exception.Message.Contains(
+                    $strEscapedUnsafeSnapshotPath, [StringComparison]::Ordinal) -or
+                -not $_.Exception.Message.Contains('is unsafe', [StringComparison]::Ordinal)) {
+                throw
+            }
+            $boolUnsafeSnapshotPathRejected = $true
+        }
+        if (-not $boolUnsafeSnapshotPathRejected) {
+            throw 'Finalization snapshot accepted an unsafe original Git path.'
+        }
+        & git -C $strFixtureRoot read-tree --reset $strSourceHead
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Finalization unsafe-path fixture index cleanup failed.'
+        }
         $arrSourceSnapshot = @(& $scriptblockSnapshot $RepositoryRootPath)
         $strSourceIdentity = & $scriptblockSnapshotIdentity $arrSourceSnapshot
-        $dictExpectedModes = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
-        foreach ($objSourceInput in $arrSourceSnapshot) { $dictExpectedModes.Add($objSourceInput.Path, $objSourceInput.Mode) }
+        $objExpectedModes = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+        foreach ($objSourceInput in $arrSourceSnapshot) {
+            $objExpectedModes.Add($objSourceInput.Path, $objSourceInput.Mode)
+        }
         $arrCloneSnapshot = @(& $scriptblockSnapshot $strFixtureRoot)
         foreach ($objCloneInput in $arrCloneSnapshot) {
             if ($arrSourceSnapshot.Path -cnotcontains $objCloneInput.Path) {
@@ -3291,7 +4022,7 @@ function Assert-GitRevisionTextSelfTest {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; there are no parameters.
-    # Version: 1.0.20261003.0
+    # Version: 1.0.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param()
@@ -3419,7 +4150,87 @@ function Assert-GitRevisionTextSelfTest {
         foreach ($objRecordCase in $arrRecordCases) {
             & {
                 function Read-BoundedProcessData {
-                    param($Process, $MaximumBytes, $TimeoutMilliseconds, $DisplayName)
+                    # .SYNOPSIS
+                    # Runs a bounded process fixture through the real reader.
+                    #
+                    # .DESCRIPTION
+                    # Replaces Process.StartInfo.FileName and its complete
+                    # ArgumentList with the current fixture command, then calls
+                    # the production reader. It replaces caller settings
+                    # instead of merging them. A wrapper or production preflight
+                    # error before the reader's protected run leaves Process
+                    # undisposed and caller-owned. The reader disposes Process
+                    # after the protected run, so a later call needs a new one.
+                    #
+                    # .PARAMETER Process
+                    # Caller-owned process instance to configure for this fixture.
+                    #
+                    # .PARAMETER MaximumBytes
+                    # Maximum output size accepted by the production reader.
+                    #
+                    # .PARAMETER TimeoutMilliseconds
+                    # Maximum elapsed time accepted by the production reader.
+                    #
+                    # .PARAMETER DisplayName
+                    # Trusted label supplied to the production reader.
+                    #
+                    # .EXAMPLE
+                    # $hashtableArguments = @{
+                    #     Process = $objProcess
+                    #     MaximumBytes = 91
+                    #     TimeoutMilliseconds = 10000
+                    #     DisplayName = 'probe'
+                    # }
+                    # $objResult = Read-BoundedProcessData @hashtableArguments
+                    #
+                    # # $objResult contains the fixture bytes and child exit code.
+                    #
+                    # .EXAMPLE
+                    # $hashtableFirstArguments = @{
+                    #     Process = $objFirstProcess
+                    #     MaximumBytes = 91
+                    #     TimeoutMilliseconds = 10000
+                    #     DisplayName = 'first probe'
+                    # }
+                    # $objFirstResult = Read-BoundedProcessData @hashtableFirstArguments
+                    # $hashtableNextArguments = @{
+                    #     Process = $objNextProcess
+                    #     MaximumBytes = 91
+                    #     TimeoutMilliseconds = 10000
+                    #     DisplayName = 'next probe'
+                    # }
+                    # $objNextResult = Read-BoundedProcessData @hashtableNextArguments
+                    #
+                    # # Repeated calls use separate process instances.
+                    #
+                    # .INPUTS
+                    # None. This function does not accept pipeline input.
+                    #
+                    # .OUTPUTS
+                    # [pscustomobject]. One result with Bytes and ExitCode properties.
+                    #
+                    # .NOTES
+                    # PRIVATE/INTERNAL HELPER - This function is not part of the
+                    # public API surface. Parameters, return shape, and positional
+                    # contract may change without notice.
+                    #
+                    # This function supports positional parameters
+                    # (internal-caller contract only; subject to change):
+                    #
+                    #   Position 0: Process
+                    #   Position 1: MaximumBytes
+                    #   Position 2: TimeoutMilliseconds
+                    #   Position 3: DisplayName
+                    #
+                    # Version: 1.0.20261222.0
+                    [CmdletBinding()]
+                    [OutputType([pscustomobject])]
+                    param(
+                        [Parameter(Mandatory)][Diagnostics.Process] $Process,
+                        [Parameter(Mandatory)][ValidateRange(1, 2147483646)][int] $MaximumBytes,
+                        [Parameter(Mandatory)][ValidateRange(1, 60000)][int] $TimeoutMilliseconds,
+                        [Parameter(Mandatory)][string] $DisplayName
+                    )
                     $arrArguments = @($Process.StartInfo.ArgumentList)
                     $boolTree = $arrArguments -ccontains 'ls-tree'
                     if ($boolTree -and ($arrArguments[0] -cne '--literal-pathspecs' -or
@@ -3470,8 +4281,8 @@ function Assert-PublishedBaselineCapacitySelfTest {
     # Separates current instruction capacity from complete historical metadata.
     #
     # .DESCRIPTION
-    # Uses real regular Git blobs for both parent callers and exact bound,
-    # path, mode, encoding and metadata-version negative controls.
+    # Uses real Git commits to compare local HEAD and explicit PR-base contexts.
+    # Checks revision transitions, invalid baselines and existing reader bounds.
     #
     # .PARAMETER MaximumMetadataUtcDate
     # The trusted current date used in the metadata transition fixture.
@@ -3479,7 +4290,15 @@ function Assert-PublishedBaselineCapacitySelfTest {
     # .EXAMPLE
     # Assert-PublishedBaselineCapacitySelfTest -MaximumMetadataUtcDate '2026-10-04'
     #
-    # # Throws if historical compatibility weakens current admission.
+    # # Output: none when all baseline and metadata controls pass.
+    # # Uses the supplied date as the trusted finalization date.
+    #
+    # .EXAMPLE
+    # $hashtableArguments = @{ MaximumMetadataUtcDate = $strMaximumMetadataUtcDate }
+    # Assert-PublishedBaselineCapacitySelfTest @hashtableArguments
+    #
+    # # Output: none when local and PR-base transitions pass.
+    # # Throws if a baseline or metadata control fails.
     #
     # .INPUTS
     # None. No pipeline input.
@@ -3489,8 +4308,9 @@ function Assert-PublishedBaselineCapacitySelfTest {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
-    # Positional parameters are disabled; callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Parameters, return shape, and positional contract may change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.2.20261221.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param([Parameter(Mandatory)][string] $MaximumMetadataUtcDate)
@@ -3498,17 +4318,25 @@ function Assert-PublishedBaselineCapacitySelfTest {
     $strTempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
     $strFixtureRoot = [IO.Path]::Combine($strTempRoot, 'agent-parent-capacity-' + [Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($strFixtureRoot)
+    Write-Verbose 'Testing local PR-base metadata in an isolated temporary Git repository.'
     $strEmptyHooks = [IO.Path]::Combine($strFixtureRoot, 'empty-hooks')
     [void][IO.Directory]::CreateDirectory($strEmptyHooks)
-    $strHeader = "# Historical instructions`n`n**Version:** 1.7.20261001.0`n`n## Metadata`n`n- **Status:** Active`n- **Owner:** Fixture`n- **Last Updated:** 2026-10-01`n- **Scope:** Parent comparison.`n`n## Procedure`n`n"
+    $strHeader = "# Historical instructions`n`n**Version:** 1.7.20261001.0`n`n## Metadata`n`n" +
+        "- **Status:** Active`n- **Owner:** Fixture`n- **Last Updated:** 2026-10-01`n" +
+        "- **Scope:** Parent comparison.`n`n## Procedure`n`n"
     $strParent = $strHeader + ('x' * (65536 - [Text.Encoding]::UTF8.GetByteCount($strHeader)))
+    $strAgentsZeroWidthLookalikePath = 'AGENTS' + [char]0x200B + '.md'
     try {
         & git -C $strFixtureRoot -c "init.templateDir=$strEmptyHooks" init --quiet
         if ($LASTEXITCODE -ne 0) {
             throw 'Parent capacity fixture initialization failed.'
         }
-        foreach ($strPath in @('AGENTS.md', 'OTHER.md')) {
-            [IO.File]::WriteAllText([IO.Path]::Combine($strFixtureRoot, $strPath), $strParent, [Text.UTF8Encoding]::new($false))
+        foreach ($strPath in @('AGENTS.md', 'OTHER.md', $strAgentsZeroWidthLookalikePath)) {
+            [IO.File]::WriteAllText(
+                [IO.Path]::Combine($strFixtureRoot, $strPath),
+                $strParent,
+                [Text.UTF8Encoding]::new($false)
+            )
         }
         & git -C $strFixtureRoot -c core.autocrlf=false add --all
         if ($LASTEXITCODE -ne 0) {
@@ -3522,8 +4350,15 @@ function Assert-PublishedBaselineCapacitySelfTest {
         if ($LASTEXITCODE -ne 0) {
             throw 'Case-variant parent fixture indexing failed.'
         }
-        & git -C $strFixtureRoot -c user.name=Fixture -c user.email=fixture@example.invalid `
-            -c commit.gpgsign=false -c "core.hooksPath=$strEmptyHooks" commit --quiet --no-gpg-sign --message=parent
+        $arrParentCapacityCommitArguments = @(
+            '-C', $strFixtureRoot,
+            '-c', 'user.name=Fixture',
+            '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false',
+            '-c', "core.hooksPath=$strEmptyHooks",
+            'commit', '--quiet', '--no-gpg-sign', '--message=parent'
+        )
+        & git @arrParentCapacityCommitArguments
         if ($LASTEXITCODE -ne 0) {
             throw 'Parent capacity fixture commit failed.'
         }
@@ -3532,6 +4367,134 @@ function Assert-PublishedBaselineCapacitySelfTest {
             throw 'Parent capacity revision lookup failed.'
         }
         $strRevision = $strRevision.Trim()
+        $strLocalBaseVariableName = 'AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION'
+        $arrProcessVariableNames = @(
+            $strLocalBaseVariableName, 'CI', 'GITHUB_ACTIONS', 'GIT_NO_REPLACE_OBJECTS'
+        )
+        $hashtableOriginalEnvironment = @{}
+        foreach ($strVariableName in $arrProcessVariableNames) {
+            $strOriginalEnvironmentValue = [Environment]::GetEnvironmentVariable(
+                $strVariableName, 'Process')
+            $hashtableOriginalEnvironment[$strVariableName] = [pscustomobject]@{
+                IsPresent = $null -ne $strOriginalEnvironmentValue
+                Value = $strOriginalEnvironmentValue
+            }
+        }
+        try {
+            foreach ($strCIMarker in @('CI', 'GITHUB_ACTIONS')) {
+                [Environment]::SetEnvironmentVariable(
+                    $strCIMarker,
+                    [System.Management.Automation.Language.NullString]::Value,
+                    'Process')
+            }
+            [Environment]::SetEnvironmentVariable(
+                $strLocalBaseVariableName,
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+            if ($null -ne [Environment]::GetEnvironmentVariable(
+                    $strLocalBaseVariableName, 'Process')) {
+                throw 'The local PR-base process variable could not be unset.'
+            }
+            $strUnsetEnvironmentBase = Get-LocalPullRequestBaseRevisionFromEnvironment `
+                -RepositoryRootPath $strFixtureRoot `
+                -SelfTest $true `
+                -HasOtherMode $false
+            if (-not [string]::IsNullOrEmpty($strUnsetEnvironmentBase)) {
+                throw 'An unset local PR-base process variable did not select local HEAD.'
+            }
+            [Environment]::SetEnvironmentVariable(
+                $strLocalBaseVariableName, $strRevision, 'Process')
+            [Environment]::SetEnvironmentVariable('GIT_NO_REPLACE_OBJECTS', 'caller-value', 'Process')
+            $strEnvironmentSelectedBase = Get-LocalPullRequestBaseRevisionFromEnvironment `
+                -RepositoryRootPath $strFixtureRoot -SelfTest $true -HasOtherMode $false
+            if ($strEnvironmentSelectedBase -cne $strRevision -or
+                [Environment]::GetEnvironmentVariable('GIT_NO_REPLACE_OBJECTS', 'Process') -cne 'caller-value') {
+                throw 'The process environment did not preserve an eligible PR base or caller Git setting.'
+            }
+            [Environment]::SetEnvironmentVariable($strLocalBaseVariableName, '', 'Process')
+            $boolEmptyOverrideRejected = $false
+            $strEmptyOverrideReadback = [Environment]::GetEnvironmentVariable(
+                $strLocalBaseVariableName, 'Process')
+            if ($null -ne $strEmptyOverrideReadback -and $strEmptyOverrideReadback.Length -eq 0) {
+                try {
+                    $null = Get-LocalPullRequestBaseRevisionFromEnvironment `
+                        -RepositoryRootPath $strFixtureRoot -SelfTest $true -HasOtherMode $false
+                } catch {
+                    if ($_.Exception.Message -notmatch 'must not be empty') {
+                        throw
+                    }
+                    $boolEmptyOverrideRejected = $true
+                }
+            } else {
+                $hashtableEmptyOverrideArguments = @{
+                    RepositoryRootPath = $strFixtureRoot
+                    Revision = ''
+                    RevisionIsPresent = $true
+                    SelfTest = $true
+                    HasOtherMode = $false
+                    IsCIEnvironment = $false
+                }
+                try {
+                    $null = Resolve-LocalPullRequestBaseRevision @hashtableEmptyOverrideArguments
+                } catch {
+                    if ($_.Exception.Message -notmatch 'must not be empty') {
+                        throw
+                    }
+                    $boolEmptyOverrideRejected = $true
+                }
+            }
+            if (-not $boolEmptyOverrideRejected) {
+                throw 'A present empty local PR-base value was accepted as unset.'
+            }
+            foreach ($strCIMarker in @('CI', 'GITHUB_ACTIONS')) {
+                [Environment]::SetEnvironmentVariable($strLocalBaseVariableName, $strRevision, 'Process')
+                [Environment]::SetEnvironmentVariable($strCIMarker, '', 'Process')
+                $strEmptyCIMarkerReadback = [Environment]::GetEnvironmentVariable($strCIMarker, 'Process')
+                if ($null -ne $strEmptyCIMarkerReadback -and $strEmptyCIMarkerReadback.Length -eq 0) {
+                    $boolEmptyCIMarkerRejected = $false
+                    try {
+                        $null = Get-LocalPullRequestBaseRevisionFromEnvironment `
+                            -RepositoryRootPath $strFixtureRoot -SelfTest $true -HasOtherMode $false
+                    } catch {
+                        if ($_.Exception.Message -notmatch 'only to a local SelfTest outside CI') {
+                            throw
+                        }
+                        $boolEmptyCIMarkerRejected = $true
+                    }
+                    if (-not $boolEmptyCIMarkerRejected) {
+                        throw "A present empty CI marker was ignored: $strCIMarker"
+                    }
+                }
+                [Environment]::SetEnvironmentVariable($strCIMarker, '1', 'Process')
+                $boolCIMarkerRejected = $false
+                try {
+                    $null = Get-LocalPullRequestBaseRevisionFromEnvironment `
+                        -RepositoryRootPath $strFixtureRoot -SelfTest $true -HasOtherMode $false
+                } catch {
+                    if ($_.Exception.Message -notmatch 'only to a local SelfTest outside CI') {
+                        throw
+                    }
+                    $boolCIMarkerRejected = $true
+                }
+                if (-not $boolCIMarkerRejected) {
+                    throw "A present CI marker was ignored: $strCIMarker"
+                }
+                [Environment]::SetEnvironmentVariable(
+                    $strCIMarker,
+                    [System.Management.Automation.Language.NullString]::Value,
+                    'Process')
+            }
+        } finally {
+            foreach ($strVariableName in $arrProcessVariableNames) {
+                $objOriginalVariable = $hashtableOriginalEnvironment[$strVariableName]
+                $strRestoreValue = if ($objOriginalVariable.IsPresent) {
+                    $objOriginalVariable.Value
+                } else {
+                    [System.Management.Automation.Language.NullString]::Value
+                }
+                [Environment]::SetEnvironmentVariable($strVariableName, $strRestoreValue, 'Process')
+            }
+        }
         $strCurrent = $strHeader.Replace('2026-10-01', $MaximumMetadataUtcDate).Replace('20261001', $MaximumMetadataUtcDate.Replace('-', '')) + "Current procedure.`n"
         [IO.File]::WriteAllText([IO.Path]::Combine($strFixtureRoot, 'AGENTS.md'), $strCurrent, [Text.UTF8Encoding]::new($false))
         $strExplicitParent = Read-PublishedBaselineDocumentText -RepositoryRootPath $strFixtureRoot `
@@ -3554,14 +4517,743 @@ function Assert-PublishedBaselineCapacitySelfTest {
                 @{ Current = $strCurrent.Replace('1.7.', '0.7.'); Parent = $strExplicitParent },
                 @{ Current = $strCurrent; Parent = $strExplicitParent.Replace('2026-10-01', 'invalid-date') }
             )) {
-            if (@(Get-PublishedEndpointMetadataFailure -Name 'AGENTS.md' -CurrentContent $objCase.Current `
-                        -ParentContent $objCase.Parent -ExpectedUtcDate $MaximumMetadataUtcDate -IsNewDocumentTransition $false).Count -eq 0) {
+            $hashtableParentMetadataArguments = @{
+                Name = 'AGENTS.md'
+                CurrentContent = $objCase.Current
+                ParentContent = $objCase.Parent
+                ExpectedUtcDate = $MaximumMetadataUtcDate
+                IsNewDocumentTransition = $false
+            }
+            $arrParentMetadataFailures = @(
+                Get-PublishedEndpointMetadataFailure @hashtableParentMetadataArguments
+            )
+            if ($arrParentMetadataFailures.Count -eq 0) {
                 throw 'Historical compatibility discarded a real parent metadata failure.'
+            }
+        }
+        $hashtableEmptyPullRequestBaseArguments = @{
+            RepositoryRootPath = $strFixtureRoot
+            Revision = ''
+            RevisionIsPresent = $false
+            SelfTest = $false
+            HasOtherMode = $false
+            IsCIEnvironment = $false
+        }
+        $strEmptyPullRequestBaseRevision =
+            Resolve-LocalPullRequestBaseRevision @hashtableEmptyPullRequestBaseArguments
+        if (-not [string]::Equals(
+                $strEmptyPullRequestBaseRevision, '', [StringComparison]::Ordinal)) {
+            throw 'An unset local PR-base revision did not preserve the default baseline.'
+        }
+        $hashtableValidPullRequestBaseArguments = @{
+            RepositoryRootPath = $strFixtureRoot
+            Revision = $strRevision
+            SelfTest = $true
+            HasOtherMode = $false
+            IsCIEnvironment = $false
+        }
+        $strResolvedPullRequestBaseRevision =
+            Resolve-LocalPullRequestBaseRevision @hashtableValidPullRequestBaseArguments
+        if (-not [string]::Equals(
+                $strResolvedPullRequestBaseRevision, $strRevision, [StringComparison]::Ordinal)) {
+            throw 'A valid local PR-base revision was not preserved exactly.'
+        }
+        & git -C $strFixtureRoot update-index --force-remove -- agents.md
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Case-variant parent fixture cleanup failed before task-branch commits.'
+        }
+        $strTaskBranchDraft = $strCurrent.Replace('Current procedure.', 'Earlier unmerged draft.')
+        [IO.File]::WriteAllText(
+            [IO.Path]::Combine($strFixtureRoot, 'AGENTS.md'),
+            $strTaskBranchDraft,
+            [Text.UTF8Encoding]::new($false)
+        )
+        & git -C $strFixtureRoot -c core.autocrlf=false add -- AGENTS.md
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Task-branch draft fixture indexing failed.'
+        }
+        $arrDraftCommitArguments = @(
+            '-C', $strFixtureRoot,
+            '-c', 'user.name=Fixture',
+            '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false',
+            '-c', "core.hooksPath=$strEmptyHooks",
+            'commit', '--quiet', '--no-gpg-sign', '--message=draft'
+        )
+        & git @arrDraftCommitArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Task-branch draft fixture commit failed.'
+        }
+        $strTaskHeadRevision = ([string](& git -C $strFixtureRoot rev-parse HEAD)).Trim()
+        if ($LASTEXITCODE -ne 0 -or $strTaskHeadRevision -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Task-branch draft fixture revision lookup failed.'
+        }
+        [IO.File]::WriteAllText(
+            [IO.Path]::Combine($strFixtureRoot, 'AGENTS.md'),
+            $strCurrent,
+            [Text.UTF8Encoding]::new($false)
+        )
+        $strNewDocumentRelativePath = 'docs/new-versioned.md'
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($strFixtureRoot, 'docs'))
+        $strNewVersionedDocument = "# New versioned fixture`n`n**Version:** " +
+            "1.0.$($MaximumMetadataUtcDate.Replace('-', '')).0`n`n## Metadata`n`n" +
+            "- **Status:** Active`n- **Owner:** Fixture Maintainers`n" +
+            "- **Last Updated:** $MaximumMetadataUtcDate`n- **Scope:** PR-base transition.`n`n" +
+            "## Procedure`n`nFollow the current procedure.`n"
+        [IO.File]::WriteAllText(
+            [IO.Path]::Combine($strFixtureRoot, $strNewDocumentRelativePath),
+            $strNewVersionedDocument,
+            [Text.UTF8Encoding]::new($false)
+        )
+        & git -C $strFixtureRoot -c core.autocrlf=false add -- $strNewDocumentRelativePath
+        if ($LASTEXITCODE -ne 0) {
+            throw 'New-document PR-base fixture indexing failed.'
+        }
+        $arrStagedPaths = @(Read-GitStagedInputPath -RepositoryRootPath $strFixtureRoot -MaximumBytes 32768)
+        $setExactStagedPathNames = [Collections.Generic.HashSet[string]]::new(
+            [string[]]$arrStagedPaths,
+            [StringComparer]::Ordinal
+        )
+        if (-not $setExactStagedPathNames.Contains($strNewDocumentRelativePath)) {
+            throw 'The staged PR-base fixture path was not discovered.'
+        }
+        $arrNewDocumentCommitArguments = @(
+            '-C', $strFixtureRoot,
+            '-c', 'user.name=Fixture',
+            '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false',
+            '-c', "core.hooksPath=$strEmptyHooks",
+            'commit', '--quiet', '--no-gpg-sign', '--message=new-document'
+        )
+        & git @arrNewDocumentCommitArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw 'New-document task-branch fixture commit failed.'
+        }
+        $strTaskHeadRevision = ([string](& git -C $strFixtureRoot rev-parse HEAD)).Trim()
+        if ($LASTEXITCODE -ne 0 -or $strTaskHeadRevision -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'New-document task-branch fixture revision lookup failed.'
+        }
+        $hashtablePullRequestBaseDocumentArguments = @{
+            RepositoryRootPath = $strFixtureRoot
+            RepositoryRelativePath = 'AGENTS.md'
+            MaximumBytes = 32768
+            BaselineRevision = $strRevision
+        }
+        $scriptblockPullRequestBaseDocumentContext = {
+            Get-PublishedBaselineDocumentContext @hashtablePullRequestBaseDocumentArguments
+        }
+        $hashtablePullRequestBaseClockArguments = @{
+            CheckerPath = $strCheckerPath
+            UtcNow = [DateTimeOffset]::Parse($MaximumMetadataUtcDate + 'T00:00:00Z')
+            LocalOnly = $true
+            RequireLocal = $true
+            Action = $scriptblockPullRequestBaseDocumentContext
+        }
+        $objExplicitPullRequestBaseContext =
+            Invoke-AgentInstructionFixtureClock @hashtablePullRequestBaseClockArguments
+        $hashtableTaskHeadDocumentArguments = @{
+            RepositoryRootPath = $strFixtureRoot
+            RepositoryRelativePath = 'AGENTS.md'
+            MaximumBytes = 32768
+        }
+        $scriptblockTaskHeadDocumentContext = {
+            Get-PublishedBaselineDocumentContext @hashtableTaskHeadDocumentArguments
+        }
+        $hashtableTaskHeadClockArguments = @{
+            CheckerPath = $strCheckerPath
+            UtcNow = [DateTimeOffset]::Parse($MaximumMetadataUtcDate + 'T00:00:00Z')
+            LocalOnly = $true
+            RequireLocal = $true
+            Action = $scriptblockTaskHeadDocumentContext
+        }
+        $objTaskHeadContext = Invoke-AgentInstructionFixtureClock @hashtableTaskHeadClockArguments
+        if (-not [string]::Equals(
+                $objExplicitPullRequestBaseContext.ParentRevision, $strRevision, [StringComparison]::Ordinal) -or
+            -not [string]::Equals(
+                $objExplicitPullRequestBaseContext.ParentContent, $strParent, [StringComparison]::Ordinal) -or
+            -not $objExplicitPullRequestBaseContext.IsWorktreeTransition -or
+            -not [string]::Equals(
+                $objExplicitPullRequestBaseContext.ExpectedUtcDate,
+                $MaximumMetadataUtcDate,
+                [StringComparison]::Ordinal) -or
+            -not [string]::Equals(
+                $objTaskHeadContext.ParentRevision, 'HEAD', [StringComparison]::Ordinal) -or
+            -not [string]::Equals(
+                $objTaskHeadContext.ParentContent, $strTaskBranchDraft, [StringComparison]::Ordinal)) {
+            throw 'Local PR-base selection did not separate the explicit base from task-branch HEAD.'
+        }
+        $hashtablePullRequestBaseMetadataArguments = @{
+            Name = 'AGENTS.md'
+            CurrentContent = $strCurrent
+            ParentContent = $objExplicitPullRequestBaseContext.ParentContent
+            ExpectedUtcDate = $MaximumMetadataUtcDate
+            IsNewDocumentTransition = $false
+        }
+        $arrPullRequestBaseMetadataFailures = @(
+            Get-PublishedEndpointMetadataFailure @hashtablePullRequestBaseMetadataArguments
+        )
+        if ($arrPullRequestBaseMetadataFailures.Count -ne 0) {
+            throw 'A date-reset revision valid against the explicit PR base was rejected.'
+        }
+        $strNonzeroDateResetRevision = [regex]::Replace(
+            $strCurrent, '(?m)(^\*\*Version:\*\* [0-9]+\.[0-9]+\.[0-9]{8})\.0$', '$1.1')
+        $hashtableNonzeroDateResetArguments = @{
+            Name = 'AGENTS.md'
+            CurrentContent = $strNonzeroDateResetRevision
+            ParentContent = $objExplicitPullRequestBaseContext.ParentContent
+            ExpectedUtcDate = $MaximumMetadataUtcDate
+            IsNewDocumentTransition = $false
+        }
+        $arrNonzeroDateResetFailures = @(
+            Get-PublishedEndpointMetadataFailure @hashtableNonzeroDateResetArguments
+        )
+        if (-not ($arrNonzeroDateResetFailures -match 'Version revision must be exactly 0')) {
+            throw 'A nonzero revision after a PR-base date change did not fail closed.'
+        }
+        $hashtableNewDocumentContextArguments = @{
+            RepositoryRootPath = $strFixtureRoot
+            RepositoryRelativePath = $strNewDocumentRelativePath
+            MaximumBytes = 32768
+            BaselineRevision = $strRevision
+        }
+        $objNewDocumentContext = Get-PublishedBaselineDocumentContext @hashtableNewDocumentContextArguments
+        if ($null -ne $objNewDocumentContext.ParentContent -or
+            -not $objNewDocumentContext.IsWorktreeTransition -or
+            -not [string]::Equals(
+                $objNewDocumentContext.ParentRevision, $strRevision, [StringComparison]::Ordinal)) {
+            throw 'A task-branch document absent from the explicit PR base had an unexpected parent.'
+        }
+        $hashtableNewDocumentMetadataArguments = @{
+            Name = $strNewDocumentRelativePath
+            CurrentContent = $strNewVersionedDocument
+            ParentContent = $objNewDocumentContext.ParentContent
+            ExpectedUtcDate = $MaximumMetadataUtcDate
+            IsNewDocumentTransition = $true
+        }
+        if (@(Get-PublishedEndpointMetadataFailure @hashtableNewDocumentMetadataArguments).Count -ne 0) {
+            throw 'A baseline-absent new document with revision zero was rejected.'
+        }
+        $strNonzeroNewDocumentRevision = $strNewVersionedDocument.Replace(
+            "**Version:** 1.0.$($MaximumMetadataUtcDate.Replace('-', '')).0",
+            "**Version:** 1.0.$($MaximumMetadataUtcDate.Replace('-', '')).1"
+        )
+        $hashtableNonzeroNewDocumentArguments = @{
+            Name = $strNewDocumentRelativePath
+            CurrentContent = $strNonzeroNewDocumentRevision
+            ParentContent = $objNewDocumentContext.ParentContent
+            ExpectedUtcDate = $MaximumMetadataUtcDate
+            IsNewDocumentTransition = $true
+        }
+        if (-not (@(Get-PublishedEndpointMetadataFailure @hashtableNonzeroNewDocumentArguments) -match
+                'Version revision must be exactly 0 when no published baseline exists')) {
+            throw 'A baseline-absent new document with a nonzero revision did not fail closed.'
+        }
+        $strTaskHeadTree = ([string](& git -C $strFixtureRoot rev-parse 'HEAD^{tree}')).Trim()
+        if ($LASTEXITCODE -ne 0 -or $strTaskHeadTree -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Unrelated-commit fixture tree lookup failed.'
+        }
+        $arrUnrelatedCommitArguments = @(
+            '-C', $strFixtureRoot,
+            '-c', 'user.name=Fixture',
+            '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false',
+            'commit-tree', $strTaskHeadTree, '-m', 'unrelated'
+        )
+        $strUnrelatedRevision = ([string](& git @arrUnrelatedCommitArguments)).Trim()
+        if ($LASTEXITCODE -ne 0 -or $strUnrelatedRevision -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Unrelated-commit fixture creation failed.'
+        }
+        Write-Verbose 'Testing staged Git input against a temporary blob replacement.'
+        $strStagedProbePath = 'docs/staged-probe.md'
+        $strStagedProbeFullPath = [IO.Path]::Combine($strFixtureRoot, 'docs', 'staged-probe.md')
+        $strReplacementProbeFullPath = [IO.Path]::Combine($strFixtureRoot, 'replacement-probe.md')
+        $strStagedProbeContent = "Staged source content.`n"
+        $strReplacementProbeContent = "Replacement content.`n"
+        $strPriorStagedGitNoReplace = [Environment]::GetEnvironmentVariable(
+            'GIT_NO_REPLACE_OBJECTS', 'Process')
+        $strStagedBlobId = $null
+        $boolStagedReplacementCreated = $false
+        $boolStagedProbeIndexed = $false
+        try {
+            [Environment]::SetEnvironmentVariable(
+                'GIT_NO_REPLACE_OBJECTS',
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+            [IO.File]::WriteAllText(
+                $strStagedProbeFullPath,
+                $strStagedProbeContent,
+                [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText(
+                $strReplacementProbeFullPath,
+                $strReplacementProbeContent,
+                [Text.UTF8Encoding]::new($false))
+            & git -C $strFixtureRoot -c core.autocrlf=false add -- $strStagedProbePath
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Staged replacement fixture indexing failed.'
+            }
+            $boolStagedProbeIndexed = $true
+            $strStagedBlobId = Get-GitRegularFileBlobId -RepositoryRootPath $strFixtureRoot `
+                -RepositoryRelativePath $strStagedProbePath
+            $strReplacementBlobId = ([string](& git -C $strFixtureRoot hash-object -w -- `
+                    $strReplacementProbeFullPath)).Trim()
+            if ($LASTEXITCODE -ne 0 -or $strStagedBlobId -cnotmatch '\A[0-9a-f]{40}\z' -or
+                $strReplacementBlobId -cnotmatch '\A[0-9a-f]{40}\z') {
+                throw 'Staged replacement fixture blob identities were invalid.'
+            }
+            $null = & git -C $strFixtureRoot replace $strStagedBlobId $strReplacementBlobId
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Staged replacement fixture reference creation failed.'
+            }
+            $boolStagedReplacementCreated = $true
+            $strUnprotectedStagedContent = [string](& git -C $strFixtureRoot `
+                    cat-file blob $strStagedBlobId)
+            if ($LASTEXITCODE -ne 0 -or -not $strUnprotectedStagedContent.Contains(
+                    'Replacement content.', [StringComparison]::Ordinal)) {
+                throw 'The staged replacement fixture did not expose replacement content.'
+            }
+            $arrStagedReplacementPaths = @(Read-GitStagedInputPath `
+                -RepositoryRootPath $strFixtureRoot -MaximumBytes 32768)
+            $setExactReplacementPathNames = [Collections.Generic.HashSet[string]]::new(
+                [string[]]$arrStagedReplacementPaths,
+                [StringComparer]::Ordinal
+            )
+            if (-not $setExactReplacementPathNames.Contains($strStagedProbePath)) {
+                throw 'Staged replacement input discovery omitted the fixture path.'
+            }
+            $arrStagedReplacementBytes = Read-RepositoryInputData `
+                -Path $strStagedProbeFullPath `
+                -RepositoryRootPath $strFixtureRoot `
+                -RepositoryRelativePath $strStagedProbePath `
+                -DisplayName 'staged replacement fixture' `
+                -MaximumBytes 32768 `
+                -RequireIndexContentMatch
+            $strProtectedStagedContent = ConvertFrom-StrictUtf8Data `
+                -Bytes $arrStagedReplacementBytes -DisplayName 'staged replacement fixture'
+            if (-not [string]::Equals(
+                    $strProtectedStagedContent,
+                    $strStagedProbeContent,
+                    [StringComparison]::Ordinal)) {
+                throw 'A Git replacement ref altered staged validator input.'
+            }
+        } finally {
+            try {
+                if ($boolStagedReplacementCreated) {
+                    $null = & git -C $strFixtureRoot replace -d $strStagedBlobId
+                    if ($LASTEXITCODE -ne 0) {
+                        throw 'Staged replacement fixture reference cleanup failed.'
+                    }
+                }
+                if ($boolStagedProbeIndexed) {
+                    & git -C $strFixtureRoot update-index --force-remove -- $strStagedProbePath
+                    if ($LASTEXITCODE -ne 0) {
+                        throw 'Staged replacement fixture index cleanup failed.'
+                    }
+                }
+                foreach ($strTemporaryPath in @($strStagedProbeFullPath, $strReplacementProbeFullPath)) {
+                    if ([IO.File]::Exists($strTemporaryPath)) {
+                        [IO.File]::Delete($strTemporaryPath)
+                    }
+                }
+            } finally {
+                $strStagedGitNoReplaceRestoreValue = if ($null -eq $strPriorStagedGitNoReplace) {
+                    [System.Management.Automation.Language.NullString]::Value
+                } else {
+                    $strPriorStagedGitNoReplace
+                }
+                [Environment]::SetEnvironmentVariable(
+                    'GIT_NO_REPLACE_OBJECTS', $strStagedGitNoReplaceRestoreValue, 'Process')
+            }
+        }
+        $boolBaseReplacementCreated = $false
+        $boolHeadReplacementCreated = $false
+        $null = & git -C $strFixtureRoot replace $strRevision $strUnrelatedRevision
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Git replacement-ref fixture creation failed.'
+        }
+        $boolBaseReplacementCreated = $true
+        $strGitNoReplaceObjectsName = 'GIT_NO_REPLACE_OBJECTS'
+        $strGitNoReplaceObjectsBeforeFixture = [Environment]::GetEnvironmentVariable(
+            $strGitNoReplaceObjectsName, 'Process')
+        try {
+            [Environment]::SetEnvironmentVariable(
+                $strGitNoReplaceObjectsName,
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+            if ($null -ne [Environment]::GetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName, 'Process')) {
+                throw 'Git replacement-ref fixture could not clear the process setting.'
+            }
+            $arrUnprotectedReplacementReadArguments = @(
+                '-C', $strFixtureRoot,
+                'cat-file', 'blob', "$strRevision`:$strNewDocumentRelativePath"
+            )
+            $strUnprotectedReplacementContent = [string](& git @arrUnprotectedReplacementReadArguments)
+            if ($LASTEXITCODE -ne 0 -or -not $strUnprotectedReplacementContent.Contains(
+                    'Follow the current procedure.', [StringComparison]::Ordinal)) {
+                throw 'The Git replacement-ref fixture did not expose replacement content.'
+            }
+            $hashtableReplacementProofArguments = @{
+                RepositoryRootPath = $strFixtureRoot
+                Revision = $strRevision
+                SelfTest = $true
+                HasOtherMode = $false
+                IsCIEnvironment = $false
+            }
+            $strReplacementProofRevision =
+                Resolve-LocalPullRequestBaseRevision @hashtableReplacementProofArguments
+            if ($null -ne [Environment]::GetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName, 'Process')) {
+                throw 'Explicit PR-base resolution did not restore the Git environment.'
+            }
+            $hashtableReplacementBaselineArguments = @{
+                RepositoryRootPath = $strFixtureRoot
+                RepositoryRelativePath = 'AGENTS.md'
+                MaximumBytes = 32768
+                BaselineRevision = $strRevision
+            }
+            $objReplacementProofContext =
+                Get-PublishedBaselineDocumentContext @hashtableReplacementBaselineArguments
+            if (-not [string]::Equals(
+                    $strReplacementProofRevision, $strRevision, [StringComparison]::Ordinal) -or
+                -not [string]::Equals(
+                    $objReplacementProofContext.ParentContent,
+                    $strParent,
+                    [StringComparison]::Ordinal)) {
+                throw 'A Git replacement ref altered explicit PR-base resolution or content.'
+            }
+            if ($null -ne [Environment]::GetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName, 'Process')) {
+                throw 'Explicit baseline reading did not restore the Git environment.'
+            }
+            $null = & git -C $strFixtureRoot replace -d $strRevision
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Baseline replacement fixture cleanup failed before ancestry testing.'
+            }
+            $boolBaseReplacementCreated = $false
+            $strCurrentAgentsPath = [IO.Path]::Combine($strFixtureRoot, 'AGENTS.md')
+            $strCurrentAgentsBlobId = ([string](& git -C $strFixtureRoot `
+                    hash-object -w -- $strCurrentAgentsPath)).Trim()
+            if ($LASTEXITCODE -ne 0 -or $strCurrentAgentsBlobId -cnotmatch '\A[0-9a-f]{40}\z') {
+                throw 'Current-content HEAD replacement blob creation failed.'
+            }
+            & git -C $strFixtureRoot update-index --cacheinfo `
+                "100644,$strCurrentAgentsBlobId,AGENTS.md"
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Current-content HEAD replacement index setup failed.'
+            }
+            $strCurrentAgentsTreeId = ([string](& git -C $strFixtureRoot write-tree)).Trim()
+            if ($LASTEXITCODE -ne 0 -or $strCurrentAgentsTreeId -cnotmatch '\A[0-9a-f]{40}\z') {
+                throw 'Current-content HEAD replacement tree creation failed.'
+            }
+            & git -C $strFixtureRoot reset --quiet HEAD -- AGENTS.md
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Current-content HEAD replacement index restoration failed.'
+            }
+            $arrCurrentContentReplacementCommitArguments = @(
+                '-C', $strFixtureRoot,
+                '-c', 'user.name=Fixture',
+                '-c', 'user.email=fixture@example.invalid',
+                '-c', 'commit.gpgsign=false',
+                'commit-tree', $strCurrentAgentsTreeId, '-m', 'current-content-replacement'
+            )
+            $strCurrentContentReplacementRevision = (
+                [string](& git @arrCurrentContentReplacementCommitArguments)
+            ).Trim()
+            if ($LASTEXITCODE -ne 0 -or
+                $strCurrentContentReplacementRevision -cnotmatch '\A[0-9a-f]{40}\z') {
+                throw 'Current-content HEAD replacement commit creation failed.'
+            }
+            $null = & git -C $strFixtureRoot replace `
+                $strTaskHeadRevision $strCurrentContentReplacementRevision
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Current-content HEAD replacement-ref fixture creation failed.'
+            }
+            $boolHeadReplacementCreated = $true
+            $null = & git -C $strFixtureRoot diff --quiet HEAD -- AGENTS.md
+            if ($LASTEXITCODE -ne 0) {
+                throw 'The unprotected HEAD diff control did not follow replacement content.'
+            }
+            $null = & git -C $strFixtureRoot replace `
+                $strRevision $strCurrentContentReplacementRevision
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Current-content explicit-base replacement-ref fixture creation failed.'
+            }
+            $boolBaseReplacementCreated = $true
+            $null = & git -C $strFixtureRoot diff --quiet $strRevision -- AGENTS.md
+            if ($LASTEXITCODE -ne 0) {
+                throw 'The unprotected explicit-base diff control did not follow replacement content.'
+            }
+            $hashtableCurrentContentBaselineArguments = @{
+                RepositoryRootPath = $strFixtureRoot
+                RepositoryRelativePath = 'AGENTS.md'
+                MaximumBytes = 32768
+                BaselineRevision = $strRevision
+            }
+            $objExplicitReplacementProofContext =
+                Get-PublishedBaselineDocumentContext @hashtableCurrentContentBaselineArguments
+            if (-not [string]::Equals(
+                    $objExplicitReplacementProofContext.ParentContent,
+                    $strParent,
+                    [StringComparison]::Ordinal) -or
+                -not $objExplicitReplacementProofContext.IsWorktreeTransition -or
+                $null -ne [Environment]::GetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName, 'Process')) {
+                throw 'An explicit-base replacement ref altered baseline content or transition state.'
+            }
+            $null = & git -C $strFixtureRoot diff --quiet HEAD -- AGENTS.md
+            if ($LASTEXITCODE -ne 0) {
+                throw 'The unprotected default-base diff control did not follow replacement content.'
+            }
+            $objDefaultReplacementProofContext = Get-PublishedBaselineDocumentContext `
+                -RepositoryRootPath $strFixtureRoot `
+                -RepositoryRelativePath 'AGENTS.md' `
+                -MaximumBytes 32768
+            if (-not [string]::Equals(
+                    $objDefaultReplacementProofContext.ParentContent,
+                    $strTaskBranchDraft,
+                    [StringComparison]::Ordinal) -or
+                -not $objDefaultReplacementProofContext.IsWorktreeTransition -or
+                $null -ne [Environment]::GetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName, 'Process')) {
+                throw 'A replacement ref altered the default HEAD baseline or transition state.'
+            }
+            [Environment]::SetEnvironmentVariable(
+                $strGitNoReplaceObjectsName, 'caller-value', 'Process')
+            $objRestorationReplacementProofContext = Get-PublishedBaselineDocumentContext `
+                -RepositoryRootPath $strFixtureRoot `
+                -RepositoryRelativePath 'AGENTS.md' `
+                -MaximumBytes 32768
+            if (-not [string]::Equals(
+                    $objRestorationReplacementProofContext.ParentContent,
+                    $strTaskBranchDraft,
+                    [StringComparison]::Ordinal) -or
+                -not $objRestorationReplacementProofContext.IsWorktreeTransition -or
+                [Environment]::GetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName, 'Process') -cne 'caller-value') {
+                throw 'Successful default baseline reading did not restore the caller Git value.'
+            }
+            [Environment]::SetEnvironmentVariable(
+                $strGitNoReplaceObjectsName,
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+            $null = & git -C $strFixtureRoot replace -d $strRevision
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Current-content explicit-base replacement-ref cleanup failed before ancestry testing.'
+            }
+            $boolBaseReplacementCreated = $false
+            $null = & git -C $strFixtureRoot replace -d $strTaskHeadRevision
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Current-content HEAD replacement-ref cleanup failed before ancestry testing.'
+            }
+            $boolHeadReplacementCreated = $false
+            [Environment]::SetEnvironmentVariable(
+                $strGitNoReplaceObjectsName,
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+            $null = & git -C $strFixtureRoot replace $strTaskHeadRevision $strUnrelatedRevision
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Git replacement-ref ancestry fixture creation failed.'
+            }
+            $boolHeadReplacementCreated = $true
+            $null = & git -C $strFixtureRoot merge-base --is-ancestor $strRevision HEAD
+            if ($LASTEXITCODE -ne 1) {
+                throw 'The unprotected ancestry control did not reject the replaced task head.'
+            }
+            $strProtectedAncestryRevision = Resolve-LocalPullRequestBaseRevision `
+                @hashtableReplacementProofArguments
+            if (-not [string]::Equals(
+                    $strProtectedAncestryRevision, $strRevision, [StringComparison]::Ordinal) -or
+                $null -ne [Environment]::GetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName, 'Process')) {
+                throw 'Replacement refs altered protected PR-base ancestry or leaked Git environment state.'
+            }
+            [Environment]::SetEnvironmentVariable(
+                $strGitNoReplaceObjectsName, 'caller-value', 'Process')
+            $boolFailedResolutionRejected = $false
+            try {
+                $hashtableInvalidReplacementArguments = @{
+                    RepositoryRootPath = $strFixtureRoot
+                    Revision = $strUnrelatedRevision
+                    SelfTest = $true
+                    HasOtherMode = $false
+                    IsCIEnvironment = $false
+                }
+                $null = Resolve-LocalPullRequestBaseRevision @hashtableInvalidReplacementArguments
+            } catch {
+                if ($_.Exception.Message -notmatch 'must be an ancestor') {
+                    throw
+                }
+                $boolFailedResolutionRejected = $true
+            }
+            $strRestoredGitNoReplaceObjects = [Environment]::GetEnvironmentVariable(
+                $strGitNoReplaceObjectsName, 'Process')
+            if (-not $boolFailedResolutionRejected -or
+                $strRestoredGitNoReplaceObjects -cne 'caller-value') {
+                throw 'A failed ancestry check did not restore the prior Git process value.'
+            }
+
+            $strFixtureGitDirectory = Join-Path $strFixtureRoot '.git'
+            $strGitInfoDirectory = Join-Path $strFixtureGitDirectory 'info'
+            $strGitGraftPath = [IO.Path]::GetFullPath(
+                (Join-Path $strGitInfoDirectory 'grafts'))
+            if (-not [IO.Directory]::Exists($strFixtureGitDirectory)) {
+                throw 'The Git ancestry fixture does not use its expected ordinary .git directory.'
+            }
+            $strResolvedGitGraftPath = Get-GitGraftPath -RepositoryRootPath $strFixtureRoot
+            $strNormalizedResolvedGitGraftPath = [IO.Path]::GetFullPath($strResolvedGitGraftPath)
+            if (-not [string]::Equals(
+                    $strNormalizedResolvedGitGraftPath, $strGitGraftPath, [StringComparison]::Ordinal)) {
+                throw 'Git resolved the fixture graft path outside its expected .git/info/grafts path.'
+            }
+            Assert-NoActiveGitGraftFile -RepositoryRootPath $strFixtureRoot
+            $boolGitGraftDirectoryCreated = $false
+            try {
+                [void]([IO.Directory]::CreateDirectory($strGitGraftPath))
+                $boolGitGraftDirectoryCreated = $true
+                $boolGraftDirectoryRejected = $false
+                try {
+                    $null = Resolve-LocalPullRequestBaseRevision @hashtableReplacementProofArguments
+                } catch {
+                    $boolGraftDirectoryRejected = $true
+                }
+                if (-not $boolGraftDirectoryRejected -or
+                    [Environment]::GetEnvironmentVariable(
+                        $strGitNoReplaceObjectsName, 'Process') -cne 'caller-value') {
+                    throw 'A directory at info/grafts was accepted or leaked Git environment state.'
+                }
+            } finally {
+                if ($boolGitGraftDirectoryCreated -and [IO.Directory]::Exists($strGitGraftPath)) {
+                    [IO.Directory]::Delete($strGitGraftPath, $false)
+                }
+            }
+
+            $boolGitGraftFileCreated = $false
+            try {
+                [IO.File]::WriteAllText(
+                    $strGitGraftPath,
+                    "$strTaskHeadRevision $strUnrelatedRevision`n",
+                    [Text.UTF8Encoding]::new($false))
+                $boolGitGraftFileCreated = $true
+                $boolGraftRejected = $false
+                try {
+                    $null = Resolve-LocalPullRequestBaseRevision @hashtableReplacementProofArguments
+                } catch {
+                    if ($_.Exception.Message -notmatch 'repository-local Git graft file') {
+                        throw
+                    }
+                    $boolGraftRejected = $true
+                }
+                if (-not $boolGraftRejected -or
+                    [Environment]::GetEnvironmentVariable(
+                        $strGitNoReplaceObjectsName, 'Process') -cne 'caller-value') {
+                    throw 'A repository-local graft changed PR-base ancestry or leaked Git environment state.'
+                }
+            } finally {
+                if ($boolGitGraftFileCreated -and [IO.File]::Exists($strGitGraftPath)) {
+                    [IO.File]::Delete($strGitGraftPath)
+                }
+            }
+        } finally {
+            try {
+                if ($boolBaseReplacementCreated) {
+                    $null = & git -C $strFixtureRoot replace -d $strRevision
+                    if ($LASTEXITCODE -ne 0) {
+                        throw 'Git baseline replacement-ref fixture cleanup failed.'
+                    }
+                }
+                if ($boolHeadReplacementCreated) {
+                    $null = & git -C $strFixtureRoot replace -d $strTaskHeadRevision
+                    if ($LASTEXITCODE -ne 0) {
+                        throw 'Git task-head replacement-ref fixture cleanup failed.'
+                    }
+                }
+            } finally {
+                $strGitNoReplaceObjectsRestoreValue = if ($null -eq $strGitNoReplaceObjectsBeforeFixture) {
+                    [System.Management.Automation.Language.NullString]::Value
+                } else {
+                    $strGitNoReplaceObjectsBeforeFixture
+                }
+                [Environment]::SetEnvironmentVariable(
+                    $strGitNoReplaceObjectsName,
+                    $strGitNoReplaceObjectsRestoreValue,
+                    'Process')
+            }
+        }
+        foreach ($objInvalidPullRequestBase in @(
+                @{
+                    Revision = 'abc'
+                    SelfTest = $true
+                    OtherMode = $false
+                    IsCIEnvironment = $false
+                    Failure = 'full lowercase commit hash'
+                },
+                @{
+                    Revision = ('A' * 40)
+                    SelfTest = $true
+                    OtherMode = $false
+                    IsCIEnvironment = $false
+                    Failure = 'full lowercase commit hash'
+                },
+                @{
+                    Revision = ('0' * 40)
+                    SelfTest = $true
+                    OtherMode = $false
+                    IsCIEnvironment = $false
+                    Failure = 'unavailable'
+                },
+                @{
+                    Revision = $strUnrelatedRevision
+                    SelfTest = $true
+                    OtherMode = $false
+                    IsCIEnvironment = $false
+                    Failure = 'ancestor'
+                },
+                @{
+                    Revision = $strRevision
+                    SelfTest = $false
+                    OtherMode = $false
+                    IsCIEnvironment = $false
+                    Failure = 'only to a local SelfTest'
+                },
+                @{
+                    Revision = $strRevision
+                    SelfTest = $true
+                    OtherMode = $true
+                    IsCIEnvironment = $false
+                    Failure = 'only to a local SelfTest'
+                },
+                @{
+                    Revision = $strRevision
+                    SelfTest = $true
+                    OtherMode = $false
+                    IsCIEnvironment = $true
+                    Failure = 'only to a local SelfTest'
+                }
+            )) {
+            $boolRejected = $false
+            try {
+                $hashtableInvalidPullRequestBaseArguments = @{
+                    RepositoryRootPath = $strFixtureRoot
+                    Revision = $objInvalidPullRequestBase.Revision
+                    SelfTest = $objInvalidPullRequestBase.SelfTest
+                    HasOtherMode = $objInvalidPullRequestBase.OtherMode
+                    IsCIEnvironment = $objInvalidPullRequestBase.IsCIEnvironment
+                }
+                $null = Resolve-LocalPullRequestBaseRevision @hashtableInvalidPullRequestBaseArguments
+            } catch {
+                if ($_.Exception.Message -notmatch [regex]::Escape($objInvalidPullRequestBase.Failure)) {
+                    throw
+                }
+                $boolRejected = $true
+            }
+            if (-not $boolRejected) {
+                throw 'An invalid or ineligible local PR-base revision was accepted.'
             }
         }
         foreach ($objCase in @(
                 @{ Path = 'OTHER.md'; Failure = 'must not exceed 32768' },
                 @{ Path = 'agents.md'; Failure = 'must not exceed 32768' },
+                @{ Path = $strAgentsZeroWidthLookalikePath; Failure = 'must not exceed 32768' },
                 @{ Path = 'missing.md'; Failure = 'not one regular 100644 blob' }
             )) {
             $boolRejected = $false
@@ -3592,16 +5284,16 @@ function Assert-PublishedBaselineCapacitySelfTest {
         if (-not $boolCurrentRejected) {
             throw 'Historical capacity widened the current instruction reader.'
         }
-        # Remove the case-only index alias before changing the Windows worktree file.
-        & git -C $strFixtureRoot update-index --force-remove -- agents.md
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Case-variant parent fixture cleanup failed.'
-        }
         foreach ($strMode in @('current-overflow', 'parent-overflow', 'invalid-utf8', 'executable')) {
             [byte[]] $arrBytes = if ($strMode -ceq 'invalid-utf8') {
                 [byte[]]@(255)
             } else {
-                [Text.Encoding]::UTF8.GetBytes('x' * $(if ($strMode -ceq 'parent-overflow') { 65537 } else { 32769 }))
+                $intFixtureByteCount = if ($strMode -ceq 'parent-overflow') {
+                    65537
+                } else {
+                    32769
+                }
+                [Text.Encoding]::UTF8.GetBytes('x' * $intFixtureByteCount)
             }
             [IO.File]::WriteAllBytes([IO.Path]::Combine($strFixtureRoot, 'AGENTS.md'), $arrBytes)
             & git -C $strFixtureRoot -c core.autocrlf=false add -- AGENTS.md
@@ -3661,6 +5353,68 @@ function Assert-PublishedBaselineCapacitySelfTest {
             if (-not $boolRejected) {
                 throw "Historical capacity negative control was accepted: $strMode"
             }
+        }
+        $hashtableMissingBaselineArguments = @{
+            RepositoryRootPath = $strFixtureRoot
+            Revision = $strRevision
+            RepositoryRelativePath = $strNewDocumentRelativePath
+            CurrentMaximumBytes = 32768
+        }
+        $strMissingBaselineContent = Read-OptionalPublishedBaselineDocumentText `
+            @hashtableMissingBaselineArguments
+        if ($null -ne $strMissingBaselineContent) {
+            throw 'A successfully absent baseline path returned document content.'
+        }
+        $strUnavailableBaselineBlobId = [Convert]::ToHexString(
+            [Security.Cryptography.SHA1]::HashData(
+                [Text.Encoding]::UTF8.GetBytes([guid]::NewGuid().ToString('N')))).ToLowerInvariant()
+        & git -C $strFixtureRoot update-index --add --cacheinfo `
+            "100644,$strUnavailableBaselineBlobId,AGENTS.md"
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Unreadable baseline index fixture setup failed.'
+        }
+        $objUnavailableBaselineTreeStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+        $objUnavailableBaselineTreeStartInfo.UseShellExecute = $false
+        $objUnavailableBaselineTreeStartInfo.CreateNoWindow = $true
+        $objUnavailableBaselineTreeStartInfo.RedirectStandardOutput = $true
+        $objUnavailableBaselineTreeStartInfo.RedirectStandardError = $true
+        foreach ($strArgument in @('-C', $strFixtureRoot, 'write-tree', '--missing-ok')) {
+            $objUnavailableBaselineTreeStartInfo.ArgumentList.Add($strArgument)
+        }
+        $objUnavailableBaselineTreeProcess = [Diagnostics.Process]::new()
+        $objUnavailableBaselineTreeProcess.StartInfo = $objUnavailableBaselineTreeStartInfo
+        $objUnavailableBaselineTreeResult = Read-BoundedProcessData `
+            -Process $objUnavailableBaselineTreeProcess `
+            -MaximumBytes 64 `
+            -TimeoutMilliseconds 10000 `
+            -DisplayName 'unreadable baseline tree fixture'
+        $strUnavailableBaselineTreeOutput = ConvertFrom-StrictUtf8Data `
+            -Bytes $objUnavailableBaselineTreeResult.Bytes `
+            -DisplayName 'unreadable baseline tree fixture'
+        if ($objUnavailableBaselineTreeResult.ExitCode -ne 0 -or
+            $strUnavailableBaselineTreeOutput -cnotmatch '\A[0-9a-f]{40}\r?\n\z') {
+            throw 'Unreadable baseline tree fixture setup failed.'
+        }
+        $strUnavailableBaselineTreeId = $strUnavailableBaselineTreeOutput.Trim()
+        $strListedUnavailableBaselineBlobId = Get-GitRegularFileBlobId `
+            -RepositoryRootPath $strFixtureRoot -Revision $strUnavailableBaselineTreeId `
+            -RepositoryRelativePath 'AGENTS.md' -AllowMissing
+        if ($strListedUnavailableBaselineBlobId -cne $strUnavailableBaselineBlobId) {
+            throw 'An unreadable tracked baseline entry was mistaken for an absent path.'
+        }
+        $boolUnreadableBaselineRejected = $false
+        try {
+            $null = Read-OptionalPublishedBaselineDocumentText `
+                -RepositoryRootPath $strFixtureRoot -Revision $strUnavailableBaselineTreeId `
+                -RepositoryRelativePath 'AGENTS.md' -CurrentMaximumBytes 32768
+        } catch {
+            if ($_.Exception.Message -notmatch 'Could not read .*AGENTS\.md from Git') {
+                throw
+            }
+            $boolUnreadableBaselineRejected = $true
+        }
+        if (-not $boolUnreadableBaselineRejected) {
+            throw 'A tracked baseline document with an unavailable blob was treated as absent.'
         }
     } finally {
         $strResolvedFixtureRoot = [IO.Path]::GetFullPath($strFixtureRoot)
@@ -4408,9 +6162,9 @@ function Assert-StyleGuideCapacitySelfTest {
     # Checks the exact guide role and complete bounded UTF-8 reads.
     #
     # .DESCRIPTION
-    # Uses the production catalog and stream reader. Independent byte fixtures
-    # cover the old cap, the observed recovery-guide size, the new cap and
-    # overflow. Other roles retain their original caps and generated exemption.
+    # Uses the production catalog, stream reader and content-cache factory.
+    # Independent byte fixtures cover the old cap, the new cap and overflow.
+    # Case-distinct paths retain separate cache entries and original limits.
     #
     # .PARAMETER DocumentSpecs
     # The complete governed-document catalog constructed by the validator.
@@ -4420,6 +6174,25 @@ function Assert-StyleGuideCapacitySelfTest {
     #
     # # Throws if the role binding or any whole-input boundary changes.
     #
+    # .EXAMPLE
+    # $arrDocumentSpecs = @(
+    #     [pscustomobject]@{
+    #         Path = 'STYLE_GUIDE.md'
+    #         MaximumBytes = 524288
+    #         RequiresMetadata = $true
+    #         RequiresVersion = $true
+    #     }
+    #     [pscustomobject]@{
+    #         Path = 'docs/reader-skill-rating-scale.md'
+    #         MaximumBytes = 196608
+    #         RequiresMetadata = $true
+    #         RequiresVersion = $false
+    #     }
+    # )
+    # Assert-StyleGuideCapacitySelfTest -DocumentSpecs $arrDocumentSpecs
+    #
+    # # Throws if the exact path, its cache entry, or the byte limits change.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -4428,38 +6201,248 @@ function Assert-StyleGuideCapacitySelfTest {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
-    # Parameters and return shape can change without notice.
+    # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261015.0
+    # Version: 1.2.20261222.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param([Parameter(Mandatory)][object[]] $DocumentSpecs)
 
-    $arrGuideSpecs = @($DocumentSpecs | Where-Object { $_.Path -ceq 'STYLE_GUIDE.md' })
+    $arrGuideSpecs = @($DocumentSpecs | Where-Object {
+            [string]::Equals([string]$_.Path, 'STYLE_GUIDE.md', [StringComparison]::Ordinal)
+        })
     if ($arrGuideSpecs.Count -ne 1 -or $arrGuideSpecs[0].MaximumBytes -ne 524288 -or
         -not $arrGuideSpecs[0].RequiresMetadata -or -not $arrGuideSpecs[0].RequiresVersion) {
         throw 'The canonical guide lacks its exact bounded metadata role.'
     }
-    $hashtableExpectedCaps = @{
-        'AGENTS.md' = 32768
-        'CLAUDE.md' = 131072
-        '.github/copilot-instructions.md' = 131072
-        '.github/instructions/docs.instructions.md' = 131072
-        '.github/instructions/yaml.instructions.md' = 131072
-        'STYLE_GUIDE_RATIONALE.md' = 196608
-    }
+    $dictionaryExpectedCaps = [Collections.Generic.Dictionary[string, int]]::new(
+        [StringComparer]::Ordinal)
+    $dictionaryExpectedCaps.Add('AGENTS.md', 32768)
+    $dictionaryExpectedCaps.Add('CLAUDE.md', 131072)
+    $dictionaryExpectedCaps.Add('.github/copilot-instructions.md', 131072)
+    $dictionaryExpectedCaps.Add('.github/instructions/docs.instructions.md', 131072)
+    $dictionaryExpectedCaps.Add('.github/instructions/yaml.instructions.md', 131072)
+    $dictionaryExpectedCaps.Add('docs/reader-skill-rating-scale.md', 196608)
+    $dictionaryExpectedCaps.Add('STYLE_GUIDE_RATIONALE.md', 196608)
     foreach ($objDocumentSpec in $DocumentSpecs) {
-        if ($objDocumentSpec.Path -ceq 'STYLE_GUIDE.md') { continue }
+        if ([string]::Equals(
+                [string]$objDocumentSpec.Path,
+                'STYLE_GUIDE.md',
+                [StringComparison]::Ordinal
+            )) {
+            continue
+        }
         if ($objDocumentSpec.Path -cin @('copilot-instructions.md', 'powershell.instructions.md',
                 'terraform.instructions.md', 'STYLE_GUIDE_CHAT.md', 'STYLE_GUIDE_FULL.md')) {
             throw 'A generated consumer entered the governed document catalog.'
         }
-        $intExpectedCap = if ($hashtableExpectedCaps.ContainsKey($objDocumentSpec.Path)) {
-            $hashtableExpectedCaps[$objDocumentSpec.Path]
-        } else { 131072 }
+        $strDocumentPath = [string]$objDocumentSpec.Path
+        $intExpectedCap = if ($dictionaryExpectedCaps.ContainsKey($strDocumentPath)) {
+            $dictionaryExpectedCaps[$strDocumentPath]
+        } else {
+            131072
+        }
         if ($objDocumentSpec.MaximumBytes -ne $intExpectedCap) {
             throw 'The guide capacity change altered another document role.'
         }
+    }
+
+    $strExactRatingScalePath = 'docs/reader-skill-rating-scale.md'
+    $strZeroWidthRatingScaleLookalike = [string]::Concat(
+        'docs/reader-skill-rating-s', [char]0x200B, 'cale.md')
+    $strCaseVariantRatingScaleLookalike = 'docs/reader-skill-Rating-scale.md'
+    $arrRatingScalePathCases = @(
+        @{ Path = $strExactRatingScalePath; ExpectedMaximumBytes = 196608 },
+        @{ Path = $strZeroWidthRatingScaleLookalike; ExpectedMaximumBytes = 131072 },
+        @{ Path = $strCaseVariantRatingScaleLookalike; ExpectedMaximumBytes = 131072 }
+    )
+    if ($intInstructionDocumentMaximumInputBytes -ne 131072 -or
+        $intReaderSkillRatingScaleMaximumInputBytes -ne 196608) {
+        throw 'The production governed-document input limits are not the expected values.'
+    }
+    $dictionaryRatingScaleSelectedLimits = [Collections.Generic.Dictionary[string, int]]::new(
+        [StringComparer]::Ordinal)
+    foreach ($objRatingScalePathCase in $arrRatingScalePathCases) {
+        $hashtableRatingScaleMaximumArguments = @{
+            RepositoryRelativePath = $objRatingScalePathCase.Path
+            DefaultMaximumBytes = $intInstructionDocumentMaximumInputBytes
+            RatingScaleMaximumBytes = $intReaderSkillRatingScaleMaximumInputBytes
+        }
+        $intSelectedRatingScaleMaximumBytes = Get-DiscoveredGovernedMarkdownInputLimit `
+            @hashtableRatingScaleMaximumArguments
+        if ($intSelectedRatingScaleMaximumBytes -ne $objRatingScalePathCase.ExpectedMaximumBytes) {
+            throw 'The rating-scale input exception did not use an exact ordinal path.'
+        }
+        $dictionaryRatingScaleSelectedLimits.Add(
+            $objRatingScalePathCase.Path,
+            $intSelectedRatingScaleMaximumBytes)
+    }
+    foreach ($strSafeRepositoryRelativePath in @(
+            $strExactRatingScalePath,
+            $strCaseVariantRatingScaleLookalike,
+            'docs/decisions/0001-safe-path.md'
+        )) {
+        Assert-WindowsSafeRepositoryRelativePath `
+            -RepositoryRelativePath $strSafeRepositoryRelativePath
+    }
+    $arrUnsafeRepositoryRelativePaths = @(
+        'docs/NUL.txt',
+        'docs/NUL .md',
+        'docs/COM1.md',
+        'docs/COM1 .md',
+        [string]::Concat('docs/COM', [char]0x00B9, '.md'),
+        'docs/trailing./item.md',
+        'docs/trailing /item.md',
+        'docs/name:stream.md',
+        'docs/name<bad>.md',
+        'docs/name>bad.md',
+        'docs/name"bad.md',
+        'docs/name|bad.md',
+        'docs/name?bad.md',
+        'docs/name*bad.md',
+        'docs/../escape.md',
+        'docs\escape.md',
+        '/docs/rooted.md',
+        'C:/docs/drive.md',
+        'docs//empty-component.md',
+        [string]::Concat('docs/control', [char]0x0001, '.md')
+    )
+    foreach ($strUnsafeRepositoryRelativePath in $arrUnsafeRepositoryRelativePaths) {
+        $boolUnsafeRepositoryRelativePathRejected = $false
+        try {
+            Assert-WindowsSafeRepositoryRelativePath `
+                -RepositoryRelativePath $strUnsafeRepositoryRelativePath
+        } catch {
+            $strEscapedUnsafePath = ConvertTo-Json `
+                -InputObject $strUnsafeRepositoryRelativePath -Compress
+            if (-not $_.Exception.Message.Contains(
+                    $strEscapedUnsafePath, [StringComparison]::Ordinal) -or
+                -not $_.Exception.Message.Contains('is unsafe', [StringComparison]::Ordinal)) {
+                throw
+            }
+            $boolUnsafeRepositoryRelativePathRejected = $true
+        }
+        if (-not $boolUnsafeRepositoryRelativePathRejected) {
+            throw 'An unsafe Windows repository-relative path was accepted.'
+        }
+    }
+    $boolUnsafePathPrecededProviderCheck = $false
+    try {
+        $null = Get-WindowsSafeRepositoryPath `
+            -RepositoryRootPath 'CodexMissingProvider:\root' `
+            -RepositoryRelativePath 'docs/NUL.md'
+    } catch {
+        $strEscapedProviderPath = ConvertTo-Json -InputObject 'docs/NUL.md' -Compress
+        if (-not $_.Exception.Message.Contains(
+                $strEscapedProviderPath, [StringComparison]::Ordinal) -or
+            -not $_.Exception.Message.Contains('is unsafe', [StringComparison]::Ordinal)) {
+            throw
+        }
+        $boolUnsafePathPrecededProviderCheck = $true
+    }
+    if (-not $boolUnsafePathPrecededProviderCheck) {
+        throw 'Unsafe path validation did not precede the provider path operation.'
+    }
+    $intExactRatingScaleMaximumBytes = $dictionaryRatingScaleSelectedLimits[$strExactRatingScalePath]
+    $intZeroWidthRatingScaleMaximumBytes =
+        $dictionaryRatingScaleSelectedLimits[$strZeroWidthRatingScaleLookalike]
+    $intCaseVariantRatingScaleMaximumBytes =
+        $dictionaryRatingScaleSelectedLimits[$strCaseVariantRatingScaleLookalike]
+    $arrRatingScaleBoundaryCases = @(
+        @{
+            Path = $strExactRatingScalePath
+            Bytes = $intExactRatingScaleMaximumBytes
+            Rejected = $false
+            Maximum = $intExactRatingScaleMaximumBytes
+        },
+        @{
+            Path = $strExactRatingScalePath
+            Bytes = ($intExactRatingScaleMaximumBytes + 1)
+            Rejected = $true
+            Maximum = $intExactRatingScaleMaximumBytes
+        },
+        @{
+            Path = $strZeroWidthRatingScaleLookalike
+            Bytes = $intZeroWidthRatingScaleMaximumBytes
+            Rejected = $false
+            Maximum = $intZeroWidthRatingScaleMaximumBytes
+        },
+        @{
+            Path = $strZeroWidthRatingScaleLookalike
+            Bytes = ($intZeroWidthRatingScaleMaximumBytes + 1)
+            Rejected = $true
+            Maximum = $intZeroWidthRatingScaleMaximumBytes
+        },
+        @{
+            Path = $strCaseVariantRatingScaleLookalike
+            Bytes = $intCaseVariantRatingScaleMaximumBytes
+            Rejected = $false
+            Maximum = $intCaseVariantRatingScaleMaximumBytes
+        },
+        @{
+            Path = $strCaseVariantRatingScaleLookalike
+            Bytes = ($intCaseVariantRatingScaleMaximumBytes + 1)
+            Rejected = $true
+            Maximum = $intCaseVariantRatingScaleMaximumBytes
+        }
+    )
+    foreach ($objRatingScaleBoundaryCase in $arrRatingScaleBoundaryCases) {
+        $objRatingScaleStream = [IO.MemoryStream]::new(
+            [byte[]]::new($objRatingScaleBoundaryCase.Bytes), $false)
+        $boolRatingScaleBoundaryRejected = $false
+        try {
+            $arrRatingScaleBytes = [byte[]]@(Read-BoundedStreamData `
+                    -Stream $objRatingScaleStream `
+                    -MaximumBytes $objRatingScaleBoundaryCase.Maximum `
+                    -DisplayName 'Reader rating-scale capacity fixture')
+            if ($arrRatingScaleBytes.Length -ne $objRatingScaleBoundaryCase.Bytes) {
+                throw 'The rating-scale capacity reader changed a boundary input.'
+            }
+        } catch [IO.InvalidDataException] {
+            $strExpectedRatingScaleFailure = [string]::Format(
+                'Reader rating-scale capacity fixture must not exceed {0} bytes.',
+                $objRatingScaleBoundaryCase.Maximum
+            )
+            if ($_.Exception.Message -cne $strExpectedRatingScaleFailure) {
+                throw
+            }
+            $boolRatingScaleBoundaryRejected = $true
+        } finally {
+            $objRatingScaleStream.Dispose()
+        }
+        if ($boolRatingScaleBoundaryRejected -ne $objRatingScaleBoundaryCase.Rejected) {
+            throw "The exact rating-scale capacity boundary was not enforced: $($objRatingScaleBoundaryCase.Path)"
+        }
+    }
+
+    $dictionaryContentCache = Get-GovernedInstructionContentDictionary `
+        -AgentsContent 'agents fixture' `
+        -ClaudeContent 'claude fixture' `
+        -DocsInstructionsContent 'docs fixture'
+    $dictionaryContentCache.Add($strExactRatingScalePath, 'exact rating-scale fixture')
+    $dictionaryContentCache.Add($strCaseVariantRatingScaleLookalike, 'case-variant fixture')
+    $dictionaryContentCache.Add('docs/deleted-baseline.md', $null)
+    $dictionaryContentCache.Add('docs/empty-baseline.md', '')
+    if ($dictionaryContentCache.Count -ne 7 -or
+        -not $dictionaryContentCache.ContainsKey($strExactRatingScalePath) -or
+        -not $dictionaryContentCache.ContainsKey($strCaseVariantRatingScaleLookalike) -or
+        -not [string]::Equals(
+            $dictionaryContentCache[$strExactRatingScalePath],
+            'exact rating-scale fixture',
+            [StringComparison]::Ordinal) -or
+        -not [string]::Equals(
+            $dictionaryContentCache[$strCaseVariantRatingScaleLookalike],
+            'case-variant fixture',
+            [StringComparison]::Ordinal)) {
+        throw 'The production governed-content cache conflated exact and case-variant paths.'
+    }
+    if ($null -ne $dictionaryContentCache['docs/deleted-baseline.md'] -or
+        $null -eq $dictionaryContentCache['docs/empty-baseline.md'] -or
+        -not [string]::Equals(
+            [string]$dictionaryContentCache['docs/empty-baseline.md'],
+            '',
+            [StringComparison]::Ordinal)) {
+        throw 'The production governed-content cache conflated null and empty content.'
     }
 
     $objEncoding = [Text.UTF8Encoding]::new($false, $true)
@@ -4467,23 +6450,31 @@ function Assert-StyleGuideCapacitySelfTest {
         # U+00E9 occupies two bytes, so character-count admission is not equivalent.
         $strExpected = [string][char]0x00E9 + ('g' * ($intInputBytes - 3)) + 'Z'
         $arrExpectedBytes = $objEncoding.GetBytes($strExpected)
-        if ($arrExpectedBytes.Length -ne $intInputBytes) { throw 'The guide fixture has the wrong byte size.' }
+        if ($arrExpectedBytes.Length -ne $intInputBytes) {
+            throw 'The guide fixture has the wrong byte size.'
+        }
         $objStream = [IO.MemoryStream]::new($arrExpectedBytes, $false)
         $boolRejected = $false
         try {
             if ($intInputBytes -gt 524288) {
                 Read-BoundedStreamData -Stream $objStream -MaximumBytes $arrGuideSpecs[0].MaximumBytes `
-                    -DisplayName 'Guide capacity fixture' | ForEach-Object { throw 'The guide capacity reader emitted overflow output.' }
+                    -DisplayName 'Guide capacity fixture' |
+                    ForEach-Object {
+                        throw 'The guide capacity reader emitted overflow output.'
+                    }
             } else {
                 $arrActualBytes = [byte[]]@(Read-BoundedStreamData -Stream $objStream `
                         -MaximumBytes $arrGuideSpecs[0].MaximumBytes -DisplayName 'Guide capacity fixture')
-                $strActual = ConvertFrom-StrictUtf8Data -Bytes $arrActualBytes -DisplayName 'Guide capacity fixture'
+                $strActual = ConvertFrom-StrictUtf8Data `
+                    -Bytes $arrActualBytes -DisplayName 'Guide capacity fixture'
                 if ($arrActualBytes.Length -ne $intInputBytes -or $strActual -cne $strExpected) {
                     throw 'The guide capacity reader did not preserve the complete input.'
                 }
             }
         } catch [IO.InvalidDataException] {
-            if ($_.Exception.Message -cne 'Guide capacity fixture must not exceed 524288 bytes.') { throw }
+            if ($_.Exception.Message -cne 'Guide capacity fixture must not exceed 524288 bytes.') {
+                throw
+            }
             $boolRejected = $true
         } finally {
             $objStream.Dispose()
@@ -4493,8 +6484,8 @@ function Assert-StyleGuideCapacitySelfTest {
         }
     }
     foreach ($objOtherRole in @(
-            @{ Name = 'unrelated Markdown'; MaximumBytes = 131072 }
-            @{ Name = 'AGENTS'; MaximumBytes = 32768 }
+            @{ Name = 'unrelated Markdown'; MaximumBytes = 131072 },
+            @{ Name = 'AGENTS'; MaximumBytes = 32768 },
             @{ Name = 'rationale'; MaximumBytes = 196608 }
         )) {
         $objStream = [IO.MemoryStream]::new([byte[]]::new($objOtherRole.MaximumBytes + 1))
@@ -4504,12 +6495,16 @@ function Assert-StyleGuideCapacitySelfTest {
                 -DisplayName $objOtherRole.Name
         } catch [IO.InvalidDataException] {
             if ($_.Exception.Message -cne
-                ('{0} must not exceed {1} bytes.' -f $objOtherRole.Name, $objOtherRole.MaximumBytes)) { throw }
+                ('{0} must not exceed {1} bytes.' -f $objOtherRole.Name, $objOtherRole.MaximumBytes)) {
+                throw
+            }
             $boolRejected = $true
         } finally {
             $objStream.Dispose()
         }
-        if (-not $boolRejected) { throw 'An unrelated role lost its bounded refusal.' }
+        if (-not $boolRejected) {
+            throw 'An unrelated role lost its bounded refusal.'
+        }
     }
 }
 
@@ -4882,6 +6877,7 @@ if (-not [object]::ReferenceEquals($objExpectedPython, (Get-Python312CommandCont
 }
 
 
+Assert-GitGraftPathOutputSelfTest -RepositoryRootPath $RepositoryRootPath
 Assert-ParserJsonConversionSelfTest
 Assert-MarkdownStringArrayContextSelfTest
 Assert-MarkdownParseReuseSelfTest
