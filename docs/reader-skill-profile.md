@@ -6,12 +6,12 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-20
+- **Last Updated:** 2026-12-22
 - **Scope:** Expected reader contribution when authoring PowerShell code and applicable validation under PowerShell Writing Style.
 
 ## Profile Scope
 
-- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20261220.0. Canonical path PSStyleGuide/docs/reader-skill-rating-scale.md. SHA-256 `6961D98089BBA10B1EB48F1DD618D1BB636F42A4D8DD1BC04CBB7D9A612F0133`.
+- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20261222.0. Canonical path PSStyleGuide/docs/reader-skill-rating-scale.md. SHA-256 `47D9679AE9FBFB485D0E3D60D2ACD1E041FFD83C03DD6B0B9C00E3BF4314B478`.
 - **Guide sources:** [PowerShell Writing Style](../STYLE_GUIDE.md). Task evidence cites section headings in the source revision below.
 - **Incorporated external sources:** [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) supplies keyword meanings under `S`, **Keywords**, lines 22–26. [Approved Verbs for PowerShell Commands](https://learn.microsoft.com/en-us/powershell/scripting/developer/cmdlet/approved-verbs-for-windows-powershell-commands?view=powershell-7.5) is the reference list under **Script and Function Naming: Approved Verbs**, lines 525–531. Older-runtime OS checks use the PowerShell_Resources [Test-Windows](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-Windows.ps1), [Test-macOS](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-macOS.ps1), or [Test-Linux](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-Linux.ps1) helper under **Cross-Version OS Detection**, lines 2718–2734. The `.NET` file-writeability method uses the PowerShell_Resources [Test-FileWriteability](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-FileWriteability.ps1) implementation under **File Writeability Testing**, lines 2648–2699. **Error Detection: Reference-Based Comparison**, lines 2122–2150, directs readers running its examples to load [Get-ReferenceToLastError](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Get-ReferenceToLastError.ps1) and [Test-ErrorOccurred](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Test-ErrorOccurred.ps1).
 - **Source revision:** Commit `f44def15e97cf76738615fce2bfb92cb79a3663e`, tree `3ff10b7b50a85d74cc0ddde8c97840c21676de26`.
@@ -32,14 +32,14 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | Group | Skill | Applicability conditions | Grouping basis | Skill rating | Determining tasks | Evidence gaps |
 | --- | --- | --- | --- | --- | --- | --- |
 | General reader tasks | [Applicability and Portability](#skill-applicability-and-portability) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
-| General reader tasks | [Keywords](#skill-keywords) | Profile scope | S | IE/— | T1 | T1 |
+| General reader tasks | [Keywords](#skill-keywords) | Profile scope | S | L4 | T1–T2 | T3 |
 | Code layout and formatting | [Indentation Rules](#skill-indentation-rules) | Profile scope | S | L2 | T1 | None |
-| Code layout and formatting | [Brace Placement (OTBS)](#skill-brace-placement-otbs) | Profile scope | S | L2 | T1–T3 | None |
+| Code layout and formatting | [Brace Placement (OTBS)](#skill-brace-placement-otbs) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
 | Code layout and formatting | [Exception: catch, finally, and else Keywords](#skill-exception-catch-finally-and-else-keywords) | Profile scope | S | L2 | T1 | None |
 | Code layout and formatting | [Operator Spacing and Alignment](#skill-operator-spacing-and-alignment) | Profile scope | S | IE/— | T1 | T1 |
 | Code layout and formatting | [Editor and Analyzer Settings](#skill-editor-and-analyzer-settings) | PowerShell editor formatting or PSScriptAnalyzer is adopted | S | IE/— | T1 | T1 |
 | Code layout and formatting | [Brace Enforcement with PSScriptAnalyzer](#skill-brace-enforcement-with-psscriptanalyzer) | project uses PSScriptAnalyzer for brace-style checking | S/Brace Enforcement with PSScriptAnalyzer. The settings merge, selection, execution and review are a stated checking workflow within that unit | IE/— | T1 | T1 |
-| Code layout and formatting | [Line Length and Wrapping — general rule](#skill-line-length-and-wrapping--general-rule) | Profile scope | S/Line Length and Wrapping | IE/— | T1–T2 | T1–T2 |
+| Code layout and formatting | [Line Length and Wrapping — general rule](#skill-line-length-and-wrapping--general-rule) | Profile scope | S/Line Length and Wrapping | IE/— | T1–T3 | T1–T3 |
 | Code layout and formatting | [Line Length and Wrapping — PSScriptAnalyzer adopted](#skill-line-length-and-wrapping--psscriptanalyzer-adopted) | project adopts the PSScriptAnalyzer long-line check | S/Line Length and Wrapping, first paragraph | L2 | T1 | None |
 | Code layout and formatting | [Multi-line Method Indentation](#skill-multi-line-method-indentation) | Profile scope | S | L2 | T1–T2 | None |
 | Code layout and formatting | [Blank Line Usage](#skill-blank-line-usage) | Profile scope | S | IE/— | T1 | T1 |
@@ -61,11 +61,11 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | Capitalization and naming | [Module Naming: Noun-Based Containers](#skill-module-naming-noun-based-containers) | module-based work | S | L3 | T1 | None |
 | Capitalization and naming | [Module manifest discoverability](#skill-module-manifest-discoverability) | modern module-based work with a manifest | S/Module Naming: Noun-Based Containers, final paragraph | IE/— | T1 | T1 |
 | Capitalization and naming | [Do Not Use Aliases](#skill-do-not-use-aliases) | Profile scope | S | L2 | T1 | None |
-| Capitalization and naming | [Module alias exports](#skill-module-alias-exports) | modern module exports | S/Do Not Use Aliases, compatibility-alias paragraph and Exceptions | IE/— | T1 | T1 |
+| Capitalization and naming | [Module alias exports](#skill-module-alias-exports) | Module exports | S/Do Not Use Aliases | IE/— | T1 | T1 |
 | Capitalization and naming | [Parameter Naming — general applicability](#skill-parameter-naming--general-applicability) | Profile scope | S/Parameter Naming | IE/— | T1 | T1 |
 | Capitalization and naming | [Parameter Naming — Legacy](#skill-parameter-naming--legacy) | Legacy | S/Parameter Naming, Reference parameter names, and the v1.0 reference-parameter checklist item | L2 | T1 | None |
 | Capitalization and naming | [Local Variable Naming: Type-Prefixed camelCase](#skill-local-variable-naming-type-prefixed-camelcase) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
-| Capitalization and naming | [Established Technical Acronyms in Local Names](#skill-established-technical-acronyms-in-local-names) | Profile scope | S | L2 | T1–T3 | None |
+| Capitalization and naming | [Established Technical Acronyms in Local Names](#skill-established-technical-acronyms-in-local-names) | Profile scope | S | IE/— | T1 | T1 |
 | Path handling | [Path and Scope Handling](#skill-path-and-scope-handling) | Profile scope | S | L3 | T1 | None |
 | Path handling | [Windows repository path components](#skill-windows-repository-path-components) | Original Git repository-relative path components on Windows | S/Path and Scope Handling, Windows paragraph | L3 | T1 | None |
 | Path handling | [Windows directory-walk path handling](#skill-windows-directory-walk-path-handling) | Code walks a directory tree on Windows | S/Prefer `-LiteralPath` Over `-Path` for Concrete Paths, final Windows paragraph | L3 | T1–T3 | None |
@@ -76,28 +76,30 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | Documentation and comments | [Script-Level Help Placement](#skill-script-level-help-placement) | Profile scope | S | L2 | T1–T4 | None |
 | Documentation and comments | [Comment-Based Help Spacing](#skill-comment-based-help-spacing) | Profile scope | S | L2 | T1–T5 | None |
 | Documentation and comments | [Inline Comments Within `.EXAMPLE` Blocks](#skill-inline-comments-within-example-blocks) | Profile scope | S | L2 | T1 | None |
-| Documentation and comments | [Help Content Quality: High Standards](#skill-help-content-quality-high-standards) | Profile scope | S/Help Content Quality: High Standards. The detailed content list completes the related help obligations | L3 | T1–T4 | U3.1 |
+| Documentation and comments | [Help Content Quality: High Standards](#skill-help-content-quality-high-standards) | Profile scope | S/Help Content Quality: High Standards. The detailed content list completes the related help obligations | L3 | T1–T4 | None |
 | Documentation and comments | [Private/Internal Helper Function Documentation](#skill-privateinternal-helper-function-documentation) | Profile scope | S | L3 | T1 | None |
 | Documentation and comments | [Private helpers omitted from module exports](#skill-private-helpers-omitted-from-module-exports) | Modern module-based work | S/Private/Internal Helper Function Documentation, modern paragraph | L2 | T1 | None |
 | Documentation and comments | [Inline Comments: Purpose and Placement](#skill-inline-comments-purpose-and-placement) | Profile scope | S | IE/— | T1 | T1 |
 | Documentation and comments | [Structural Documentation: Regions and Licensing](#skill-structural-documentation-regions-and-licensing) | Profile scope | S | IE/— | T1 | T1 |
 | Documentation and comments | [Distributable helper licensing](#skill-distributable-helper-licensing) | distributable helper functions | S/Structural Documentation: Regions and Licensing, distributable-helper paragraph | L2 | T1 | None |
 | Documentation and comments | [Function and Script Versioning](#skill-function-and-script-versioning) | distributable functions and scripts | S/Function and Script Versioning | L2 | T1–T6 | None |
+| Documentation and comments | [Nondistributable version metadata](#skill-nondistributable-version-metadata) | Nondistributable functions and scripts with help | S/Documentation and Comments (Quick Reference), Comment-Based Help: Structure and Format, and Help Content Quality: High Standards | IE/— | T2 | T2 |
 | Documentation and comments | [Direct release publication records](#skill-direct-release-publication-records) | direct publication for consumer use without a repository target branch | S/Function and Script Versioning, direct-release baseline bullet | L1 | T1 | None |
 | Documentation and comments | [Reporting direct-release outcomes](#skill-reporting-direct-release-outcomes) | the reader reports execution or consumer adoption of a directly supplied version | S/Function and Script Versioning, direct-release baseline bullet | L3 | T1 | None |
 | Documentation and comments | [Parameter Documentation Placement: Strategic Choice](#skill-parameter-documentation-placement-strategic-choice) | Profile scope | S | L2 | T1 | None |
 | Documentation and comments | [Help Format Options: Comparison](#skill-help-format-options-comparison) | Legacy | S | L2 | T1 | None |
-| Functions and parameter blocks | [Function Declaration and Structure — general applicability](#skill-function-declaration-and-structure--general-applicability) | Profile scope | S/Function Declaration and Structure, supplemented by its directly linked checklist requirement | IE/— | T1 | T1, U2.1 |
+| Functions and parameter blocks | [Atomic Function Design](#skill-atomic-function-design) | Profile scope | S/Functions and Parameter Blocks (Quick Reference) | IE/— | T1 | T1 |
 | Functions and parameter blocks | [Function Declaration and Structure — Legacy](#skill-function-declaration-and-structure--legacy) | Legacy | S/Function Declaration and Structure | L2 | T1–T5 | None |
+| Functions and parameter blocks | [Function Declaration and Structure — general applicability](#skill-function-declaration-and-structure--general-applicability) | Profile scope | S/Function Declaration and Structure, key characteristic 3; Output Formatting and Streams (Quick Reference); Processing Collections in Modern Functions | IE/— | T1 | T1 |
 | Functions and parameter blocks | [Parameter Block Design: Detailed Analysis](#skill-parameter-block-design-detailed-analysis) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
 | Functions and parameter blocks | [Return Semantics: Explicit Status Codes](#skill-return-semantics-explicit-status-codes) | Legacy | S/Return Semantics: Explicit Status Codes. Primary Output: Integer Status Code via `return` repeats the ordinary result | IE/— | T1 | T1 |
 | Functions and parameter blocks | [Input/Output Contract: Reference Parameters](#skill-inputoutput-contract-reference-parameters) | Profile scope | S/Input/Output Contract: Reference Parameters. The `[ref]` passages in Parameter Naming, Parameter Block Design and Complex Output repeat this contract | L2 | T1 | None |
-| Functions and parameter blocks | [Caller-Owned Objects and Derived Metadata](#skill-caller-owned-objects-and-derived-metadata) | Profile scope | S | IE/— | T1 | T1 |
+| Functions and parameter blocks | [Caller-Owned Objects and Derived Metadata](#skill-caller-owned-objects-and-derived-metadata) | Profile scope | S | L3 | T1 | None |
+| Functions and parameter blocks | [Caller-Owned Object In-Place Mutation](#skill-caller-owned-object-in-place-mutation) | In-place mutation is a documented purpose | S/Caller-Owned Objects and Derived Metadata | IE/— | T1 | T1 |
 | Functions and parameter blocks | [Pipeline Behavior: Deliberately Disabled](#skill-pipeline-behavior-deliberately-disabled) | Legacy | S | L2 | T1–T2 | None |
 | Functions and parameter blocks | [Modern pipeline input support](#skill-modern-pipeline-input-support) | Modern scripts whose contract requires pipeline input | S/Pipeline Behavior: Deliberately Disabled | IE/— | T1 | T1 |
-| Functions and parameter blocks | [Positional Parameter Support — Legacy](#skill-positional-parameter-support--legacy) | Legacy | S/Positional Parameter Support, opening paragraphs | L2 | T1 | None |
-| Functions and parameter blocks | [Positional Parameter Support — general applicability](#skill-positional-parameter-support--general-applicability) | Profile scope | S/Positional Parameter Support, Important distinction and following syntax-exception paragraphs | L2 | T1–T2 | U4.1 |
-| Functions and parameter blocks | [Documenting Positional Parameters in `.NOTES`](#skill-documenting-positional-parameters-in-notes) | Profile scope | S | L2 | T1–T2 | None |
+| Functions and parameter blocks | [Positional Parameter Support](#skill-positional-parameter-support) | Profile scope | S/Positional Parameter Support; Functions and Parameter Blocks (Quick Reference) | L2 | T1–T2 | None |
+| Functions and parameter blocks | [Documenting Positional Parameters in `.NOTES`](#skill-documenting-positional-parameters-in-notes) | Profile scope | S | IE/— | T1 | T1 |
 | Functions and parameter blocks | [Enforcing a Subset-Only Positional Contract](#skill-enforcing-a-subset-only-positional-contract) | Modern advanced work documenting only a positional subset | S/[Modern] Enforcing a Subset-Only Positional Contract | L2 | T1–T2 | None |
 | Modern advanced functions and scripts | [Rule: "Modern Advanced" Function/Script Requirements — general applicability](#skill-rule-modern-advanced-functionscript-requirements--general-applicability) | Profile scope | S/Rule: "Modern Advanced" Function/Script Requirements (v2.0+), opening paragraphs and trigger list | IE/— | T1 | T1 |
 | Modern advanced functions and scripts | [Rule: "Modern Advanced" Function/Script Requirements — Modern](#skill-rule-modern-advanced-functionscript-requirements--modern) | Modern | S/Rule: "Modern Advanced" Function/Script Requirements (v2.0+), numbered requirements. These are requirements within the same unit, not separate procedures. The collection-streaming section repeats and illustrates the required streaming result | IE/— | T1 | T1 |
@@ -108,7 +110,8 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | Modern advanced functions and scripts | [Parameter Validation and Attributes](#skill-parameter-validation-and-attributes) | Modern | S/"Modern Advanced" Functions/Scripts: Parameter Validation and Attributes (`[Parameter()]`) | L2 | T1–T3 | None |
 | Modern advanced functions and scripts | [Consuming Streaming Functions](#skill-consuming-streaming-functions) | Profile scope | S/Consuming Streaming Functions (The `0-1-Many` Problem). The detailed opening expressly includes compatible legacy streaming calls | L2 | T1–T2 | None |
 | Modern advanced functions and scripts | [JSON array exception](#skill-json-array-exception) | code supporting Windows PowerShell 5.1 and parsing top-level JSON arrays | S/Consuming Streaming Functions, JSON array exception | L2 | T1–T2 | None |
-| Error handling | [Core Error Suppression Mechanism](#skill-core-error-suppression-mechanism) | Legacy | S | IE/— | U5.1 | U5.1 |
+| Error handling | [Core Error Suppression Mechanism](#skill-core-error-suppression-mechanism) | Legacy | S/Core Error Suppression Mechanism | IE/— | T2 | T2 |
+| Error handling | [Atomic Error Handling Pattern](#skill-atomic-error-handling-pattern) | Type conversions and other covered risky operations | S/Atomic Error Handling Pattern | IE/— | T1 | T1 |
 | Error handling | [Reference-Comparison Example Preparation](#skill-reference-comparison-example-preparation) | Readers who run the reference-comparison examples | S/Error Detection: Reference-Based Comparison | L2 | T1 | None |
 | Error handling | [Anomaly Reporting: Write-Warning for Logical Impossibilities](#skill-anomaly-reporting-write-warning-for-logical-impossibilities) | Profile scope | S | IE/— | T1 | T1 |
 | Error handling | [Modern `catch` Block Requirements](#skill-modern-catch-block-requirements) | Modern | S | L3 | T1–T2 | None |
@@ -119,10 +122,10 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | Error handling | [Adding Context Before Rethrowing](#skill-adding-context-before-rethrowing) | Modern work adding context before original-error propagation | S | L3 | T1 | None |
 | Error handling | [Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`](#skill-wrapping-exceptions-with-pscmdletthrowterminatingerror) | Modern advanced work wrapping exceptions | S | IE/— | T1 | T1 |
 | Error handling | [Documented Non-Throwing Exception](#skill-documented-non-throwing-exception) | Modern functions intentionally handling failures without rethrowing | S/Documented Non-Throwing Exception. The general architectural discussion states the requirement for the broader library pattern. This heading defines the modern exception | L3 | T1–T2 | None |
-| Error handling | [Cause-Specific Results in Non-Throwing Catches](#skill-cause-specific-results-in-non-throwing-catches) | Modern documented nonthrowing catches reporting failures | S | L3 | T1–T3 | None |
+| Error handling | [Cause-Specific Results in Non-Throwing Catches](#skill-cause-specific-results-in-non-throwing-catches) | Modern documented nonthrowing catches reporting failures | S | IE/— | T3 | T3 |
 | Error handling | [Set-StrictMode Considerations for `finally` Blocks](#skill-set-strictmode-considerations-for-finally-blocks) | Modern | S | L2 | T1 | None |
 | File writeability and operating-system compatibility | [File Writeability Testing — Legacy scripts](#skill-file-writeability-testing--legacy-scripts) | Legacy scripts writing file output | S/File Writeability Testing, Approaches and .NET Approach. The preflight, required helper and probe sequence jointly establish the required pre-processing result | IE/— | T1–T2 | T1–T2 |
-| File writeability and operating-system compatibility | [File Writeability Testing — Modern scripts](#skill-file-writeability-testing--modern-scripts) | Modern scripts writing file output | S/File Writeability Testing and Approaches, with the applicable .NET Approach or try/catch Approach. Both methods serve the same preflight result | IE/— | T1–T2 | T1–T2 |
+| File writeability and operating-system compatibility | [File Writeability Testing — Modern scripts](#skill-file-writeability-testing--modern-scripts) | Modern scripts writing file output | S/File Writeability Testing and Approaches, with the applicable .NET Approach or try/catch Approach | IE/— | T1 | T1 |
 | File writeability and operating-system compatibility | [Operating System Compatibility Checks — PowerShell Core 6+](#skill-operating-system-compatibility-checks--powershell-core-6) | platform-specific work targeting only PowerShell Core 6.0+ | S/Operating System Compatibility Checks and PowerShell Core 6.0+ OS Detection. The latter supplies the prescribed detection method for the required early check | L3 | T1 | None |
 | File writeability and operating-system compatibility | [Operating System Compatibility Checks — PowerShell earlier than 6.0](#skill-operating-system-compatibility-checks--powershell-earlier-than-60) | platform-specific work supporting PowerShell earlier than 6.0, including versions 1.0–5.1 | S/Operating System Compatibility Checks and Cross-Version OS Detection. The explicit older-than-6.0 condition establishes the coverage | L3 | T1 | None |
 | File writeability and operating-system compatibility | [Error Handling for Wrong OS](#skill-error-handling-for-wrong-os) | platform-specific scripts or functions | S | L3 | T1 | None |
@@ -141,9 +144,11 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | Testing with Pester | [Pester 6.3.0 Syntax and Host Requirements](#skill-pester-630-syntax-and-host-requirements) | Pester test authoring | S/Pester 6.3.0 Syntax and Host Requirements, block table, discovery paragraphs and syntax list | IE/— | T1–T2 | T1–T2 |
 | Testing with Pester | [Test File Naming and Location](#skill-test-file-naming-and-location) | Pester test files | S | L2 | T1–T3 | None |
 | Testing with Pester | [Test File Dot-Sourcing Pattern](#skill-test-file-dot-sourcing-pattern) | Pester tests dot-sourcing scripts | S/Test File Dot-Sourcing Pattern. Pester 6.3.0 Syntax and Host Requirements supplies the setup location for the same required loading procedure | L2 | T1–T2 | None |
-| Testing with Pester | [Module Identity in Tests](#skill-module-identity-in-tests) | Pester module tests | S/Module Identity in Tests. The result of independent artifact selection is an input to the subsequent import and identity checks | IE/— | T1 | T1 |
+| Testing with Pester | [Module Identity in Tests](#skill-module-identity-in-tests) | Pester module tests | S/Module Identity in Tests. The result of independent artifact selection is an input to the subsequent import and identity checks | L3 | T1 | None |
+| Testing with Pester | [Module Identity in Tests — private checks](#skill-module-identity-in-tests--private-checks) | Tests that inspect private module members | S/Module Identity in Tests, private-scope condition | IE/— | T1 | T1 |
 | Testing with Pester | [Test Structure: Arrange-Act-Assert](#skill-test-structure-arrange-act-assert) | Pester test authoring | S/Test Structure: Arrange-Act-Assert. Its numbered procedure specifies the ordered construction of each test | L3 | T1–T2 | None |
-| Testing with Pester | [Behavioral and Structural Assertions](#skill-behavioral-and-structural-assertions) | Pester test authoring | S | IE/— | T1 | T1 |
+| Testing with Pester | [Behavioral Assertions](#skill-behavioral-assertions) | Pester test authoring | S/Behavioral and Structural Assertions, observable behavior | L3 | T1 | None |
+| Testing with Pester | [Structural Assertions](#skill-structural-assertions) | Tests that inspect internal state | S/Behavioral and Structural Assertions, structural assertions | IE/— | T1 | T1 |
 | Testing with Pester | [Focused Pester Examples](#skill-focused-pester-examples) | using the specified capture-observation demonstration or adapting its fixture | S/Focused Pester Examples. These instructions are limited to that demonstration | L3 | T1–T3 | None |
 | Testing with Pester | [Defensive Assertions Before Iteration and Indexing](#skill-defensive-assertions-before-iteration-and-indexing) | Pester test authoring | S/Defensive Assertions Before Iteration and Indexing. The numbered properties are separately assessable parts of the prescribed pre-assertion sequence | L2 | T1–T4 | None |
 | Testing with Pester | [Checking Tests Against Deliberate Changes — bug-fix and external-input tests](#skill-checking-tests-against-deliberate-changes--bug-fix-and-external-input-tests) | tests for a bug fix or outside-input handling | S/Checking Tests Against Deliberate Changes. Baseline, mutation, alternative and retention checks are an expressly ordered workflow. The records and independently assessable outcomes remain separate tasks | IE/— | T1–T3 | T1–T3 |
@@ -152,6 +157,7 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | Testing with Pester | [Testing Return Code Conventions](#skill-testing-return-code-conventions) | Pester tests for functions or scripts returning structured data instead of status codes | S/Testing Return Code Conventions, note for object returns | L3 | T1 | None |
 | Testing with Pester | [Functions Returning Integer Status Codes](#skill-functions-returning-integer-status-codes) | Pester tests for integer-status functions and applicable scripts | S/Testing Return Code Conventions and Functions Returning Integer Status Codes. The former establishes coverage and the latter defines the case requirements | L3 | T1–T3 | None |
 | Testing with Pester | [`Test-*` Functions Returning Boolean](#skill-test--functions-returning-boolean) | Pester tests of Boolean-returning `Test-*` functions | S | L3 | T1–T2 | None |
+| Testing with Pester | [Boolean behavior tests for integer-returning `Test-*` functions](#skill-boolean-behavior-tests-for-integer-returning-test--functions) | Pester tests of integer-returning `Test-*` functions | S/Testing (Quick Reference), Return Semantics: Explicit Status Codes, and Testing Return Code Conventions | IE/— | T1 | T1 |
 | Testing with Pester | [Testing Property Names on PSCustomObject](#skill-testing-property-names-on-pscustomobject) | Pester test authoring | S | L2 | T1 | None |
 | Testing with Pester | [Testing Strongly-Typed Array Properties](#skill-testing-strongly-typed-array-properties) | Pester test authoring | S | L2 | T1–T3 | None |
 | Testing with Pester | [Mocking External Dependencies](#skill-mocking-external-dependencies) | Pester tests with external dependencies or mock verification | S | L3 | T1–T3 | None |
@@ -160,7 +166,8 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | PSScriptAnalyzer and CI integration | [PSScriptAnalyzer CI Diagnostic Output — host-native CI diagnostics](#skill-psscriptanalyzer-ci-diagnostic-output--host-native-ci-diagnostics) | emitting host-native analyzer diagnostics in CI | S/PSScriptAnalyzer CI Diagnostic Output, first two paragraphs | L3 | T1–T2 | None |
 | PSScriptAnalyzer and CI integration | [PSScriptAnalyzer CI Diagnostic Output — plain CI log output](#skill-psscriptanalyzer-ci-diagnostic-output--plain-ci-log-output) | plain analyzer diagnostics are written to CI logs, including fallback and supplementary output | S/PSScriptAnalyzer CI Diagnostic Output, third and fourth paragraphs | L3 | T1–T4 | None |
 | PSScriptAnalyzer and CI integration | [PSScriptAnalyzer Severity Filters and Parse Errors — CI gating](#skill-psscriptanalyzer-severity-filters-and-parse-errors--ci-gating) | PSScriptAnalyzer CI gating | S/PSScriptAnalyzer Severity Filters and Parse Errors, first requirement group | L3 | T1–T2 | None |
-| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer Severity Filters and Parse Errors — PSScriptAnalyzer settings in use](#skill-psscriptanalyzer-severity-filters-and-parse-errors--psscriptanalyzer-settings-in-use) | PSScriptAnalyzer settings in use | S/PSScriptAnalyzer Severity Filters and Parse Errors, second requirement group | L3 | T1 | None |
+| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer Severity Filters and Parse Errors — projects using analyzer settings files](#skill-psscriptanalyzer-severity-filters-and-parse-errors--projects-using-analyzer-settings-files) | Projects using analyzer settings files | S/PSScriptAnalyzer Severity Filters and Parse Errors, enabled-rule requirement | L2 | T1 | None |
+| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer Severity Filters and Parse Errors — projects with committed analyzer settings](#skill-psscriptanalyzer-severity-filters-and-parse-errors--projects-with-committed-analyzer-settings) | Projects with committed analyzer settings | S/PSScriptAnalyzer Severity Filters and Parse Errors, committed-settings test requirement | L3 | T1 | None |
 | PSScriptAnalyzer and CI integration | [Running Pester Tests — project-owned CI](#skill-running-pester-tests--project-owned-ci) | project-owned Pester CI discovery and execution | S/Running Pester Tests. Discovery, skipping, container construction and execution use the same required file list. The explicit workflow and input dependency keep those properties together | L3 | T1–T6 | None |
 | PSScriptAnalyzer and CI integration | [Running Pester Tests — interactive examples](#skill-running-pester-tests--interactive-examples) | interactive Pester examples | S/Running Pester Tests, CI failure-handling paragraph | L2 | T1 | None |
 | PSScriptAnalyzer and CI integration | [Running Pester Tests — result or coverage reporting](#skill-running-pester-tests--result-or-coverage-reporting) | Pester result-reporting or coverage examples using these features | S/Running Pester Tests, final prose paragraph before the compliant CI example | L3 | T1 | None |
@@ -183,7 +190,9 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Justify departures from SHOULD or RECOMMENDED practices** | IE/— | G | Neither the required substance nor the acceptance standard for a justification is supplied. A separate written record is not expressly required. |
+| **T1: Evaluate whether a situation-specific reason warrants setting aside a SHOULD or RECOMMENDED practice after weighing its implications** | L4 | G: S/Keywords; RFC 2119 §3 | RFC §3 leaves the exception decision to the reader; no fixed test settles the case. |
+| **T2: Evaluate whether a SHOULD NOT or NOT RECOMMENDED practice may be followed in the circumstances after weighing its implications** | L4 | G: S/Keywords; RFC 2119 §4 | RFC §4 leaves the exception decision to the reader; no fixed test settles the case. |
+| **T3: Provide a justification when departing from a SHOULD or RECOMMENDED practice** | IE/— | G: S/Keywords | The guide requires a justification but does not define what information makes it sufficient. No justification record location is required. |
 
 ### Code layout and formatting
 
@@ -197,15 +206,15 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Place opening braces at statement ends** | L2 | G | Recognize applicable statements and script blocks, including switch clauses. |
-| **T2: Start bodies and aligned closing braces on the prescribed lines, respecting the whitespace-only empty-block exception** | L2 | G | Distinguish empty, commented and nonempty blocks and apply the layout. |
+| **T1: Place opening braces at statement ends** | IE/— | G: S/Brace Placement (OTBS) | The opening-brace rule applies to functions, conditionals, and “most script blocks,” but the guide does not define the complete set of covered block types. |
+| **T2: Start bodies and aligned closing braces on the prescribed lines, respecting the whitespace-only empty-block exception** | IE/— | G: S/Brace Placement (OTBS) | The rule applies to functions, conditionals and “most script blocks” but does not define the full set of covered block types. The affected task scope is not bounded. |
 | **T3: Place explanations for compact empty blocks before the block or after its closing brace** | L2 | G | Identify explanatory comments and apply the permitted positions. |
 
 #### Skill: Exception: catch, finally, and else Keywords
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Keep `catch`, `finally`, `else` and `elseif` on the preceding closing-brace line** | L2 | G: S/Exception: catch, finally, and else Keywords, compliant clause example; Keywords Quick Reference | Recognize connected clauses. |
+| **T1: Keep `catch`, `finally`, `else` and `elseif` on the preceding closing-brace line** | L2 | G: S/Exception: catch, finally, and else Keywords, compliant clause example; Code Layout and Formatting (Quick Reference) | Recognize connected clauses. |
 
 #### Skill: Operator Spacing and Alignment
 
@@ -232,8 +241,9 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Observe the 114-source-character recommendation and apply item-specific splitting exceptions** | IE/— | G | Counting is fixed. Whether splitting impairs use and when prose wrapping is practical are not fully established. |
-| **T2: Keep fitting statements together or split them according to readability and logical grouping** | IE/— | G | The source gives considerations and examples without settling or delegating the clarity standard. |
+| **T1: Apply the 114-character recommendation and item-specific exceptions** | IE/— | G: S/Line Length and Wrapping, first and second paragraphs | The guide does not define when splitting an individual item would impair use. |
+| **T2: Wrap prose, comments and help text at practical points** | IE/— | G: S/Line Length and Wrapping, second paragraph | The guide does not define the practical wrapping criterion. |
+| **T3: Keep fitting statements together or split them according to readability and logical grouping** | IE/— | G: S/Line Length and Wrapping, second paragraph | The source gives considerations and examples without settling or delegating the clarity standard. |
 
 #### Skill: Line Length and Wrapping — PSScriptAnalyzer adopted
 
@@ -407,7 +417,7 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Use only established technical acronyms for the intended meaning, spelling out ambiguous and team-only shorthand** | L2 | G | Retrieve the relevant specification, language or official API usage. |
+| **T1: Use only established technical acronyms for the intended meaning, spelling out ambiguous and team-only shorthand** | IE/— | G: S/Established Technical Acronyms in Local Names | Official usage can confirm spelling, but the guide does not establish when a term is ambiguous enough to spell out. |
 | **T2: Apply the prescribed acronym casing while retaining the type prefix** | L2 | G | Classify genuine two-letter acronyms, longer acronyms, `Id`, `Ok` and ordinary word parts. |
 | **T3: Preserve established command spelling** | L2 | G | Identify command references and retrieve the established spelling. |
 
@@ -534,7 +544,7 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 
 #### Skill: Function and Script Versioning
 
-**Condition:** Distributable functions and scripts. The separate scope question for nondistributable work is recorded in U3.
+**Condition:** Distributable functions and scripts.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
@@ -546,6 +556,14 @@ Task evidence below shows rating-determining tasks and tasks with evidence gaps.
 | **T6: Reset Revision for a changed prefix or new publication; otherwise increment the prior published revision** | L2 | G: S/Function and Script Versioning, Revision bullet and event table | Compare published version components and apply the stated branching rule. |
 
 The guide does not establish a universal initial Major or Minor number.
+
+#### Skill: Nondistributable version metadata
+
+**Condition:** Nondistributable functions and scripts that require comment-based help.
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T2: Apply version-component changes to nondistributable work** | IE/— | G: S/Documentation and Comments (Quick Reference) and Function and Script Versioning | The source requires current-date and revision changes, but the applicable prior baseline for nondistributable work is not established. |
 
 #### Skill: Direct release publication records
 
@@ -573,13 +591,13 @@ The guide does not establish a universal initial Major or Minor number.
 
 ### Functions and parameter blocks
 
-#### Skill: Function Declaration and Structure — general applicability
+#### Skill: Atomic Function Design
 
-**Note:** The template's explicit-return and status-output scope is addressed in U2.
+**Note:** The conflict between the universal explicit-return template and Modern collection streaming is assessed under *Function Declaration and Structure — general applicability*.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Design atomic, reusable, single-purpose functions** | IE/— | G | The source does not settle the boundary for atomicity, adequate reuse or a single purpose. |
+| **T1: Design atomic, reusable, single-purpose functions** | IE/— | G: S/Functions and Parameter Blocks (Quick Reference) | The source assigns these properties but does not settle the boundary for atomicity, adequate reuse or one purpose. |
 
 #### Skill: Function Declaration and Structure — Legacy
 
@@ -590,6 +608,12 @@ The guide does not establish a universal initial Major or Minor number.
 | **T3: Exclude `[OutputType()]`** | L2 | G | Identify the attribute. |
 | **T4: Exclude `begin/process/end` layouts** | L2 | G | Recognize pipeline-block constructs. |
 | **T5: Use an explicit `return` for each single-value function result** | L2 | G: S/Function Declaration and Structure, key characteristic 3; Functions and Parameter Blocks (Quick Reference), v1.0 explicit-return rule | Identify the single-value result and apply the required return form. Selection of an integer status code is assessed separately under *Return Semantics: Explicit Status Codes*. |
+
+#### Skill: Function Declaration and Structure — general applicability
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T1: Reconcile the general single-value function template with Modern collection streaming** | IE/— | G: S/Function Declaration and Structure, key characteristic 3; Output Formatting and Streams (Quick Reference); Processing Collections in Modern Functions | The universal template requires a final status-code return, while Modern collection functions must stream objects directly. The guide does not specify the combined result. |
 
 #### Skill: Parameter Block Design: Detailed Analysis
 
@@ -616,7 +640,13 @@ The guide does not establish a universal initial Major or Minor number.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Make repeated calls behave predictably** | IE/— | G: S/Caller-Owned Objects and Derived Metadata; Metadata | The alternatives are described, but a general standard for predictability is not supplied. |
+| **T1: Preserve caller-owned state while producing derived metadata** | L3 | G: S/Caller-Owned Objects and Derived Metadata | Select an appropriate owned result, working structure or copy; retain the caller's required values and add the derived metadata. |
+
+#### Skill: Caller-Owned Object In-Place Mutation
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T1: Make repeated calls predictable when in-place mutation is a documented purpose** | IE/— | G: S/Caller-Owned Objects and Derived Metadata | The guide recommends predictable repeated calls but does not define the criterion. |
 
 #### Skill: Pipeline Behavior: Deliberately Disabled
 
@@ -631,25 +661,18 @@ The guide does not establish a universal initial Major or Minor number.
 | --- | --- | --- | --- |
 | **T1: Add pipeline input support when needed in scripts requiring modern PowerShell** | IE/— | G: S/Pipeline Behavior: Deliberately Disabled, final sentence | The guide gives no criterion for when pipeline input is needed or what input contract is required. This is a stable conditional task with an undefined criterion, not an unresolved placement. |
 
-#### Skill: Positional Parameter Support — Legacy
+#### Skill: Positional Parameter Support
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Provide positional binding in declaration order for v1.0 usability** | L2 | G | Identify the declaration order and provide the described binding behavior. |
-
-#### Skill: Positional Parameter Support — general applicability
-
-| Task | Outcome | Basis/source | Reader supplies |
-| --- | --- | --- | --- |
-| **T1: Use named call arguments except the permitted single positional message or payload** | L2 | G | Recognize call arguments, allowed `Write-*` commands, target availability, the `Write-Error` message-only case and excluded commands. |
-| **T2: Name additional options and common parameters** | L2 | G | Identify options and their canonical parameter names. |
+| **T1: Bind supported positional parameters in the declared order or at fixed explicit positions** | L2 | G: S/Positional Parameter Support, opening paragraphs and syntax exceptions | Identify the declaration order and apply the fixed binding behavior. The v1.0 checklist restates this requirement and adds no separate result. |
+| **T2: Prefer named arguments in calls, except for the permitted single `Write-*` message or payload** | L2 | G: S/Positional Parameter Support, call guidance | Identify command parameters and apply the stated one-payload exception. |
 
 #### Skill: Documenting Positional Parameters in `.NOTES`
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Document positional support and ordering using the recommended multiline format** | L2 | G: S | Retrieve declared positions and names, omit the dash and apply the supplied layout. The guide also permits a terse form. |
-| **T2: Identify internal-only changeable versus stable distributable contracts in positional documentation** | L2 | G: S | Classify the helper and apply the prescribed contract statement. |
+| **T1: Document expected and commonly used positional parameters in order** | IE/— | G: S/Documenting Positional Parameters in `.NOTES` | The guide limits documentation to expected/common positions, permits a terse form when many parameters are optional, but does not define those selection terms or what counts as many. |
 
 #### Skill: Enforcing a Subset-Only Positional Contract
 
@@ -726,11 +749,16 @@ The guide does not establish a universal initial Major or Minor number.
 
 **Condition:** Legacy work that uses the v1.0 error-suppression mechanism.
 
-**Note:** U5 records the disputed scope and placement of the atomic conversion/error-detection procedure. This skill's outcome is Insufficient evidence because that unresolved task could join it under one supported reading.
-
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
 | **T1: Include one empty function-scope `trap { }` in each v1.0-targeted function** | L2 | G: S/Core Error Suppression Mechanism | Identify each v1.0-targeted function and apply the specified function-scope trap. This is one obligation per function. |
+| **T2: Temporarily suppress non-terminating error output and immediately restore the original preference** | IE/— | G: S/Core Error Suppression Mechanism | The guide does not define the complete set of covered risky operations; the required scope cannot be determined. |
+
+#### Skill: Atomic Error Handling Pattern
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T1: Apply the required atomic sequence to covered conversions and risky operations** | IE/— | G: S/Atomic Error Handling Pattern; Modern Advanced rule 4 | The atomic section has its own unqualified home, but the guide does not define all risky operations and its legacy suppression steps conflict with the Modern prohibition. |
 
 #### Skill: Reference-Comparison Example Preparation
 
@@ -799,7 +827,7 @@ The guide does not establish a universal initial Major or Minor number.
 | --- | --- | --- | --- |
 | **T1: Ensure named causes, operations and items match the actual caught failure** | L3 | G | Create classification and reporting logic based on exception type or documented `FullyQualifiedErrorId`. |
 | **T2: Return truthful contracted outcomes for remaining errors even with Debug disabled** | L3 | G | Construct the generic or differentiated failure result. |
-| **T3: Supply safe caught-failure information on Debug** | L3 | G: S/Cause-Specific Results in Non-Throwing Catches, Debug-information requirement | Compose diagnostic information without exposing sensitive values. |
+| **T3: Supply useful, safe caught-failure information on Debug** | IE/— | G: S/Cause-Specific Results in Non-Throwing Catches, Debug-information requirement | A safe exception type can suffice, but the guide does not define when the information is useful enough in other cases. |
 
 #### Skill: Set-StrictMode Considerations for `finally` Blocks
 
@@ -826,8 +854,7 @@ The guide does not establish a universal initial Major or Minor number.
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Verify destination writeability before significant processing using a create/delete probe** | IE/— | G: S/File Writeability Testing; try/catch Approach; .NET Approach; Approaches | The guide supplies two routes. The significant-processing threshold and full destination acceptance criterion remain unspecified. |
-| **T2: Apply the preference for .NET versus `try/catch` according to the listed use cases** | IE/— | G: S/File Writeability Testing; try/catch Approach; .NET Approach; Approaches | The project may satisfy more than one consideration. The source does not settle competing preferences or define mission-critical or simple utility boundaries. |
+| **T1: Verify destination writeability before significant processing using either expressly permitted create/delete method** | IE/— | G: S/File Writeability Testing; try/catch Approach; .NET Approach; Approaches | The methods are credited for the same preflight result. The significant-processing threshold remains unspecified. |
 
 #### Skill: Operating System Compatibility Checks — PowerShell Core 6+
 
@@ -964,7 +991,13 @@ The following skills apply to projects using or intentionally adopting the testi
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Use private scope only for a justified private check** | IE/— | G | The standard for a justified private check is unspecified. |
+| **T1: Select and test the intended module artifact and identity** | L3 | G: S/Module Identity in Tests | Construct the test setup that independently identifies the intended artifact and checks its module identity. |
+
+#### Skill: Module Identity in Tests — private checks
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T1: Use private scope only for a justified private check** | IE/— | G: S/Module Identity in Tests, private-scope condition | The standard for a justified private check is unspecified. |
 
 #### Skill: Test Structure: Arrange-Act-Assert
 
@@ -973,11 +1006,17 @@ The following skills apply to projects using or intentionally adopting the testi
 | **T1: Arrange test data, act on the subject and assert the expected outcome in order** | L3 | G | Compose the actual setup, operation and checks. |
 | **T2: Restrict each `It` to one specific behavior** | L3 | G | Partition behavior into individual cases. |
 
-#### Skill: Behavioral and Structural Assertions
+#### Skill: Behavioral Assertions
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Limit internal-state inspection to behavior that cannot reliably or practically be checked otherwise** | IE/— | G | The reliability and practicality conditions are not settled or delegated. |
+| **T1: Design assertions for observable behavior** | L3 | G: S/Behavioral and Structural Assertions, observable behavior | Construct assertions that check the intended behavior of the subject. |
+
+#### Skill: Structural Assertions
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T1: Limit internal-state inspection to behavior that cannot reliably or practically be checked otherwise** | IE/— | G: S/Behavioral and Structural Assertions, structural assertions | The reliability and practicality conditions are not settled or delegated. |
 
 #### Skill: Focused Pester Examples
 
@@ -1037,6 +1076,12 @@ The following skills apply to projects using or intentionally adopting the testi
 | --- | --- | --- | --- |
 | **T1: Provide a true-return case** | L3 | G: S | Construct a qualifying positive input and assertion. |
 | **T2: Provide a false-return case** | L3 | G: S | Construct a qualifying negative input and assertion. |
+
+#### Skill: Boolean behavior tests for integer-returning `Test-*` functions
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T1: Cover true and false behavior for integer-returning `Test-*` functions** | IE/— | G: S/Testing (Quick Reference), Return Semantics: Explicit Status Codes, Testing Return Code Conventions, and Functions Returning Integer Status Codes | The unqualified testing rule covers `Test-*` functions generally, but the guide gives no mapping from Boolean behavior to integer status/error outcomes. |
 
 #### Skill: Testing Property Names on PSCustomObject
 
@@ -1103,11 +1148,17 @@ These are guide-assigned requirements for applicable adopting-project work. Thei
 | **T1: Provide a test of committed settings that fails on omitted `ParseError`** | L3 | G | Construct the settings-reading regression test. |
 | **T2: Verify actual gate failure signals independently of the example's assumed effective selection** | L3 | G | Establish which diagnostics and independent failure signals actually fail the gate. |
 
-#### Skill: PSScriptAnalyzer Severity Filters and Parse Errors — PSScriptAnalyzer settings in use
+#### Skill: PSScriptAnalyzer Severity Filters and Parse Errors — projects using analyzer settings files
 
 | Task | Outcome | Basis/source | Reader supplies |
 | --- | --- | --- | --- |
-| **T1: Provide a committed-settings test retrieving rule severities with `Get-ScriptAnalyzerRule` and failing on exclusions** | L3 | G | Construct the metadata-driven test. |
+| **T1: Keep each configured rule's actual severity in the settings file's `Severity` filter** | L2 | G: S/PSScriptAnalyzer Severity Filters and Parse Errors, enabled-rule requirement | Inspect each actual settings file, including generated and uncommitted files; identify enabled or configured rules, including entries with `Enable = $false`; retrieve their fixed severities and confirm the filter names each severity. This requirement does not apply when the settings file has no `Severity` filter. |
+
+#### Skill: PSScriptAnalyzer Severity Filters and Parse Errors — projects with committed analyzer settings
+
+| Task | Outcome | Basis/source | Reader supplies |
+| --- | --- | --- | --- |
+| **T1: Test committed rule-severity coverage with `Get-ScriptAnalyzerRule`** | L3 | G: S/PSScriptAnalyzer Severity Filters and Parse Errors, committed-settings test requirement | Construct a test that reads the committed settings, retrieves each enabled or configured rule's severity, and fails when the filter leaves out that severity. Check the actual gate separately. |
 
 #### Skill: Running Pester Tests — project-owned CI
 
@@ -1164,88 +1215,19 @@ These are guide-assigned requirements for applicable adopting-project work. Thei
 
 This section records placement or task-boundary uncertainty. An undefined criterion within a settled task remains an evidence gap in the **Task Evidence** section above.
 
-### U2: Explicit return and status output for modern collection functions
-
-**Status:** Unresolved applicability of the template's status-code result to Modern collection functions.
-
-**Evidence:** Guide-based, `S`, Function Declaration and Structure, key characteristic 3; Functions and Parameter Blocks (Quick Reference), v1.0 return rules; Return Semantics: Explicit Status Codes; Modern `Output Formatting and Streams` Quick Reference; Processing Collections in Modern Functions.
-
-The profile separates three results. First, the required explicit-return form for a single-value result is Level 2 wherever it applies; the Legacy requirement appears as T5 under **Function Declaration and Structure — Legacy**. Second, selecting a status value is a distinct Legacy task under **Return Semantics: Explicit Status Codes**. Third, Modern collection functions must stream objects directly rather than collect and return the collection. The open question is whether the unqualified template's final `return $statusCode` extends the v1.0 status-code result to Modern collection functions.
-
-| Task | Outcome and ceiling | Supported readings and placement |
-| --- | --- | --- |
-| U2.1: Apply the v1.0 integer status-code result to a Modern function that streams a collection | **IE/—** | **Legacy-only reading:** this task is absent for Modern functions; the collection is streamed directly. **General-template reading:** the sample final status return applies to Modern functions too, but the sources do not explain how that extra return result works with the separately required direct collection stream. This is not a dispute about selecting a code or using explicit `return` for one value. Candidate placement is **Function Declaration and Structure — general applicability** under the broad reading. |
-
-The Modern collection-streaming task remains separately assessed under its own skill. It is not evidence that a Modern status-code task exists under the Legacy-only reading.
-
-### U3: Versioning of nondistributable functions and scripts
-
-**Status:** Unresolved applicability.
-
-**Evidence:** Guide-based, `S`, Documentation and Comments (Quick Reference), Comment-Based Help: Structure and Format, required sections, Help Content Quality: High Standards, item 4, Private/Internal Helper Function Documentation, third paragraph, and Function and Script Versioning, opening paragraph and baseline rules.
-
-| Task | Outcome and ceiling | Supported readings and placement |
-| --- | --- | --- |
-| U3.1: Include internal version metadata in nondistributable helper or entry-point help | **L2** | The quick reference, general help instructions and private-helper discussion support a version entry beyond distributables. Apply the supplied format at the identified help location. The detailed versioning section expressly describes distributables. Candidate placement is the general help content requirement or a separate nondistributable **Function and Script Versioning** group. |
-| U3.2: Apply published-baseline component changes to nondistributable work | **IE/—** | Under the distributable-only reading this additional duty is absent. Under the general checklist reading the applicable baseline for an internal item without a consumer publication is not established. The detailed publication model does not settle that case. |
-
-U3.2 concerns nondistributable work and does not affect the distributable Function and Script Versioning skill. The stable distributable requirements remain separately supported.
-
-### U4: Positional support for Modern declarations
-
-**Status:** Unresolved applicability.
-
-**Evidence:** Guide-based, `S`, Functions and Parameter Blocks (Quick Reference), Positional Parameter Support, opening and Important distinction paragraphs, and [Modern] Enforcing a Subset-Only Positional Contract.
-
-| Task | Outcome and ceiling | Supported readings and placement |
-| --- | --- | --- |
-| U4.1: Provide positional binding in Modern declarations as an expected practice | **L2 only under the general reading** | **Legacy-only reading:** the task is absent for Modern declarations because the Quick Reference expressly limits this recommendation to v1.0-targeted functions. **General reading:** the unqualified Important distinction extends the Level 2 requirement to Modern declarations; identify the intended positions and use the supplied declaration mechanism. Candidate placement is **Positional Parameter Support** for Modern work. The subset-only Modern contract remains independently applicable under both readings. |
-
-The explicit subset-contract enforcement remains applicable under both readings.
-
-### U5: Atomic error-handling scope and grouping
-
-**Status:** Unresolved applicability and task placement. No ceiling is established.
-
-**Evidence:** Guide-based, `S`, Core Error Suppression Mechanism; Error Detection: Reference-Based Comparison; Atomic Error Handling Pattern; Error Context Preservation; Modern `catch` Block Requirements; Architectural Context; and Modern Advanced rule 4.
-
-The atomic-pattern section requires its exact sequence for every type conversion or risky operation. The architectural discussion describes the preceding error-handling material as v1.0, while the modern rules prohibit the legacy trap and preference-toggling approach. The guide does not define all risky operations or settle the scope of the atomic sequence.
-
-| Task | Outcome and contribution | Supported reading and candidate skill effect |
-| --- | --- | --- |
-| U5.1: Apply the prescribed atomic sequence to each covered type conversion or risky operation | **IE/—** | **Legacy-specific reading:** apply the sequence to v1.0 work; conversions have a fixed sequence, but the full risky-operation category is unknown. This task could join **Core Error Suppression Mechanism**, making that skill Insufficient evidence. **Universal reading:** apply it to all covered work; its relationship to the prohibited modern pattern is unresolved. Candidate skill: **Atomic Error Handling Pattern**, Insufficient evidence. |
-| U5.2: Detect new errors using the before/after reference comparison | **L2** | Identify the operation boundary and use the prescribed reference comparison rather than the rejected heuristics. This result belongs to the atomic procedure under either reading. |
-| U5.3: Preserve caller output when a conversion fails | **L3** | Structure conversion and write-back so failure leaves the original caller value intact. This result belongs to the atomic procedure under either reading. |
-| U5.4: Preserve the original error record and its context | **L2** | Retain the original global error records without replacing or clearing them. This result belongs to the atomic procedure under either reading. |
-
-The separate requirement to load helper definitions before running the reference-comparison examples remains in **Reference-Comparison Example Preparation**.
-
-### U6: Boolean test coverage for integer-returning `Test-*` functions
-
-**Status:** Unresolved task applicability. No ceiling is established.
-
-**Evidence:** Guide-based, `S`, Testing (Quick Reference); Return Semantics: Explicit Status Codes; Testing Return Code Conventions; Functions Returning Integer Status Codes; and `Test-*` Functions Returning Boolean.
-
-The Quick Reference requires true and false cases for `Test-*` functions generally. The detailed section limits that test to Boolean-returning functions. The guide permits some `Test-*` functions to return integer status codes but gives no mapping from Boolean test outcomes to those codes.
-
-| Reading | Required task and outcome | Candidate skill |
-| --- | --- | --- |
-| The Quick Reference refers to the Boolean exception | Test both Boolean outcomes for Boolean-returning `Test-*` functions. **L3**, as recorded in the stable Boolean skill. Integer-returning functions retain their integer-code tests. | **`Test-*` Functions Returning Boolean**, Level 3. |
-| The Quick Reference additionally requires Boolean behavior coverage for integer-returning `Test-*` functions | Establish true and false behavior alongside integer status tests. **IE/—**, because the guide provides no mapping between those Boolean outcomes and the integer/error contract. | **`Test-*` Boolean behavior coverage**, Insufficient evidence. |
-
-The stable Boolean-return tests remain required under both readings. The unresolved extension does not change that skill's tasks or rating.
+None.
 
 ## Interpretation Notes
 
-The rubric can support a substantial repository-specific assessment. The unresolved entries concern evidence and the boundaries of individual results. They do not establish a general failure of the scale.
+The rubric can support a substantial repository-specific assessment. The remaining evidence gaps concern available evidence and the boundaries of individual results. They do not establish a general failure of the scale.
 
 Three limitations matter for use of the profile.
 
 1. **Undefined evaluative standards.** The guide repeatedly uses terms such as “appropriate,” “meaningful,” “representative,” “sparingly,” and “non-obvious.” Examples sometimes clarify them without settling their acceptance criteria. Those material gaps have been recorded individually.
-2. **Coverage and source organization.** Several detailed sections use unqualified language alongside version-specific checklist entries. The guide also mixes project-wide adoption instructions with file-level and construct-level rules. Where these affect task identity or placement, the **Unresolved Tasks and Task Sets** section preserves the supported readings.
+2. **Coverage and source organization.** The guide mixes project-wide adoption instructions with file-level and construct-level rules. The task inventory records these different conditions at their applicable skill homes.
 3. **Unavailable adopting-project evidence.** The cited guide and external sources do not supply actual adopting-repository precedence, empty-file policies, consumer-specific artifact contracts or external helper contents. Their absence matters only where it prevents fixing a task outcome.
 
-**L4:** I found no requirement that affirmatively delegates an unsettled acceptance criterion or trade-off strongly enough to establish this level. Instructions to choose an implementation, preserve a contract, handle exceptions or justify departures do not by themselves provide that evidence.
+**L4:** The Keywords skill reaches Level 4 because the guide incorporates RFC 2119 §§3–4, which expressly leave each recommendation-exception decision to the reader after weighing its implications. This does not make unrelated undefined terms such as “clear,” “necessary,” or “representative” Level 4; those remain evidence gaps unless a source separately delegates the criterion.
 
 ### Shared level summary
 
@@ -1258,6 +1240,6 @@ Each level describes the highest kind of contribution the guide leaves to its in
 | 3 | Construct a result whose form is open while the source settles its acceptance criteria. |
 | 4 | Set or reconcile acceptance criteria only when the source delegates that authority. |
 
-Derive a skill outcome from the highest level among its tasks. If an Insufficient evidence task or unresolved placement could raise or change that outcome, publish Insufficient evidence and state the supported ceiling, if any. A ceiling limits the supported level without assigning a rating. Unresolved means task placement, applicability, or task boundaries remain open. All four levels remain defined; unused levels are not evidence gaps.
+**Skill rating:** Apply Section 8.3. If no member task has a numeric level, rate the skill Insufficient evidence. Otherwise, let *M* be the highest numeric member-task level. If *M* is 4, rate the skill Level 4 even when other member tasks or affecting unresolved tasks have no upper bound; list every member task with Insufficient evidence and every affecting unresolved task as evidence gaps. If *M* is below 4, rate the skill Level *M* only when every member task without a numeric level and every affecting unresolved task has an upper bound no higher than *M*. Otherwise, rate the skill Insufficient evidence. For stable skills affected by partition uncertainty, apply this rule separately in each partition; publish a numeric level only if every partition yields the same level, and otherwise publish Insufficient evidence with each partition outcome. List determining tasks and evidence gaps under Section 8.3.
 
 These ratings describe expected work under this guide revision and stated conditions. They do not rate a person or measure ability, experience, difficulty, effort, or time. The skills, evidence, examples and ratings are specific to this repository. Equal levels across languages do not make tasks equivalent. Do not compare, rank, aggregate, or combine outcomes across skills, repositories, or domains.

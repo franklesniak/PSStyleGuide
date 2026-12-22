@@ -2,13 +2,13 @@
 
 # Reader Capability Rubric for Technical Style Guides
 
-**Version:** 1.0.20261220.0
+**Version:** 1.0.20261222.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-20
+- **Last Updated:** 2026-12-22
 - **Scope:** Define the shared capability scale, evidence rules, task outcomes, and interpretation limits for reader profiles across technical style guide repositories.
 - **Related:** [Reader skill profile](reader-skill-profile.md); [Create a language style guide repository](maintainers/create-language-style-guide.md).
 
@@ -118,7 +118,7 @@ A gap is immaterial only when current evidence establishes that it cannot change
 | Reader workflow document | Repository material addressed to the audience that assigns them steps, such as "Before submitting, do X" | Yes, for the assigned steps |
 | Contribution instructions | Material addressed to people who change the guide itself | Yes, but only for a separate contributor audience (Section 4.3) |
 
-A task whose substantive acceptance criteria come from any of these sources has the basis **guide-based**. Section 3.3 explains how basis differs from the source that assigns a task.
+A task has the Guide-based basis only when guide-based evidence supplies every substantive acceptance criterion (Section 3.3). When guide-based and CI-only criteria are jointly needed for one result, or required branches use different substantive bases, the task is Mixed under Section 3.3. A source that assigns a responsibility does not change its basis; record the assignment source separately from each criterion source.
 
 An audience-facing recommendation is a task when the guide presents it as expected practice. An illustrative suggestion with no expectation is not a task.
 
@@ -203,18 +203,24 @@ Tasks for different audiences never share a skill.
 
 Words such as "every," "all," and "always" operate within that scope. A different scope applies only when another current source affirmatively broadens the requirement, or when a restrictive statement whose reach includes the requirement limits it (below).
 
+**Entry-specific applicability tags.** An explicit `Applies to` label or condition attached to one checklist entry, list item, or table row applies to the requirement or requirements in that entry, item, or row. It does not define a home unit or change skill grouping. It does not apply to a sibling entry or row unless it expressly says so. A label attached to a heading applies throughout that unit unless a narrower source states otherwise.
+
 **Restrictive words.** Words such as "only," "solely," "exclusively," and "does not apply to" limit a requirement to a subset of cases. Apply them in this order:
 
-1. **Determine the reach.** A restrictive statement reaches the requirements stated within its own enclosing source unit, including its subordinate units. It reaches a requirement stated outside that unit only when it identifies the other requirement's source unit, for example by naming or cross-referencing it, or expressly states that the limit applies beyond its own unit, such as "throughout this guide." Repeating the same rule or using the same topic, result, property, or file kind does not identify another unit. A sentence such as "strict mode is required only in pipeline scripts" inside a pipeline-specific unit therefore limits that unit's own requirement; it does not override a general-unit requirement for every script unless it names that unit or makes the limit guide-wide.
+1. **Determine the reach.** A restrictive statement governs its enclosing unit and subordinate units. It reaches an outside requirement only if it names that requirement or unit, or says it applies guide-wide. A link is navigational; shared topic or repetition does not extend scope. A limit reaches only the named requirement, not a separate unqualified restatement. Thus, "strict mode is required only in pipeline scripts" limits its pipeline unit, not a general every-script rule unless it expressly governs that rule or applies guide-wide.
 2. **Unit scope.** If a broader statement of the same requirement lies outside the reach, the restrictive statement sets only the scope of its own unit's requirement. The two statements do not conflict, and each applies throughout its own scope. Where their scopes overlap, Section 6.1, item 3 decides whether the narrower statement is a restatement, supplies a mandatory method or detail, or adds a distinct result. Do not treat a possible broader reading of a restrictive statement as an implied limit or a supported reading.
 3. **Cross-unit scope conflict.** If a broader statement of the same requirement (Section 6.1, item 3) lies within the reach, the sources conflict about scope for the cases outside the subset. Follow any precedence that current sources state. Otherwise, apply the conflicting-scope rule below.
 
 **Unit of work.** Use the object for which the source assigns one result, such as a whole change, a file, or an individual construct. When a source requires one result for each file or construct, those files or constructs are elements of the task unless it requires each as a separate deliverable. A condition on the work as a whole is applicability; a distinction among its elements is classified within the task. If source-supported readings change the task boundaries, use the task-set rules in Section 6.3. Do not force one task identity across different task-set readings.
 
-**Conflicting or uncertain scope.** Sometimes sources contradict each other about scope without stated precedence, including a cross-unit scope conflict under the restrictive-words rule, or imply a limit without establishing it.
+**Conflicting or uncertain scope.** Classify scope uncertainty before rating.
+Apply any stated precedence or expressly delegated reconciliation first (Section 7.5). If supported scope states change task identity, number, or boundaries, apply the task-partition rules in Section 6.3 before deciding placement.
 
-- If the source-supported readings place the task in different skills, or in a skill whose applicability conditions are unknown, the task is unresolved (Section 6.3).
-- Otherwise, rate the task under each reading (Section 7.8).
+- **Scope contradiction.** Current statements give the same requirement incompatible scopes for some work, and no current source resolves the conflict or establishes that exactly one statement governs. This includes a restrictive statement that expressly reaches a broader requirement while that requirement still applies outside the restricted subset. Treat the statements as in force at the same time. The conflict is about whether the requirement applies to the outer scope; it remains a contradiction even when one result could satisfy both statements. Do not treat the statements as alternative readings.
+  - If the contradiction is immaterial under Section 3.1, rate the task normally and cite both statements. When material, the task is Insufficient evidence with ceiling “None established.” Record each possible scope resolution only as evidence, not as a supported reading, task outcome, or ceiling.
+  - Apply Section 6.3 to placement, including when the home unit cannot be determined. Place the task in a skill only when its home unit and applicability are established.
+- **Unresolved scope selection.** Current sources establish a closed set of mutually exclusive scope states, establish that exactly one governs, and leave open which state applies. Each state is a supported reading. Apply Section 6.3 to placement, including when the home unit cannot be determined. Rate the task under each reading (Section 7.8), whether or not its placement is resolved. Section 8.2 decides any ceiling.
+- **Unknown scope.** When current sources leave scope uncertain without establishing a closed set of mutually exclusive states or a scope contradiction, apply the existing placement rules in Section 6.3. When the uncertainty is material, the task is Insufficient evidence with ceiling “None established.” Do not infer a closed set from missing precedence.
 
 **Applicability versus classification.** Applicability conditions are circumstances of the work as a whole. Conditions on individual elements of the work are distinctions that the reader applies inside the task (Section 6.1). An undefined or ambiguous element distinction leaves the task's criteria unsettled; it does not make the task's applicability uncertain.
 
@@ -263,12 +269,12 @@ A prerequisite can supply the knowledge needed to design or judge something. It 
 
 ### 4.5 Source-Supported Audience Interpretations
 
-Sources sometimes leave the audience's prerequisites uncertain. Examples are conflicting prerequisite statements, or a statement whose scope is unclear.
+Sources sometimes leave the audience's prerequisites uncertain, for example when it is unclear whether a stated prerequisite applies to the whole audience or to a subset.
 
 1. **Limit interpretations to source support.** Each interpretation is the minimal baseline plus capability that its sources establish. No interpretation falls below the minimal baseline. No interpretation adds capability without source support. A role named in the sources changes the baseline only through prerequisites that the sources attach to that role.
 2. **Use one interpretation when sources are silent.** When sources state no prerequisites, there is one interpretation: the minimal baseline. An unstated or broadly named audience does not, by itself, create uncertainty.
-3. **Treat statements as conflicting only when they are incompatible.** Prerequisite statements conflict only when both cannot hold for the same capability.
-4. **Rate under each interpretation.** When two or more interpretations are supported, apply Section 7.8.
+3. **Separate conflicts from audience alternatives.** Incompatible prerequisites that both apply to the same audience and task are a simultaneous conflict, not alternative interpretations. If material to the result, acceptable-result set, or reader contribution, rate Insufficient evidence with no ceiling. Treat prerequisites as alternatives only when sources leave open which mutually exclusive audience model applies.
+4. **Rate under each interpretation.** When two or more mutually exclusive audience interpretations are supported, apply Section 7.8.
 5. **Do not treat separate audiences as interpretations.** Clearly distinct audiences get separate profiles (Section 4.1).
 
 The profile publishes the interpretations it considered.
@@ -306,6 +312,8 @@ A method is credited only when current evidence establishes all three of the fol
 
 **Documentation is not availability.** A permitted lookup supplies its information. It does not make the tools, services, or generators that it describes available or permitted.
 
+**Named alternative methods.** An instruction that expressly lets the reader choose any named method to satisfy the same requirement establishes permission and sufficiency for that requirement. Check availability, prohibitions, mandatory steps, and workflow constraints separately. Mere permission to use a tool does not establish that it satisfies the requirement. A bare list or mention does not establish method sufficiency or that differing outputs are acceptable. A tool’s ability to process several formats does not establish permission to author in those formats. This rule does not supply missing result criteria, targets, invocations, or permission for unlisted methods.
+
 **Bounded search.** Consider only these methods:
 
 - the methods that current sources name or assign; and
@@ -341,7 +349,7 @@ Evaluate workflow dominance separately under each supported combination of audie
    - W's outcome is no higher than V's when the highest value that W's outcome allows is no higher than the lowest value that V's outcome allows. Because Level 1 is the floor, a Level 1 outcome in W is no higher than any outcome in V.
    - Two Insufficient evidence outcomes also count as equal when both workflows require the same reader actions and sources establish the same missing evidence. A matching state label or ceiling alone is not enough.
    - W's outcome is lower than V's when the highest value that W's outcome allows is below the lowest value that V's outcome allows.
-   - If any task in the set fails these tests, W does not dominate V. Never discard a workflow because another workflow is lower on the tasks that can be compared while an incomparable or unbounded outcome remains on another task.
+   - If any task in the set fails these tests, W does not dominate V. Never discard a workflow because another workflow is lower on the tasks that can be compared while an incomparable outcome remains on another task.
 
    Discard only a workflow that another allowed workflow strictly dominates. Collapse workflows into one representative only when sources establish that their required results, acceptance criteria, reader actions, methods, and evidence are equivalent. Equal numeric levels alone do not establish equivalence.
 3. **One workflow remains.** Rate its tasks under that workflow.
@@ -351,7 +359,7 @@ Evaluate workflow dominance separately under each supported combination of audie
 
 Tasks and skills are formed from source evidence before any task receives a level. The grouping is frozen before rating begins.
 
-A skill's outcome is the highest level among its tasks (Section 8.3). A grouping chosen after levels are known would let the numbers decide what the profile claims, by isolating, absorbing, or balancing high-level tasks.
+A skill's numeric outcome, when Section 8.3 allows one, is the highest level among its member tasks. A grouping chosen after levels are known would let the numbers decide what the profile claims, by isolating, absorbing, or balancing high-level tasks.
 
 ### 6.1 Task Boundaries
 
@@ -381,6 +389,7 @@ A skill's outcome is the highest level among its tasks (Section 8.3). A grouping
    - Lists, sentences, tables, and examples inside such a unit are not separate units.
    - For a CI-only branch, the home unit is the unit that assigns the responsibility. Its check definition or report is evidence, not a home unit.
    - For a task with branches from different bases, identify each branch's basis and home unit before composing the task. A guide-based branch uses the most-specific unit that states its requirement; a CI-only branch uses its assignment unit.
+   - For a result or branch that jointly requires guide-based and CI-only criteria, apply this rule to that result or branch before combining mutually exclusive branches. The home is the most-specific source unit among the assignment evidence types in Section 3.2 that assigns the complete reader-facing responsibility (Section 6.2, item 1). Cite the automated definition as a criterion source, not as a separate home. If no single assignment source unit states the complete responsibility, apply the existing Section 6.2 home-unit rules or record unresolved placement; do not create two task outcomes or a composite home only because CI supplies one criterion.
    - When complementary units state mutually exclusive branches of one result, use their most specific common enclosing unit as the home unit. If branches in separate documents have no common enclosing source unit, use the set of their most-specific branch units as one composite home unit and cite each. Use this only when sources establish mutually exclusive treatments of the same result. A separate CI check definition does not split that home unit or default skill grouping; separate assignment units can.
    - When no heading, procedure, or workflow step qualifies, use the containing document. An unheaded introduction belongs to that document unless a more specific source places it elsewhere.
    - When a requirement appears in several units, use the unit that defines the complete result; other units that repeat it refer to that result.
@@ -403,22 +412,36 @@ A skill's outcome is the highest level among its tasks (Section 8.3). A grouping
 
 ### 6.3 Unresolved Tasks
 
-**When a task is unresolved.** Only placement or task-partition conditions make a task unresolved. A source-supported task is unresolved when either of these holds:
+**When a task is unresolved.** Only placement or task-partition conditions make a task unresolved. Distinguish two kinds of uncertainty:
 
-- its applicability cannot be established, and the source-supported readings place it in different skills, or in a skill whose applicability conditions are unknown (Section 4.2); or
-- its home unit cannot be determined (Section 6.2, item 1).
+- **Placement uncertainty.** The task's statement, result, and boundaries are the same under every supported reading; only its skill placement is uncertain. It is an ordinary unresolved task, with its own outcome, when either of these holds:
+  - its applicability is unsettled and its skill’s applicability conditions are unknown, or source-supported readings or candidate resolutions of a scope contradiction (Section 4.2) place it in different skills; or
+  - its home unit cannot be determined (Section 6.2, item 1).
+- **Partition uncertainty.** Source-supported readings change the identity, number, or partition of independently required results. Record the disputed set as one unresolved task-set entry (below), not as separate ordinary unresolved tasks or as copies of one task.
 
-When coherent source-supported readings partition one result into different tasks, the disputed set is recorded as one unresolved task-set entry (below).
+**Source-supported empty alternatives.** When current sources establish that one supported state assigns no additional result to a disputed part, record that state in the task-set entry as “No additional result,” even if the complete set of possible task partitions is not established. It has no task, disposition, outcome, or evidence gap. Do not form a candidate skill from its absence. Call it an **empty partition** only when current sources establish a closed set of mutually exclusive complete task partitions, at least one assigns a required result, and another assigns none. If the set is not closed, state that it is non-exhaustive; the supported empty state does not imply that other states assign no result. Do not assign a task-set ceiling unless the complete set is exhaustive and bounded (Section 8.2). A task with settled boundaries, home, and applicability remains a member task when only its criteria are missing; use Insufficient evidence for a material gap (Section 3.1). An omission due solely to differences among allowed workflows follows Section 5.5, item 4; it is not an empty alternative. Unsupported conjecture is not a source-supported state (Section 7.8), and a task with settled identity and only uncertain placement follows the placement rules above. If every state in a closed, complete set assigns no result, exclude the candidate instead of publishing an empty task set. An empty alternative contributes no numeric value to a task-set ceiling. If one partition absorbs the result into another task, record a changed partition; do not call it empty.
 
 **Missing criteria do not make a task unresolved.** When a task's applicability, home unit, and boundaries are the same under every supported reading, place it in its skill even when a classification, term, or acceptance criterion that it needs is undefined, ambiguous, conflicting, or undelegated. It is an ordinary member task. Its outcome is Insufficient evidence when the gap is material (Section 3.1), and its effect on the skill follows Section 8.3. A distinction among elements of the work is classified within the task (Section 6.1, item 4), so an undefined distinction leaves the task's criteria unsettled, not its applicability or placement.
 
-**Evidence required for unresolved tasks.** Every ordinary unresolved task and every alternative task in a disputed partition must state the remaining reader contribution or the missing criterion that prevents a fixed outcome, with citations supporting that reading. Shared citations may be referenced rather than repeated. An alternative's task statement and numeric level alone are not enough to reproduce its rating.
+**Evidence required for unresolved tasks.** Each ordinary unresolved task and each alternative task must state the remaining contribution or missing criterion and cite its supporting reading, candidate resolution, or the source or sources that leave applicability or the home unit unresolved. Shared citations may be referenced. A task statement and level alone are not reproducible evidence.
 
-**When task boundaries differ across readings.** If coherent source-supported readings produce different task partitions for one result, create one unresolved task-set entry for that disputed set. Do not record one copy for each alternative or treat the alternatives as simultaneous. Under each complete partition, independently derive its task statements, bases, home units, applicability, levels, skill groups, and skill outcomes. In the single task-set entry, list the alternative task statements and the candidate skill names, conditions, and outcomes for each partition. Also list each invariant task once: its identity and result are the same under every partition, but its skill membership may change. Give it the ordinary task fields, including basis, citations, remaining contribution, and outcome under each reading. In each partition, refer to an invariant task by its statement and show its candidate skill membership; do not duplicate its task details. Include invariant tasks whose outcome or skill outcome changes because of the partition or workflow. Do not publish alternative tasks or displaced invariant tasks as members of separate skill rows. A skill unaffected by the disputed partition can be rated normally. If a skill's name, home unit, applicability, or member tasks differ across readings, do not publish it as a stable skill; retain its candidates in the task-set entry. If those are stable but its outcome differs, publish Insufficient evidence with the skill outcome under each reading. The stable skill references the invariant task by statement; put that task's full task fields only in the task-set entry. The task set has no numeric rating; it records a ceiling only as Section 8.2 allows.
+**Partition versus placement.** Keep the ordinary placement conditions under Placement uncertainty above. Use one task-set entry only when source-supported readings change the identity, number, or partition of independently required results. Each task-set entry states which condition applies and cites every complete partition. For each complete partition, derive task statements, bases, homes, applicability, levels, skill groups, and outcomes separately.
+
+- **Invariant tasks.** A task with the same statement and result in every partition is invariant. Treat its membership as changed whenever its containing skill's name, home units, applicability, or complete member set changes, even if the task appears under the same heading. List an invariant task once in the task-set entry whenever its membership, task outcome, or skill outcome changes, or no stable published skill row contains it in every partition. Include its ordinary evidence fields, outcomes, and placement by reading. Otherwise keep it in its stable skill. Publish a task under a stable skill only if that skill row has the same name, home units, applicability, and complete member set under every partition.
+- **Stable skills.** A skill with the same name, homes, applicability, and members in every partition is stable. Derive its outcome within each partition under Section 8.3. Publish a shared numeric level only when all partitions yield it; otherwise publish Insufficient evidence and show each outcome. Reference an invariant task only in skills where it is a member under every partition.
+- **Unstable skills.** Do not publish a skill whose name, homes, applicability, or member tasks vary. Keep its candidate groups in the task-set entry.
+
+Task sets cover uncertainty about the identity, number, or partition of results. If task statement, result, and boundaries stay fixed and only placement is uncertain, use ordinary unresolved-task treatment and Section 8.3.
+
+The task set has no numeric rating; it records a ceiling only as Section 8.2 allows.
 
 **Placements and affected skills.**
 
-- A **candidate placement** is a skill, existing or new, that the task would join under a source-supported reading.
+The following placement and affected-skill rules apply only to ordinary unresolved tasks whose identity and boundaries are stable. For partition uncertainty, use the task-set entry above; do not apply these publication steps to alternative tasks or to invariant tasks whose skill membership changes.
+
+- A **candidate placement** is a skill, existing or new, that the task would join under a source-supported reading or a candidate resolution of a scope contradiction.
+- For placement and affected-skill analysis only, include source-supported candidate resolutions of a scope contradiction when identifying compatible placements and transitive combinations. These resolutions supply no task outcome or upper bound.
+- When no candidate placement is supported, publish the unresolved task with its source and outcome, state “No placement established,” and infer no affected skill.
 - A placement can also **combine groups**. Under a reading, the task may have a source relationship (Section 6.2, item 3) with tasks in another group. That group and the placement would then combine.
 - A skill is **affected** by the unresolved task when a candidate placement would put the task in it, or would combine it with another group.
 - Relationships that exist only through an unresolved task do not combine published skills while the task remains unresolved. Their possible effect is carried through Section 8.3.
@@ -433,7 +456,7 @@ When coherent source-supported readings partition one result into different task
    - its citations.
 
    Do not list it as a member of any skill, and do not omit it.
-2. **Rate it under each source-supported reading** (Section 7.8).
+2. For an ordinary unresolved task with supported readings, rate it under each source-supported reading (Section 7.8). For a scope contradiction, record each candidate resolution’s contribution as evidence only; when the contradiction is material, the task remains Insufficient evidence with ceiling “None established” (Section 4.2). If no reading or candidate resolution exists, do not invent one; rate the assigned task only when its task, criteria, and remaining contribution are settled.
 3. **Record placements.** Note candidate placements and combinations only when they could change an affected skill's outcome. Include jointly compatible, transitive combinations and their task levels or ceilings.
 4. **Derive effects on affected skills.** Each affected skill names the unresolved task as possibly affecting it, and derives its outcome under Section 8.3.
 
@@ -500,12 +523,12 @@ Every remaining operation is either mechanical or a choice among equivalent alte
 
 A **mechanical operation** has an outcome fixed by its literal inputs and its stated steps. It requires neither interpreting what part of the work means in the domain nor applying a stated case distinction to elements of the work. Mechanical operations include:
 
-Stating the desired result does not make an unspecified operation mechanical. If the reader must recall or retrieve a fixed tool operation that the sources do not give, that contribution is Level 2. For example, running a supplied `terraform providers lock` command is Level 1; committing its output when no commit procedure is supplied requires the reader to know or retrieve the version-control operation and is Level 2. Rate any separately required decision about an unspecified commit message by its own evidence.
-
 - **Executing a stated action.** Examples are running a spelled-out command and viewing or attaching its output, copying stated text, and applying an exact replacement that a credited tool reports.
 - **Going to given locations.** These are locations that are supplied directly, or produced by an explicitly specified operation. Examples are every file in the change, each location that a credited tool reports, and each occurrence of a stated character sequence, matched literally.
   - Matching is mechanical only when the source asks for the literal sequence. When it asks for an element that the sequence spells, such as a key or an identifier, recognizing that element is Level 2.
 - **Executing a fully specified computation.** This means carrying out a procedure that computes its own derived value from given input, such as a check digit. Branches used to calculate that value are part of the mechanical procedure.
+
+Level 1 requires a supplied exact operation and target. If the reader must recall or retrieve a fixed operation, or identify its target by meaning, the contribution is Level 2 when the result and acceptable methods are settled. Use Insufficient evidence only when a material gap in the operation, target, result, or acceptable methods prevents fixing one level (Section 3.1). Open-form construction with settled acceptance criteria is Level 3 (Section 7.2). Running a supplied `<lock command>` in a stated directory is Level 1; committing its output without a prescribed Git operation is Level 2. Rate any separate commit-message decision on its own evidence.
 
 **A derived value is Level 1.** Executing a fully specified computation to produce a field, digit, marker, or other derived value is Level 1 when that value is the task's result, alone or appended to otherwise unchanged input. A marker may name a case; if it is the only branch-specific output, computing it remains Level 1. **Selecting a treatment is Level 2.** It applies when a property of the work selects an additional operation or a separately specified form of that work beyond producing the derived value. For example, choosing between compact and expanded object forms based on the value's character count is Level 2, even if a marker is also recorded.
 
@@ -529,7 +552,7 @@ Without a credited method that does it for them, the reader must do one or more 
 - apply a stated distinction, condition, threshold, exception condition, or precedence rule to elements of the work, including a property the reader computes;
 - select an option by a stated criterion; or
 - retrieve a specific fact by searching a permitted lookup for the relevant entry.
-- supply or recall an established domain fact that the guide, lookups, and baseline do not provide.
+- supply or recall an established domain fact, including a fixed tool operation, that the guide, lookups, and baseline do not provide.
 
 **Test question:** Once every case and fact is correctly identified, do the sources determine the result?
 
@@ -569,9 +592,8 @@ Sometimes criteria are missing, ambiguous, or inconsistent, and no source delega
 
 ### 7.4 Equivalent Choices and Enumerated Options
 
-- **Supplied equivalents are Level 1.** A choice among alternatives counts as execution only when both of these hold:
-  - each alternative's complete form is supplied or mechanically derivable; and
-  - the sources explicitly declare the alternatives equally acceptable.
+- A choice among alternatives counts as execution only when each alternative’s complete form and target are supplied or mechanically derivable, and current sources establish that each independently suffices for the same required result. Apply Section 5.3 to establish method sufficiency and Sections 5.4–5.5 to select credited methods before assessing the remaining choice. A permission to use one of several named methods is governed by Section 5.3; it does not by itself establish equivalence of different complete result forms. Selecting by a property of the work or a stated rule is Level 2. A bare list without permission, selection criteria, or delegated authority does not establish an acceptable-result set; use Insufficient evidence when that gap is material.
+- Throughout this rubric, explicit authorization of any listed complete result as independently sufficient counts as a statement of equivalence. Permission to use a method alone does not supply its result, target, or missing criteria.
 - **Open equivalence is not Level 1.** A statement that every result meeting the criteria is equally acceptable supplies no result. The construction remains Level 3.
 - **Selection by a stated criterion is Level 2.**
 - **An enumerated list alone is not evidence of either.** Sometimes sources list options without stating that they are equivalent, without stating selection criteria, and without delegating the choice. The selection criteria are then unestablished. The task is Insufficient evidence if the gap could change which results are acceptable or the highest kind of contribution needed, even if each reading would receive the same nominal level.
@@ -610,7 +632,9 @@ Rate these by the operations they require under Section 7.2.
 
 Apply the materiality rule in Section 3.1: missing information produces Insufficient evidence when it could change the required result, acceptable-result set, or reader contribution. A difference in acceptable results is material even when it does not change the nominal level. Missing information never establishes delegation. When the task's applicability, home unit, and boundaries are settled, missing information leaves it a member of its skill (Section 6.3).
 
-If simultaneous requirements conflict so that no result can satisfy them, without stated precedence or delegated reconciliation, the task is Insufficient evidence. Do not treat the conflicting rules as alternative readings, even when each rule alone would produce the same level.
+If simultaneous requirements conflict so that no result can satisfy them, without stated precedence or delegated reconciliation, the task is Insufficient evidence. Requirements are simultaneous when current sources make each of them apply to the same result at the same time. They are alternative readings only when sources leave open which of mutually exclusive resolutions of a matter holds, such as audience, scope, applicability, or workflow, and each resolution is a satisfiable requirement on its own (Section 7.8). Do not treat the conflicting rules as alternative readings, even when each rule alone would produce the same level. A simultaneous conflict leaves no acceptable result to bound, so it supports no ceiling (Section 8.2).
+
+A material scope contradiction (Section 4.2) is also not a set of alternative readings and supports no ceiling, even when one result could satisfy both statements.
 
 ### 7.6 Diagnostics, Causes, and Repairs
 
@@ -638,17 +662,21 @@ The amount of work, number of files, or time required never raises a level. A ta
 Sources sometimes support more than one reading of a matter that affects a task:
 
 - audience interpretations (Section 4.5);
-- scope or applicability readings, including those that make a task unresolved (Sections 4.2 and 6.3); and
+- scope or applicability states that sources establish as mutually exclusive while leaving open which one governs, including an unresolved scope selection and readings that make a task unresolved (Sections 4.2 and 6.3); and
 - remaining allowed workflows (Section 5.5).
 
 Determine the task's outcome under each reading, and record the remaining operations that each reading requires.
 
-Each reading must describe a coherent requirement supported by the sources. If current requirements apply simultaneously and cannot be satisfied together, Section 7.5 applies instead. For workflow readings, include only workflows whose required task sets include this task under its applicability conditions. Omission from another workflow is not an outcome or missing evidence. If task inclusion or applicability is unresolved and could change its outcome, use Insufficient evidence.
+Supported readings are mutually exclusive alternatives: current sources leave open which reading holds, but exactly one can hold, and each must describe a coherent, satisfiable requirement supported by the sources. Requirements that sources make apply at the same time are not alternative readings; if they cannot be satisfied together, Section 7.5 applies instead. For workflow readings, include only workflows whose required task sets include this task under its applicability conditions. Omission from another workflow is not an outcome or missing evidence. If task inclusion or applicability is unresolved and could change its outcome, use Insufficient evidence.
+
+A scope contradiction under Section 4.2 is not a supported reading. Its candidate resolutions identify possible placements only; they do not create task outcomes or a ceiling.
 
 - **Same outcome.** If every reading establishes the same required result and the same acceptable-result set, and requires the same highest kind of contribution, assign that numeric level. Readings may still differ in routine operations, methods, or lookups within that kind, such as running different spelled-out commands, using different credited methods, or retrieving a fixed fact from different permitted lookups. Such differences are not material and never make the outcome Insufficient evidence. Record each reading and its operations with the task's evidence in the source-based assessment record. When the task is published, its remaining-contribution entry states those operations by reading under the single numeric outcome.
 - **Material difference.** Readings differ materially when they establish different required results or acceptable-result sets, or require different highest kinds of contribution. A difference in required contribution is material only when it changes the highest kind required. A common numeric level alone does not resolve materially different acceptable results. When readings differ materially, the task is Insufficient evidence. Publish its outcome under each reading, and its ceiling only when Section 8.2 supports one.
 
 Never consider a reading that sources do not support.
+
+Outside the workflow-omission case in Section 5.5, item 4, record a source-supported no-additional-result alternative in the task-set entry under Section 6.3, even when the set is non-exhaustive. It has no task outcome. Do not call it a closed empty partition or assign a ceiling unless the complete set is established as exhaustive and bounded under Section 8.2. Exclude a conjectured result only when neither current sources nor any source-supported partition assigns it. An assigned task with contradictory or unknown scope follows Section 4.2.
 
 ### 7.9 The Floor and Unused Levels
 
@@ -664,6 +692,7 @@ Never consider a reading that sources do not support.
 **Insufficient evidence.** The task is in scope and source-supported, but current evidence does not support a single level. Causes include:
 
 - criteria that are missing, ambiguous, or inconsistent, without delegation;
+- a material scope contradiction (Section 4.2);
 - enumerated options without selection criteria or a statement of equivalence;
 - lookups, methods, or permissions that are unclear and material;
 - outcomes that differ materially across supported readings (Section 7.8); and
@@ -701,24 +730,25 @@ A ceiling is the highest level that current evidence allows for a task with Insu
 
 | Ceiling | Condition |
 | --- | --- |
-| Ceiling 1 | Exhaustive bounded readings each establish Level 1, but Section 7.8 requires Insufficient evidence because they differ materially. |
+| Ceiling 1 | For an individual task, exhaustive bounded readings each establish Level 1, but Section 7.8 requires Insufficient evidence because they differ materially. For a disputed task set, the complete partitions are exhaustive and bounded, at least one actual alternative task exists, and every actual alternative task is numeric Level 1; an empty partition has no task outcome and does not defeat this set-level ceiling. |
 | Ceiling 2 | Sources establish every acceptable result form, and either the selecting distinctions or criteria, or a prescribed repair for each cause. The only open question is whether some locating, classifying, or retrieval is supplied by a lookup, a method, or the baseline. |
 | Ceiling 3 | Sources settle the acceptance criteria and delegate none. The result form may be open. The only open question involves, at most, construction. |
 | Across readings | Under Section 7.8, the supported readings are exhaustive and bounded. The ceiling is the highest numeric level or ceiling among them. This applies even when the readings differ in applicability, task partition, or acceptable results. |
 
-**Exhaustive bounded readings.** Readings qualify only when both of these hold:
+**Exhaustive bounded readings.** Readings qualify only when all of these hold:
 
-- current sources establish the complete set of ways the matter can be resolved, so the recorded readings are the only source-supported readings. Examples are two conflicting statements without precedence, a closed set of allowed workflows, or a closed set of audience interpretations; and
+- current sources establish the complete set of ways the matter can be resolved, so the recorded readings are the only source-supported readings. Examples are a source-defined closed set of allowed workflows, a source-defined closed set of mutually exclusive audience interpretations, or scope alternatives where current sources establish that exactly one scope state applies to the work and define the complete candidate set. A scope contradiction is not a bounded reading set and supports no ceiling, even when its candidate resolutions are individually bounded.
+- the readings are mutually exclusive alternatives: exactly one of them can hold, and each is satisfiable on its own. Requirements that apply simultaneously but cannot all be satisfied are not readings; Section 7.5 governs them, and they support no ceiling; and
 - each reading settles its own scope, applicability, task boundaries, and acceptable-result set, and gives the task a numeric level or a ceiling.
 
 A difference in acceptable-result sets does not by itself prevent a ceiling when the supported readings are exhaustive and each result set is settled. The ceiling must cover the highest outcome across every reading. If even one reading leaves its acceptable-result set or criteria materially open, no ceiling is established.
 
 **Unknown or unsettled matters are not bounded.** Record "None established" when sources leave scope or acceptance criteria unknown or materially unsettled instead of offering a closed set of readings. Examples are an undefined evaluative term, silence about criteria, and an unclear range of covered checks. Listing the interpretations a rater can imagine does not make an open question exhaustive.
 
-**Task partitions.** When readings partition a disputed result set into different tasks (Section 6.3), apply the same test to every alternative task under every complete partition. If those partitions are exhaustive and bounded, the task-set entry records the highest of their levels and ceilings as its ceiling. Each invariant task receives its own outcome and any ceiling under this section. A task-set ceiling is not a rating and gives the set no numeric outcome.
+**Task partitions.** When readings partition a disputed result set into different tasks (Section 6.3), apply the same test to every actual alternative task under every complete partition. An empty partition (Section 6.3) counts toward exhaustiveness but has no task outcome and contributes no numeric value; it does not by itself defeat a ceiling. A source-supported no-additional-result alternative may be recorded when the set is not exhaustive, but it does not make the set exhaustive or support a ceiling. If alternatives are not established as exhaustive and bounded, record “None established,” even when one supported alternative assigns no additional result. If the partitions are exhaustive and bounded, the task-set entry records the highest supported level or ceiling among actual alternative tasks. A task-set ceiling of 1 is supported when the complete partitions are exhaustive and bounded, at least one actual alternative task exists, and every actual alternative task has numeric Level 1. The individual-task rule that every reading establish Level 1 does not apply to the set, because an empty partition has no task outcome. For any other ceiling, apply the existing ceiling conditions to each actual alternative task. If any actual alternative task has Insufficient evidence with no ceiling, any actual alternative task has Level 4, or a partition is not exhaustive and bounded, record “None established.” If the highest supported value is 1 but any actual alternative task has only an individual ceiling of 1 rather than numeric Level 1, record “None established” for the set. Rate each invariant task under Sections 7.7–7.8 and 8.1–8.2 within each partition. Exclude invariant tasks from the task-set ceiling. Apply Sections 6.3 and 8.3 to their publication and skill effects. A task-set ceiling is not a rating and gives the set no numeric outcome.
 
-- **Ceiling 1 is limited.** Record a ceiling of 1 only when Section 7.8 requires Insufficient evidence because exhaustive bounded readings differ materially and every reading establishes numeric Level 1. When the supported result and acceptable-result set are settled and meet Level 1, assign Level 1 instead of a ceiling.
-- **No ceiling of 4.** A ceiling of 4 would impose no limit. When the supported maximum would be 4, when any reading gives neither a numeric level nor a ceiling, or when the readings are not exhaustive and bounded, record "None established."
+- **Ceiling 1 is limited.** Record a ceiling of 1 only when Section 7.8 requires Insufficient evidence because exhaustive bounded readings differ materially and every reading establishes numeric Level 1. Each reading must supply the exact operation, its target, and a settled acceptable result (Section 7.2). A simultaneous conflict between Level 1 requirements, or unsettled method acceptability or criteria in any reading, supports no ceiling of 1. When the supported result and acceptable-result set are settled and meet Level 1, assign Level 1 instead of a ceiling. For a disputed task set, a ceiling of 1 is available only under the task-partition rule above. Do not require an empty partition to have a numeric outcome, and do not assign a ceiling of 1 if any actual alternative task is not numeric Level 1 or has materially unsettled criteria.
+- **No ceiling of 4.** A ceiling of 4 would impose no limit. When the supported maximum would be 4, when any reading gives neither a numeric level nor a ceiling, or when the readings are not exhaustive and bounded, record "None established." For a disputed task set, apply these tests to the complete partitions and actual alternative tasks only. An empty partition counts toward exhaustiveness, has no task outcome, and does not trigger the missing-outcome condition. Assess invariant tasks separately.
 - **Enumeration is not enough.** A list of options without selection criteria or a statement of equivalence supports no ceiling. Its possible selection criteria are open, not a closed set of readings.
 - If more than one ceiling applies to the same reading, record the lowest supported ceiling. Across readings, use the highest ceiling.
 
@@ -726,17 +756,18 @@ A ceiling is not a rating.
 
 ### 8.3 Skill Outcome
 
-**Which tasks are considered.** For each skill, consider:
+**Which tasks are considered.** Apply this section to stable published skill rows. Consider their member tasks and each ordinary unresolved task that may affect them under Section 6.3. Do not use this section to publish candidate skills whose name, home units, applicability, or member tasks vary across disputed partitions; Section 6.3 governs those task sets.
 
-1. its member tasks; and
-2. each unresolved task that affects the skill (Section 6.3).
+For partition uncertainty, derive each stable skill's outcome inside each complete partition from that partition's members and task levels. Then compare outcomes: publish a numeric level only when every partition yields it; otherwise publish Insufficient evidence and show each result. List determining tasks by partition when they differ.
 
 **Upper bounds:**
 
 | Task | Upper bound |
 | --- | --- |
 | Member task with Insufficient evidence | Its ceiling. If it has no ceiling, it has no upper bound. |
-| Unresolved tasks affecting this skill | Consider jointly compatible placements, including transitive combinations, under each source-supported reading. In each resulting group, take the highest level or ceiling among its tasks. The upper bound is the highest across those readings. Ignore combinations that require incompatible readings. If a task that could affect the skill has neither a level nor a ceiling under a compatible reading, there is no upper bound. |
+| Ordinary unresolved tasks affecting this skill | Consider jointly compatible placements, including transitive combinations, under each source-supported reading. In each resulting group, take the highest level or ceiling among its tasks. The upper bound is the highest across those readings. Ignore combinations that require incompatible readings. If a task that could affect the skill has neither a level nor a ceiling under a compatible reading, there is no upper bound. |
+
+An ordinary unresolved task with a material scope contradiction or materially unknown scope under Section 4.2 provides no upper bound to any skill it could affect. Do not infer an upper bound from candidate resolutions or an incomplete set of scope readings. An immaterial scope contradiction does not itself remove an upper bound. Assess independent placement uncertainty and evidence gaps under Sections 6.3 and 8.3.
 
 **Derivation steps:**
 
@@ -751,7 +782,7 @@ A ceiling is not a rating.
 - **Numeric skill rating.** The determining tasks are the member tasks rated at *M*.
 - **Insufficient evidence skill.** The determining tasks are the tasks that prevent a rating.
 
-Do not publish a provisional number for an Insufficient evidence skill. Retain every task outcome in the source-based assessment record. The profile shows the task outcomes required by Section 10.
+Do not publish a provisional overall number for an Insufficient evidence skill. Where Section 6.3 requires reading-specific skill outcomes, show them only as outcomes under their respective partitions, not as an overall rating. Retain every task outcome in the source-based assessment record. The profile shows the task outcomes required by Section 10.
 
 ### 8.4 Cross-Skill Prohibition
 
@@ -766,7 +797,7 @@ Skill outcomes are never aggregated, averaged, summed, counted by level, ranked,
 | Excluded | Candidate task | Yes | No | No |
 | Retired | Previously published task, numeric or Insufficient evidence, during revision | Yes | No | No |
 
-"Unresolved" is a placement or task-boundary status, not an outcome. Only the conditions in Section 6.3 create it; a missing classification or acceptance criterion alone does not. An unresolved task has its own outcome; a disputed task set is recorded once with outcomes under each partition, has no numeric rating, and records a ceiling only under Section 8.2. Invariant tasks displaced from stable skill rows appear once in that task-set entry with their evidence and outcome.
+"Unresolved" is a placement or task-boundary status, not an outcome. Only the conditions in Section 6.3 create it; a missing classification or acceptance criterion alone does not. An ordinary unresolved task, whose placement alone is uncertain, has its own outcome; a disputed task set is recorded once with outcomes under each partition, has no numeric rating, and records a ceiling only under Section 8.2. An invariant task is not itself unresolved; when the partition changes its skill membership, outcome, or skill outcome, it appears once in that task-set entry with its evidence, outcomes, and candidate placements. A stable skill row references an invariant task only when that task is a member of the skill under every partition.
 
 ## 9. Rating Procedure
 
@@ -800,7 +831,7 @@ The structure below prescribes **fields only**. It does not prescribe skill name
 
 ## Profile Scope
 
-- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20261220.0
+- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20261222.0
 - **Guide sources:** `<repository-relative path(s)>`
 - **Incorporated external sources:** `<identified public title and link when supplied; otherwise repository statement and any missing identity details; incorporation or assignment statement with path and heading, or None>`
 - **Source revision:** `<revision identifier or date>`
@@ -819,7 +850,7 @@ The structure below prescribes **fields only**. It does not prescribe skill name
 - **Applicability conditions:** `<same as profile, or narrower conditions with citation>`
 - **Grouping basis:** `<home unit(s); any shared-result, shared-workflow, or dependency relationship, with citation>`
 - **Skill rating:** `<Level 1, Level 2, Level 3, Level 4, or Insufficient evidence>`
-- **Determining tasks:** `<tasks rated at the skill's level | tasks preventing a rating>`
+- **Determining tasks:** `<tasks rated at the skill's level by reading, if needed | tasks preventing a rating>`
 - **Evidence gaps:** `<affected task statements; explain missing information in each task entry | "None">`
 
 | Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
@@ -832,11 +863,11 @@ The structure below prescribes **fields only**. It does not prescribe skill name
 
 <!-- List unresolved tasks. For boundary ambiguity, use one row for the complete disputed task set. Write "None" if empty. -->
 
-For a task-set row, list each complete source-supported partition, its alternative task statements and outcomes, and its candidate skill groups and outcomes in the last column. List invariant tasks once in the fifth column with their ordinary task fields. In each partition, reference those tasks by statement and show their skill membership without repeating their details. If a stable skill outcome differs by reading, the skill row references the invariant task by statement and shows the skill outcome under each reading; do not repeat the task's full fields in the skill row. Do not publish alternative tasks or displaced invariant tasks as members of separate skill rows.
+List every complete partition, alternative tasks, and candidate skill outcomes. List an invariant task once with ordinary evidence fields only when its membership, outcome, or skill outcome changes; reference it by statement in each partition. Otherwise keep it in its stable skill row. Derive stable skill outcomes within each partition before comparing them, and reference an invariant task only in skills containing it under every partition. Never publish alternatives or displaced invariant tasks as skill members. When no candidate placement is supported, state “No placement established,” cite the source or sources that leave applicability or the home unit unresolved, and do not list the task as affecting any skill. Show each source-supported no-additional-result alternative as “No additional result,” with its citations, and say whether the alternatives are exhaustive. It has no task outcome or evidence gap. If the alternatives are not exhaustive, state “None established” for the task-set ceiling.
 
 | Task or disputed task set | Outcome and ceiling, or task-set status | Why unresolved | Evidence, basis, and citations | Invariant tasks and outcomes, once | Partition tasks, remaining contribution, evidence, and candidate skill outcomes by reading |
 | --- | --- | --- | --- | --- | --- |
-| `<statement; result, or disputed result set>` | `<Level n or Insufficient evidence; ceiling if applicable, or unresolved task boundaries with task-set ceiling or None established>` | `<unsettled applicability with different candidate skills, undetermined home unit, or disputed task partition; a missing criterion alone is not a reason>` | `<basis: Guide-based, CI-only, or Mixed by branch; citations; affecting lookups or methods>` | `<None, or invariant task statements, results, basis, citations, remaining contribution, and outcomes under each reading>` | `<alternative task statements, remaining contribution or gap, supporting citations, outcomes, and candidate skills for each reading; reference invariant tasks by statement>` |
+| `<statement; result, or disputed result set>` | `<Level n or Insufficient evidence; ceiling if applicable, or unresolved task boundaries with task-set ceiling or None established>` | `<unsettled applicability, including when no candidate placement is established, undetermined home unit, or disputed task partition; a missing criterion alone is not a reason>` | `<basis: Guide-based, CI-only, or Mixed by branch; citations; affecting lookups or methods>` | `<None, or affected invariant task statements, results, basis, citations, remaining contribution, and outcomes under each reading>` | `<alternative task statements, remaining contribution or gap, supporting citations, outcomes, and candidate skills for each reading; reference invariant tasks by statement>` |
 
 ## Interpretation Notes
 
@@ -854,12 +885,13 @@ complete definitions. A task may also require lower kinds of contribution.
 - **Insufficient evidence:** Current sources do not support a single level. The
   row states what is missing. A ceiling is the highest level that current
   evidence allows. A ceiling is not a rating.
-- **Unresolved task:** A task whose applicability, home unit, or task partition
-  is unsettled, so it cannot yet be placed in a skill. Each skill that it could
-  affect lists it. A task with a settled placement and a missing criterion is an
-  ordinary Insufficient evidence member task.
-- **Skill rating:** The highest level among the skill's tasks, unless an evidence
-  gap could exceed it.
+- **Unresolved task:** An ordinary task whose applicability or home unit is
+  unsettled, so it cannot yet be placed in a skill, or a task set whose
+  required-result partition is uncertain. A stable skill lists an ordinary
+  unresolved task only when it could affect that skill. A task with a settled
+  placement and a missing criterion is an ordinary Insufficient evidence
+  member task.
+- **Skill rating:** Apply Section 8.3. If no member task has a numeric level, rate the skill Insufficient evidence. Otherwise, let *M* be the highest numeric member-task level. If *M* is 4, rate the skill Level 4 even when other member tasks or affecting unresolved tasks have no upper bound; list every member task with Insufficient evidence and every affecting unresolved task as evidence gaps. If *M* is below 4, rate the skill Level *M* only when every member task without a numeric level and every affecting unresolved task has an upper bound no higher than *M*. Otherwise, rate the skill Insufficient evidence. For stable skills affected by partition uncertainty, apply this rule separately in each partition; publish a numeric level only if every partition yields the same level, and otherwise publish Insufficient evidence with each partition outcome. List determining tasks and evidence gaps under Section 8.3.
 - **Unused levels:** A level with no tasks is not a gap.
 - **Limits:** Ratings do not rate any person, and do not indicate difficulty,
   effort, or time. Equal numbers do not mean equivalent tasks. Ratings are not
@@ -960,11 +992,16 @@ Unless an example says otherwise:
 
 **Uncertain task partition with an invariant task.**
 
-- **Source facts:** The guide requires a fixed header for each public file and a composed header under fixed criteria for each private file. It permits either submitting each file separately or submitting a batch. A separate release-notice subsection requires the same fixed notice for the change in either mode. The batch workflow groups the notice with the headers; no such workflow applies when each file is submitted separately. No source establishes which delivery unit controls header task boundaries.
+- **Source facts:** Table 4 lists public files; each needs the Example 5 header on its first line. Private files need composed headers under fixed criteria. Files may be submitted singly or in a batch. Both modes require the Example 6 release notice; only the batch groups it with header work. Sources do not settle header task boundaries.
 - **Reading A — separate files:** The public-header task is Level 1 in `Public file headers`; the private-header task is Level 3 in `Private file headers`. The invariant release-notice task is Level 1 in `Release notice`.
 - **Reading B — batch:** One task covers the batch's headers, with public and private branches, and is Level 3. The batch workflow groups the invariant Level 1 release notice with it in `Batch handoff`, rated Level 3.
-- **Publication:** Record one unresolved task set. List the release-notice task once with its result, basis, evidence, remaining contribution, and Level 1 outcome. Reference it in both partitions: alone in Reading A and as a member of `Batch handoff` in Reading B. List the alternative header tasks and candidate skill outcomes under each partition. Do not publish a stable `Release notice` skill because its membership changes; do not duplicate its task record. Skills unrelated to headers remain unaffected.
+- **Publication:** Use one task-set entry. List the release notice once with its normal fields and Level 1 outcome, then reference it in each partition. It is its own Level 1 skill in Reading A and joins the Level 3 `Batch handoff` skill in Reading B. List the alternative header tasks and outcomes by partition. Do not duplicate the notice or publish an unstable skill; publish unrelated stable skills normally.
+- **Contrast: placement uncertainty only.** If each header task had the same statement and result under both modes and only its home unit were disputed, each would be an ordinary unresolved task with its own outcome (Section 11.4), not part of a task set.
 - **Task-set ceiling:** 3. The two submission modes are the only supported partitions, and every alternative task has a numeric level, so the partitions are exhaustive and bounded (Section 8.2). The ceiling is not a rating.
+
+**Partition that omits a result.** `docs/style/changes.md`, “Change summary,” requires a change summary with the Section 4 elements; composing it is Level 3. `docs/style/migration.md`, “Migration notes,” says: “The maintainers have adopted exactly one of two policies, recorded outside this guide. Under policy P, copy the Example 8 notice unchanged to the end of each change description. Under policy Q, no notice is required. Authors do not choose the policy.” Under P, the notice is one alternative Level 1 task and forms a `Migration notes` skill. Under Q, the disputed task set has an empty partition: “No additional result.” Publish one task-set entry with both complete partitions and citations; do not give the omitted notice an outcome in Q. `Migration notes` is unstable and is not published. `Change summary` is stable and remains Level 3. The task-set ceiling is 1 because the policies are exhaustive and the only actual alternative task is Level 1. If the source instead required “an appropriate migration note” without criteria or a policy omitting the result, the task would exist with Insufficient evidence; that is not an empty partition.
+
+**Supported absence in a non-exhaustive set.** The guide says: “An external authority selects exactly one policy. Under policy A, append the supplied notice to each change description. Under policy B, no additional notice is required. Other policies may also be selected; their requirements are not stated here. Authors do not select the policy.” Record the Level 1 notice task under A and “No additional result” under B. State that the alternatives are not exhaustive because other policies may apply. Do not invent an outcome for those other policies. The task-set ceiling is “None established” because the complete set is not known.
 
 ### 11.2 Numeric Levels
 
@@ -983,11 +1020,11 @@ Unless an example says otherwise:
 | "For each version in Table 10, run `<build command> --version <v>`, and attach the results." | Level 1 | This is a consequence test against a fixed list, done by spelled-out commands. It is not Level 4. |
 | "Add a caption to every table that lacks one. The caption states the table's subject and units in at most one sentence." | Level 3 | Locating tables is Level 2. Composing captions under fixed content criteria is Level 3, and the highest kind governs. Declaring every conforming caption equally acceptable would not lower this. |
 
-**Level 1: fully specified task.** A submitting guide assigns only running the named formatter, with its configuration, on every changed file and forbids editing its output. The command and target set are explicit, so the task is Level 1.
+**Level 1: fully specified task.** The guide supplies `<formatter command>` with configuration, targets every changed file, and forbids editing its output. Run it: Level 1. If it only names the formatter, retrieving its invocation is Level 2 (Section 7.2).
 
 **Level 1: equivalent choices.** The guide supplies two complete license lines and accepts either without distinction. Choosing one is Level 1.
 
-**Level 1: credited diagnostic.** The guide states an identifier-casing rule; the permitted linter reports every violation's location and exact replacement. Running it and applying the replacements is Level 1. Without that credited linter, locating and classifying identifiers would be Level 2.
+**Level 1: credited diagnostic.** A guide requires every ASCII identifier in changed files to be lowercase. The submitting instructions supply the literal command `lint --changed-files`, target every changed file, and state that the diagnostic reports every non-lowercase identifier's location and exact replacement. Running the command and applying its reported replacements is Level 1. Without the supplied command, retrieving the fixed invocation is Level 2; without the diagnostic, locating and classifying identifiers is Level 2.
 
 **Level 2: locate by meaning.** A guide defines literal values and gives a table selecting form B when a listed character occurs, form A otherwise. The reader must locate values in domain syntax and apply the stated distinction; the result is Level 2.
 
@@ -999,7 +1036,7 @@ Unless an example says otherwise:
 
 **Level 4: clear delegation.** The guide lets authors decide whether a default pattern would make results harder to maintain for expected consumers. It supplies two equally acceptable alternatives and asks for a reason. Selecting the pattern is Level 4 because the author judges the stated condition. Recording a reason is a separate task with no acceptance criterion, so it is Insufficient evidence; the reason gap does not lower the skill's Level 4 outcome.
 
-**Conflict without delegation.** One guide says to put all imports at file start; another says to put each import before its first use. With no precedence or reconciliation rule, rate Insufficient evidence; what is missing is a rule that resolves the conflict.
+**Conflict without delegation.** One guide requires `imports begin` on every file's first line; another forbids it there. Both apply and cannot be satisfied, so this is a simultaneous conflict, not alternative readings (Section 7.5). Without precedence, rate Insufficient evidence with no ceiling.
 
 ### 11.3 Task and Skill Evidence States
 
@@ -1030,7 +1067,7 @@ Unless an example says otherwise:
 - **Rated task:** the literal-form task from Section 11.2, at Level 2.
 - **Date task:**
   - Table 3 gives one date form for user-visible text and one date form for all other text. The guide states how to tell these contexts apart.
-  - `docs/submitting.md` says that authors may run the date checker locally, and the CI report is visible to them. It reports exact locations and replacements. No source establishes whether it covers every date in a change.
+  - `docs/submitting.md` spells out `<date-check command>`, says that authors may run it locally on the change, and makes the CI report visible to them. It reports exact locations and replacements. No source establishes whether it covers every date in a change.
   - If it covers every date, the task is Level 1. Otherwise, the reader must locate and classify the remaining dates, which is Level 2.
   - **Outcome:** Insufficient evidence.
   - **Ceiling:** 2.
@@ -1093,40 +1130,30 @@ Unless an example says otherwise:
 - **Statement in `dependencies.md`:** "Every project pins each external dependency to the exact version recorded for it in `deps.lock`, in the Table 7 form."
 - **No precedence:** Neither statement states precedence.
 
-**Why unresolved:** The `publishing.md` statement expressly reaches the `dependencies.md` rule by cross-reference and limits it to publishing projects. The `dependencies.md` rule states the same requirement for every project. This is a cross-unit scope conflict for projects that do not publish a module (Section 4.2, restrictive words). The readings determine which unit defines the result, and so they place the task differently:
+**Disposition of the original source facts:** The `publishing.md` statement expressly reaches the `dependencies.md` rule, while that rule applies the same pinning requirement to every project. No source resolves the conflict or establishes that exactly one statement governs. The disagreement concerns whether pinning applies to projects that do not publish a module. It remains a scope contradiction even though a pinned dependency could satisfy both statements.
 
-- **Reading A** (publishers only): the `publishing.md` statement governs the scope and defines the complete requirement, including its mandatory method. Its unit is the home unit, and the task falls in Skill G.
-- **Reading B** (all projects): the `dependencies.md` statement defines the result for every project. The `publishing.md` statement adds a mandatory method for publishing projects. The home unit is in `dependencies.md`, and the task falls in Skill F.
+**Candidate resolutions (evidence only):** If the `publishing.md` statement governs, the task would use its mandatory lock command and fall in Skill G at Level 1. If the `dependencies.md` statement governs, the task would fall in Skill F at Level 2 because no source makes the lock command available to non-publishing projects. These are candidate resolutions, not readings or outcomes.
 
-Neither placement creates a source relationship with another group, so no combination arises.
+**Task outcome:** Insufficient evidence. Ceiling: None established. The candidate resolutions place the task in different skills, so it is an ordinary unresolved task with candidate placements in Skills F and G. Neither candidate resolution is an outcome or ceiling. The pinning task is determining for both skills; Skills F and G are each Insufficient evidence with no upper bound from this task. Neither placement creates a source relationship with another group, so no combination arises.
 
-**Contrast: unit scope only.** Suppose the `publishing.md` unit said, "Dependency pinning is required only for projects that publish a reusable module," but did not name or cross-reference the `dependencies.md` rule and did not say that the limit applies guide-wide. Under Section 4.2, this sentence limits the requirement stated within the publishing unit. It does not override the separate `dependencies.md` rule requiring every project to pin. This is the same source structure as a pipeline-specific unit saying strict mode is required only in pipeline scripts while a general unit requires it in every script. The general rule still applies outside the specialized unit; the specialized page may supply a mandatory method for cases within its scope (Section 6.1, items 2 and 3). The task belongs to Skill F at Level 2, and nothing is unresolved.
+**Contrast: unresolved scope selection.** Remove the `publishing.md` clause that says its limit governs the `dependencies.md` rule. Add `docs/style/scope.md`, “Pinning scope”: “The maintainers adopted exactly one complete pinning-scope model for this guide, and recorded its selection outside this guide. Model A limits both rules to projects that publish a reusable module. Model B leaves each rule in its own unit’s stated scope. These are the complete models. The selected model governs the scope of both pinning rules and takes precedence over their scope statements. It does not replace their result definitions or prescribed methods. This section selects scope only. Under Model A, ‘Publishing modules’ defines the complete pinning requirement. Under Model B, ‘Declaring dependencies’ defines it, and the lock command in ‘Publishing modules’ remains mandatory for publishers. Authors do not choose which one applies.” The sources now establish a closed set of mutually exclusive scope states and leave the guide-wide selection unresolved.
 
-**Contrast:** Without the `dependencies.md` statement, pinning would apply only within the publishing page's stated scope. The task would belong to Skill G, and nothing would be unresolved.
-
-**Task outcome:**
-
-- **Under Reading A:** The lock command is mandatory and sufficient. Level 1.
-- **Under Reading B:** No source makes the lock command available to projects that do not publish a module. Authors of those projects locate each external dependency, retrieve its version from `deps.lock`, and write the Table 7 form. Level 2.
-- **Outcome:** Insufficient evidence.
-- **Ceiling:** 2, the highest level across the readings (Section 8.2). The readings differ in applicability and acceptable results, but they are the only readings the two statements support, and each settles its scope and criteria and has a numeric level. They are therefore exhaustive and bounded.
-
-**Published:** The task appears in Unresolved Tasks.
-
-**Skill effects (Section 8.3):**
+- **Reading A (publishers only):** Level 1 in Skill G.
+- **Reading B (all projects):** Level 2 in Skill F.
+- **Outcome:** Insufficient evidence. Ceiling: 2. The source establishes that exactly one of the two states governs; each state settles scope and criteria and has a numeric level, so the readings are exhaustive and bounded (Section 8.2).
 
 | Skill | Affecting reading | Upper bound | *M* | Outcome |
 | --- | --- | --- | --- | --- |
 | G | A | 1 | 1 | Level 1. The pinning task is listed as an evidence gap. |
 | F | B | 2 | 1 | Insufficient evidence. The pinning task is the determining task. |
 
-The overall ceiling of 2 does not invalidate Skill G. No reading that affects Skill G exceeds Level 1.
+The ceiling of 2 does not invalidate Skill G. No reading that affects Skill G exceeds Level 1.
 
-**Later resolution:** A later revision states that the `dependencies.md` rule governs.
+**Contrast: unit scope only.** If `publishing.md` says pins are required only for module publishers and links to `dependencies.md` without expressly governing its all-project pin rule, the link is navigational. Each rule keeps its unit's scope; the all-project requirement still applies, and the task remains Level 2 in Skill F.
 
-- The pinning task joins Skill F, at Level 2.
-- Skill F is re-derived as Level 2.
-- Skill G is re-derived as Level 1.
+**Checklist tag, linked detail, and unqualified restatement.** A checklist item says: “Applies only to package releases: pin each external dependency to the exact version in Table 5.” It links to the detailed heading “Dependency versions,” which says: “Every project pins each external dependency to the exact version in Table 5.” An unqualified sibling checklist item repeats the same every-project requirement. Under Section 6.1, all three statements specify one dependency-pinning result. The tag applies only to its own checklist item; the link is navigational. The detailed rule and sibling restatement remain guide-wide. The sibling independently requires pinning for every project; a contradiction confined to the other two statements does not remove that requirement unless it changes another material aspect of the task. In a variant, the tagged item adds: “This package-only restriction also governs ‘Dependency versions.’” That restriction reaches the same dependency-pinning requirement in the detailed heading, so the two statements form a scope contradiction under Section 4.2. The unqualified sibling remains guide-wide because the condition does not name it. If the variant condition also names the sibling, it reaches that statement too. Apply stated precedence or expressly delegated reconciliation first. Otherwise apply Section 4.2’s scope-contradiction and materiality rules.
+
+**Later resolution:** A later revision states that the `dependencies.md` rule governs. The task then joins Skill F at Level 2, Skill F is re-derived as Level 2, and Skill G is re-derived as Level 1.
 
 **Placement-induced combination.**
 
@@ -1157,7 +1184,7 @@ The overall ceiling of 2 does not invalidate Skill G. No reading that affects Sk
 - **Source facts:**
   - `docs/style/manifest.md` names the format and `<validator>`.
   - The repository also contains `tools/rewrite.py`, but no reader-facing source identifies it as available for author work.
-  - It requires a manifest that meets stated structural constraints, with its organization left open.
+  - The guide requires a manifest that meets stated structural constraints; its organization remains open.
   - The format's official documentation, a default lookup, describes `<converter>`, which generates conforming manifests.
   - No source names either generator as available to authors.
 - **Method:** Neither generator is credited. The repository file and official documentation do not make the tools available to this audience. The rater does not search for other generators.
@@ -1183,7 +1210,7 @@ The overall ceiling of 2 does not invalidate Skill G. No reading that affects Sk
   - **Layout task:** Insufficient evidence. Levels: A = 1, B = 2. Ceiling: 2.
   - **Summary task:** Insufficient evidence. Levels: A = 3, B = 1. Ceiling: 3.
   - **Change-log task:** Level 1. Both remaining workflows require the same result and acceptable-result set, an entry that meets Section 7, and each requires only running a spelled-out command. The different commands are routine operations within Level 1, not a material difference (Section 7.8). The task's evidence records `<log command>` under A and `<summary command>` under B, and its published remaining-contribution entry states both.
-- **Contrast: an unbounded outcome blocks dominance.** Suppose Workflow C instead required a "complete" change summary, with "complete" undefined and not delegated. C's summary task would then be Insufficient evidence with no ceiling, allowing any level from 1 through 4. A's Level 3 summary is not established as no higher than that outcome, so A would not dominate C, even though A is lower on layout and change log. C would remain a supported workflow reading, each task would be compared across A, B, and C, and the summary task would have no established ceiling. By contrast, if C's change-log task were the unbounded one, A's Level 1 change-log outcome would be no higher than any outcome C could have, and A would still dominate C.
+- **Contrast (Workflows A and C only):** Restrict this contrast to A and C. Suppose C instead required a "complete" change summary, with "complete" undefined and not delegated. C's summary task would be Insufficient evidence with no ceiling, allowing any level from 1 through 4. A's Level 3 summary is not established as no higher than that outcome, so A would not dominate C. C remains in this two-workflow comparison, and its summary task has no established ceiling. In a separate variant, keep C's original Level 3 summary but make its change-log task unbounded. A would dominate C: A's Level 1 change-log outcome is no higher than any C outcome, and A's outcomes for the other tasks are no higher. The main example above retains Workflow B and its separate dominance result.
 - **Contrast:** If Workflow B also provided a layout command, B would dominate A. All three tasks would then be Level 1, rated under Workflow B.
 
 ### 11.6 Scope Dispositions
@@ -1204,15 +1231,15 @@ An initial assessment records no retirements.
 
 ### 11.7 CI Responsibilities and Contributor Audience
 
-**CI-only criteria assigned through the guide.** The guide says to make a line-length check pass but does not state its limit; CI defines it. Record the guide as assigning remediation and CI as supplying criteria. When the report gives an exact replacement for every finding and a documented command applies them, the task is Level 1. Otherwise rate the remaining contribution.
+**CI-only criteria assigned through the guide.** The guide assigns a passing line-length check; CI supplies its limit. Exact replacements at each reported location plus a spelled-out command make remediation Level 1. Otherwise rate the remaining contribution.
 
-**Run-only instruction.** The guide says to run a link checker and paste its unchanged report; it assigns no interpretation or repair. This is Guide-based Level 1. Repairing links is Excluded.
+**Run-only instruction.** The guide names `LinkCheck`; submitting instructions give the literal invocation `linkcheck --changed-files`, target all changed files, and require attaching the unchanged report. Running it is Guide-based Level 1; link repair is Excluded. If the invocation were missing, retrieving the fixed operation is Level 2 (Section 7.2).
 
 **Interpretation assigned.** The guide says: "Run the dependency audit. For each finding, state whether its reported path is part of your change." The guide supplies the distinction; the report supplies inputs. This is Guide-based Level 2.
 
 **Unclear responsibility.** "Keep CI green" covers three checks, two of which lint the guide itself, and no source says which checks authors own or whether they must change work. This is Insufficient evidence with no established ceiling.
 
-**Contributor audience.** The README identifies guide contributors; the contribution guide assigns a terminology check; CI reports each term and its exact replacement. Use a separate contributor profile. The check is CI-only Level 1.
+**Contributor audience.** The README identifies guide contributors. The contribution guide assigns the terminology check; CI gives exact locations and replacements. Use a separate profile; remediation is CI-only Level 1.
 
 ### 11.8 Audiences and Baselines
 
@@ -1220,9 +1247,9 @@ An initial assessment records no retirements.
 
 **Fixed fact, lookup prohibited.** If the guide requires a fixed encoding declaration, prohibits external references, and provides no declaration text or prerequisite, supplying the fact is Level 2.
 
-**Conflicting prerequisites.** If one source says readers need not know declaration syntax and another says they must know it, the readings are Level 2 (retrieve the declaration) and Level 1 (use known syntax). Rate Insufficient evidence; the ceiling is 2.
+**Conflicting prerequisites.** A task requires an unsupplied declaration. One source says the whole audience knows it and forbids lookup; another says the same audience must retrieve it. The simultaneous conflict changes the contribution from Level 1 to Level 2. Rate Insufficient evidence with no ceiling (Section 4.5).
 
-**Different fixed outputs at Level 1.** Two exhaustive, bounded readings require copying different specified literals into the same field. Each reading requires only a prescribed operation (Level 1), but the acceptable-result sets differ and neither reading has precedence. Section 7.8 therefore requires Insufficient evidence; Section 8.2 supports a ceiling of 1 because both readings establish Level 1.
+**Alternative fixed outputs at Level 1.** The release authority has selected exactly one of two mutually exclusive profiles for the current work, but the source set available to the reader omits that selection and does not delegate it to the reader. Under profile A, copy literal “A” from Table 5A into the supplied “mode” field. Under profile B, copy literal “B” from Table 5B into the same field. Neither profile requires both literals. The source establishes that the profiles are exhaustive alternatives, not simultaneous requirements. Each reading supplies the exact operation, target, and acceptable result. Rate Insufficient evidence with ceiling 1 under Sections 7.8 and 8.2.
 
 **A prerequisite does not perform the design.** Knowing how to design normalized schemas does not choose the organization of a schema for a new data set. That open design task is Level 3.
 
@@ -1232,5 +1259,5 @@ An initial assessment records no retirements.
 - **Not a measure of ability, difficulty, or effort.** Ratings do not measure innate ability, intelligence, aptitude, seniority, total ability, or worth. Levels are ordered by the kind of remaining contribution. They do not indicate difficulty, time, volume, frequency, or likelihood of error.
 - **No cross-domain equivalence or shared catalog.** The same level means the same kind of contribution in every domain. Equal numbers do not mean that two tasks, skills, or domains are similar, equally difficult, or interchangeable. Skills, their names, and their groupings are derived separately in each repository and are never aligned across repositories.
 - **No combination or comparison.** Ratings are never aggregated, averaged, summed, counted by level, ranked, or compared across skills, profiles, repositories, or domains. The only combination this rubric allows is the within-skill maximum in Section 8.3.
-- **Evidence-bound.** Ratings reflect what current sources state. Unstated expectations produce Insufficient evidence, not ratings. A changed source can change ratings, groupings, or unresolved status within the scope that Section 9 identifies for reassessment.
+- **Evidence-bound.** Apply the rubric only to work that current sources assign. Use Insufficient evidence for a material evidence gap in an assigned task; exclude unassigned work. A changed source can change ratings, groupings, or unresolved status within the scope that Section 9 identifies for reassessment.
 - **Limited validation.** Representative examples or probes in domains such as PowerShell, Terraform, Markdown, JSON, Python, Bash, VBScript, and C# can test whether the rubric applies consistently there. Probes cannot prove that the rubric fits every future domain. Check each new domain against the level definitions before relying on its ratings.
