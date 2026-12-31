@@ -6,1240 +6,1201 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2026-12-22
-- **Scope:** Expected reader contribution when authoring PowerShell code and applicable validation under PowerShell Writing Style.
+- **Last Updated:** 2026-12-31
+- **Scope:** Expected reader contribution for work assigned by PowerShell Writing Style.
 
 ## Profile Scope
 
-- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20261222.0. Canonical path PSStyleGuide/docs/reader-skill-rating-scale.md. SHA-256 `47D9679AE9FBFB485D0E3D60D2ACD1E041FFD83C03DD6B0B9C00E3BF4314B478`.
-- **Guide sources:** [PowerShell Writing Style](../STYLE_GUIDE.md). Task evidence cites section headings in the source revision below.
-- **Incorporated external sources:** [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) supplies keyword meanings under `S`, **Keywords**, lines 22–26. [Approved Verbs for PowerShell Commands](https://learn.microsoft.com/en-us/powershell/scripting/developer/cmdlet/approved-verbs-for-windows-powershell-commands?view=powershell-7.5) is the reference list under **Script and Function Naming: Approved Verbs**, lines 525–531. Older-runtime OS checks use the PowerShell_Resources [Test-Windows](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-Windows.ps1), [Test-macOS](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-macOS.ps1), or [Test-Linux](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-Linux.ps1) helper under **Cross-Version OS Detection**, lines 2718–2734. The `.NET` file-writeability method uses the PowerShell_Resources [Test-FileWriteability](https://github.com/franklesniak/PowerShell_Resources/blob/master/Test-FileWriteability.ps1) implementation under **File Writeability Testing**, lines 2648–2699. **Error Detection: Reference-Based Comparison**, lines 2122–2150, directs readers running its examples to load [Get-ReferenceToLastError](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Get-ReferenceToLastError.ps1) and [Test-ErrorOccurred](https://github.com/franklesniak/PowerShell_Resources/blob/95f9348295ae04eae033b53598c53d2347d89f49/Test-ErrorOccurred.ps1).
-- **Source revision:** Commit `f44def15e97cf76738615fce2bfb92cb79a3663e`, tree `3ff10b7b50a85d74cc0ddde8c97840c21676de26`.
-- **Reader audience:** A human developer authoring PowerShell `.ps1` work within the guide's stated scope, including when the guide is vendored into an adopting repository. The guide states that it covers `.ps1` files and supports standalone or vendored use. See `S`, **Metadata**, **Scope**, and **Applicability and Portability**, lines 7–17.
+- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20261231.0. The canonical PSStyleGuide file is `docs/reader-skill-rating-scale.md`, SHA-256 `F2BC9033A60F1E07940CC424CC1EBB43E22393D210C9ABFB799C6F3F348C3B54`.
+- **Guide sources:** [STYLE_GUIDE.md](../STYLE_GUIDE.md), version 2.47.20261206.1; commit `f44def15e97cf76738615fce2bfb92cb79a3663e`, tree `3ff10b7b50a85d74cc0ddde8c97840c21676de26`.
+- **Source scope:** `.ps1` files, associated documentation and tests, and adopted project tooling where assigned. The guide distinguishes v1.0-compatible work from Modern PowerShell v2.0+ work.
+- **Incorporated external sources:** [RFC 2119, “Key words for use in RFCs to Indicate Requirement Levels,” §§3–4](https://www.rfc-editor.org/rfc/rfc2119.html#section-3), incorporated under **Keywords**. The guide also names Pester Gallery transition guidance, but does not supply the specific document identity or link.
+- **Reader audience:** People writing, modifying, documenting and testing covered PowerShell code. The guide names no separate contributor audience. See `STYLE_GUIDE.md`, Metadata and Applicability and Portability.
 - **Audience interpretations considered:** Minimal baseline only.
-- **Applies:** Apply `[All]`, `[Modern]`, and `[v1.0]` according to the declared target and each rule's conditions. Requirements on optional toolchains, file types, and repository features apply when the project uses or intentionally adopts them. A script's runtime target and its test host each have their own requirements. See `S`, lines 14–32 and 3064–3108.
-- **Shared baseline:** Minimal baseline. It covers reading the guide, editing covered files, running a spelled-out command and viewing its output, and following an explicit reference. The guide establishes no PowerShell or tool prerequisite for the whole audience.
-- **Permitted lookups:** Default — guide sources available to this audience. Default — output of an assigned check or reader-visible workflow. Default — official public documentation and built-in help for named languages, formats, and tools. The guide names `Get-Verb` for approved verbs, official sources for acronym spellings, and `Get-ScriptAnalyzerRule` for rule severities. See `S`, lines 525–531, 756–760, and 3880–3926.
-- **Lookups not permitted:** None stated.
-- **Mandatory methods and workflow constraints:** Use the target-specific methods in the task rows. Actual conflicts follow documented adopting-repository precedence. Applicable Pester work uses the documented stable version, supported host, and assigned local or CI sequence. Analyzer integration work follows the guide's brace, filter, and diagnostic rules where adopted. See `S`, lines 14–20, 274–282, 3064–3108, and 3868–4010.
+- **Applicability conditions:** A means all covered PowerShell versions; V means v1.0-compatible work; M means PowerShell v2.0+ work, as defined by the guide; W and U identify the Windows and Unix-like host conditions stated by the guide; T means Pester use; P means PSScriptAnalyzer use; CI means reader-authored CI integration where expressly covered. Other conditions appear on each skill.
+- **Shared baseline:** Minimal baseline: read the guide, open and edit covered files, run a supplied command and view its output, and follow an explicit reference to a specific location. No audience-wide PowerShell, .NET, testing, Git, shell, CI or platform prerequisite is established.
+- **Permitted lookups:** The guide and available sources, visible assigned check output, and official public documentation (including built-in help) for named languages, formats and tools are permitted. Under rubric §5, these are default lookups where sources are silent; explicit restrictions govern their scope. The RFC and other named references are cited at the applicable skill.
+- **Lookups not permitted:** None stated in the guide.
+- **Mandatory methods and workflow constraints:** Apply the relevant `[All]`, `[Modern]` and `[v1.0]` rules; follow the applicable Pester and analyzer procedures, version conditions and ordered test or CI workflows cited with each skill.
 
 ## Skills
 
-**Notation:** L1–L4 are rubric levels; IE means Insufficient evidence; IE/— means no ceiling; IE/Ln means a ceiling of Level n. S = the local STYLE_GUIDE.md section named by the skill; G = guide-based, C = CI-only, M = mixed. G alone uses the Grouping basis; G: S/ names additional guide sections. T numbers are local to a skill. U numbers identify entries under Unresolved Tasks and Task Sets.
+- **Skill fields:** Each bold skill name is followed by its applicability, Home grouping, rating, determining tasks (`D`) and evidence gaps. Task rows give the outcome, basis, citation and remaining contribution.
+- **Citation keys:** `G` means `STYLE_GUIDE.md`; `QL`, `QN`, `QD`, `QF`, `QE`, `QW`, `QS`, `QO`, `QI` and `QT` name the corresponding Quick Reference headings in `STYLE_GUIDE.md`. L-prefixed numbers count physical lines from the start of STYLE_GUIDE.md. Unprefixed numbers count physical lines from the named heading; `¶` marks a named paragraph or example anchor. `Same heading` refers to that skill's Home heading.
 
-Task evidence below shows rating-determining tasks and tasks with evidence gaps. The complete in-scope task inventories remain in the private source assessments; routine lower-level tasks are not repeated here.
+### Applicability and normative practices
 
-| Group | Skill | Applicability conditions | Grouping basis | Skill rating | Determining tasks | Evidence gaps |
-| --- | --- | --- | --- | --- | --- | --- |
-| General reader tasks | [Applicability and Portability](#skill-applicability-and-portability) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
-| General reader tasks | [Keywords](#skill-keywords) | Profile scope | S | L4 | T1–T2 | T3 |
-| Code layout and formatting | [Indentation Rules](#skill-indentation-rules) | Profile scope | S | L2 | T1 | None |
-| Code layout and formatting | [Brace Placement (OTBS)](#skill-brace-placement-otbs) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
-| Code layout and formatting | [Exception: catch, finally, and else Keywords](#skill-exception-catch-finally-and-else-keywords) | Profile scope | S | L2 | T1 | None |
-| Code layout and formatting | [Operator Spacing and Alignment](#skill-operator-spacing-and-alignment) | Profile scope | S | IE/— | T1 | T1 |
-| Code layout and formatting | [Editor and Analyzer Settings](#skill-editor-and-analyzer-settings) | PowerShell editor formatting or PSScriptAnalyzer is adopted | S | IE/— | T1 | T1 |
-| Code layout and formatting | [Brace Enforcement with PSScriptAnalyzer](#skill-brace-enforcement-with-psscriptanalyzer) | project uses PSScriptAnalyzer for brace-style checking | S/Brace Enforcement with PSScriptAnalyzer. The settings merge, selection, execution and review are a stated checking workflow within that unit | IE/— | T1 | T1 |
-| Code layout and formatting | [Line Length and Wrapping — general rule](#skill-line-length-and-wrapping--general-rule) | Profile scope | S/Line Length and Wrapping | IE/— | T1–T3 | T1–T3 |
-| Code layout and formatting | [Line Length and Wrapping — PSScriptAnalyzer adopted](#skill-line-length-and-wrapping--psscriptanalyzer-adopted) | project adopts the PSScriptAnalyzer long-line check | S/Line Length and Wrapping, first paragraph | L2 | T1 | None |
-| Code layout and formatting | [Multi-line Method Indentation](#skill-multi-line-method-indentation) | Profile scope | S | L2 | T1–T2 | None |
-| Code layout and formatting | [Blank Line Usage](#skill-blank-line-usage) | Profile scope | S | IE/— | T1 | T1 |
-| Code layout and formatting | [Trailing Whitespace — general rule](#skill-trailing-whitespace--general-rule) | Profile scope | S/Trailing Whitespace | L1 | T1 | None |
-| Code layout and formatting | [Trailing Whitespace — automatic editor cleanup](#skill-trailing-whitespace--automatic-editor-cleanup) | an editor supporting automatic removal is used | S/Trailing Whitespace | L2 | T1 | None |
-| Code layout and formatting | [Final Newline and Script Line Endings](#skill-final-newline-and-script-line-endings) | Profile scope | S | IE/— | T1 | T1 |
-| Code layout and formatting | [Script line-ending convention](#skill-script-line-ending-convention) | adopting repository selects LF or CRLF for scripts | S/Final Newline and Script Line Endings, second paragraph | L2 | T1 | None |
-| Code layout and formatting | [Byte-exact artifact conventions](#skill-byte-exact-artifact-conventions) | work produces artifacts governed by a separate byte-exact contract | S/Final Newline and Script Line Endings, second paragraph | IE/— | T1–T2 | T1–T2 |
-| Code layout and formatting | [Variable Delimiting in Strings](#skill-variable-delimiting-in-strings) | Profile scope | S | L2 | T1 | None |
-| Code layout and formatting | [String Formatting in Cmdlet Arguments](#skill-string-formatting-in-cmdlet-arguments) | Profile scope | S/String Formatting in Cmdlet Arguments (`-f` Scoping) | L2 | T1 | None |
-| Code layout and formatting | [File Encoding](#skill-file-encoding) | Profile scope | S | L2 | T1–T3 | None |
-| Code layout and formatting | [Programmatic File Writing Encoding](#skill-programmatic-file-writing-encoding) | work writes or generates text programmatically | S | L2 | T1–T2 | None |
-| Code layout and formatting | [Line Endings for Byte-Exact Text Artifacts](#skill-line-endings-for-byte-exact-text-artifacts) | Work produces text output whose identity is its exact byte sequence | S | IE/— | T1 | T1 |
-| File reading and comparison | [File Comparison Methods](#skill-file-comparison-methods) | Work compares text or bytes | S/Code Layout and Formatting (Quick Reference) | L2 | T1 | None |
-| Capitalization and naming | [Capitalization and Naming Conventions](#skill-capitalization-and-naming-conventions) | Profile scope | S/Capitalization and Naming Conventions, introductory paragraph | L2 | T1–T3 | None |
-| Capitalization and naming | [Script and Function Naming: Full Explicit Form](#skill-script-and-function-naming-full-explicit-form) | Profile scope | S | L2 | T1 | None |
-| Capitalization and naming | [Script and Function Naming: Approved Verbs](#skill-script-and-function-naming-approved-verbs) | Profile scope | S/Script and Function Naming: Approved Verbs. The subordinate verb-pair headings and category tables supply complementary treatments of the same verb-selection property | IE/— | T1 | T1 |
-| Capitalization and naming | [Script and Function Naming: Nouns](#skill-script-and-function-naming-nouns) | Profile scope | S | L3 | T1 | None |
-| Capitalization and naming | [Module Naming: Noun-Based Containers](#skill-module-naming-noun-based-containers) | module-based work | S | L3 | T1 | None |
-| Capitalization and naming | [Module manifest discoverability](#skill-module-manifest-discoverability) | modern module-based work with a manifest | S/Module Naming: Noun-Based Containers, final paragraph | IE/— | T1 | T1 |
-| Capitalization and naming | [Do Not Use Aliases](#skill-do-not-use-aliases) | Profile scope | S | L2 | T1 | None |
-| Capitalization and naming | [Module alias exports](#skill-module-alias-exports) | Module exports | S/Do Not Use Aliases | IE/— | T1 | T1 |
-| Capitalization and naming | [Parameter Naming — general applicability](#skill-parameter-naming--general-applicability) | Profile scope | S/Parameter Naming | IE/— | T1 | T1 |
-| Capitalization and naming | [Parameter Naming — Legacy](#skill-parameter-naming--legacy) | Legacy | S/Parameter Naming, Reference parameter names, and the v1.0 reference-parameter checklist item | L2 | T1 | None |
-| Capitalization and naming | [Local Variable Naming: Type-Prefixed camelCase](#skill-local-variable-naming-type-prefixed-camelcase) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
-| Capitalization and naming | [Established Technical Acronyms in Local Names](#skill-established-technical-acronyms-in-local-names) | Profile scope | S | IE/— | T1 | T1 |
-| Path handling | [Path and Scope Handling](#skill-path-and-scope-handling) | Profile scope | S | L3 | T1 | None |
-| Path handling | [Windows repository path components](#skill-windows-repository-path-components) | Original Git repository-relative path components on Windows | S/Path and Scope Handling, Windows paragraph | L3 | T1 | None |
-| Path handling | [Windows directory-walk path handling](#skill-windows-directory-walk-path-handling) | Code walks a directory tree on Windows | S/Prefer `-LiteralPath` Over `-Path` for Concrete Paths, final Windows paragraph | L3 | T1–T3 | None |
-| Path handling | [Resolving Paths for .NET Static Methods](#skill-resolving-paths-for-net-static-methods) | Profile scope | S | L2 | T1–T2 | None |
-| Path handling | [Prefer `-LiteralPath` Over `-Path` for Concrete Paths](#skill-prefer--literalpath-over--path-for-concrete-paths) | Profile scope | S | L3 | T1–T2 | None |
-| Path handling | [Original external repository names on Linux and macOS](#skill-original-external-repository-names-on-linux-and-macos) | Linux/macOS external repository-name processing | S/Prefer `-LiteralPath` Over `-Path` for Concrete Paths, original-name paragraph | L3 | T1 | None |
-| Documentation and comments | [Comment-Based Help: Structure and Format](#skill-comment-based-help-structure-and-format) | Profile scope | S/Comment-Based Help: Structure and Format. The required-section paragraph and complete example define the help result | L3 | T1–T3 | None |
-| Documentation and comments | [Script-Level Help Placement](#skill-script-level-help-placement) | Profile scope | S | L2 | T1–T4 | None |
-| Documentation and comments | [Comment-Based Help Spacing](#skill-comment-based-help-spacing) | Profile scope | S | L2 | T1–T5 | None |
-| Documentation and comments | [Inline Comments Within `.EXAMPLE` Blocks](#skill-inline-comments-within-example-blocks) | Profile scope | S | L2 | T1 | None |
-| Documentation and comments | [Help Content Quality: High Standards](#skill-help-content-quality-high-standards) | Profile scope | S/Help Content Quality: High Standards. The detailed content list completes the related help obligations | L3 | T1–T4 | None |
-| Documentation and comments | [Private/Internal Helper Function Documentation](#skill-privateinternal-helper-function-documentation) | Profile scope | S | L3 | T1 | None |
-| Documentation and comments | [Private helpers omitted from module exports](#skill-private-helpers-omitted-from-module-exports) | Modern module-based work | S/Private/Internal Helper Function Documentation, modern paragraph | L2 | T1 | None |
-| Documentation and comments | [Inline Comments: Purpose and Placement](#skill-inline-comments-purpose-and-placement) | Profile scope | S | IE/— | T1 | T1 |
-| Documentation and comments | [Structural Documentation: Regions and Licensing](#skill-structural-documentation-regions-and-licensing) | Profile scope | S | IE/— | T1 | T1 |
-| Documentation and comments | [Distributable helper licensing](#skill-distributable-helper-licensing) | distributable helper functions | S/Structural Documentation: Regions and Licensing, distributable-helper paragraph | L2 | T1 | None |
-| Documentation and comments | [Function and Script Versioning](#skill-function-and-script-versioning) | distributable functions and scripts | S/Function and Script Versioning | L2 | T1–T6 | None |
-| Documentation and comments | [Nondistributable version metadata](#skill-nondistributable-version-metadata) | Nondistributable functions and scripts with help | S/Documentation and Comments (Quick Reference), Comment-Based Help: Structure and Format, and Help Content Quality: High Standards | IE/— | T2 | T2 |
-| Documentation and comments | [Direct release publication records](#skill-direct-release-publication-records) | direct publication for consumer use without a repository target branch | S/Function and Script Versioning, direct-release baseline bullet | L1 | T1 | None |
-| Documentation and comments | [Reporting direct-release outcomes](#skill-reporting-direct-release-outcomes) | the reader reports execution or consumer adoption of a directly supplied version | S/Function and Script Versioning, direct-release baseline bullet | L3 | T1 | None |
-| Documentation and comments | [Parameter Documentation Placement: Strategic Choice](#skill-parameter-documentation-placement-strategic-choice) | Profile scope | S | L2 | T1 | None |
-| Documentation and comments | [Help Format Options: Comparison](#skill-help-format-options-comparison) | Legacy | S | L2 | T1 | None |
-| Functions and parameter blocks | [Atomic Function Design](#skill-atomic-function-design) | Profile scope | S/Functions and Parameter Blocks (Quick Reference) | IE/— | T1 | T1 |
-| Functions and parameter blocks | [Function Declaration and Structure — Legacy](#skill-function-declaration-and-structure--legacy) | Legacy | S/Function Declaration and Structure | L2 | T1–T5 | None |
-| Functions and parameter blocks | [Function Declaration and Structure — general applicability](#skill-function-declaration-and-structure--general-applicability) | Profile scope | S/Function Declaration and Structure, key characteristic 3; Output Formatting and Streams (Quick Reference); Processing Collections in Modern Functions | IE/— | T1 | T1 |
-| Functions and parameter blocks | [Parameter Block Design: Detailed Analysis](#skill-parameter-block-design-detailed-analysis) | Profile scope | S | IE/— | T1–T2 | T1–T2 |
-| Functions and parameter blocks | [Return Semantics: Explicit Status Codes](#skill-return-semantics-explicit-status-codes) | Legacy | S/Return Semantics: Explicit Status Codes. Primary Output: Integer Status Code via `return` repeats the ordinary result | IE/— | T1 | T1 |
-| Functions and parameter blocks | [Input/Output Contract: Reference Parameters](#skill-inputoutput-contract-reference-parameters) | Profile scope | S/Input/Output Contract: Reference Parameters. The `[ref]` passages in Parameter Naming, Parameter Block Design and Complex Output repeat this contract | L2 | T1 | None |
-| Functions and parameter blocks | [Caller-Owned Objects and Derived Metadata](#skill-caller-owned-objects-and-derived-metadata) | Profile scope | S | L3 | T1 | None |
-| Functions and parameter blocks | [Caller-Owned Object In-Place Mutation](#skill-caller-owned-object-in-place-mutation) | In-place mutation is a documented purpose | S/Caller-Owned Objects and Derived Metadata | IE/— | T1 | T1 |
-| Functions and parameter blocks | [Pipeline Behavior: Deliberately Disabled](#skill-pipeline-behavior-deliberately-disabled) | Legacy | S | L2 | T1–T2 | None |
-| Functions and parameter blocks | [Modern pipeline input support](#skill-modern-pipeline-input-support) | Modern scripts whose contract requires pipeline input | S/Pipeline Behavior: Deliberately Disabled | IE/— | T1 | T1 |
-| Functions and parameter blocks | [Positional Parameter Support](#skill-positional-parameter-support) | Profile scope | S/Positional Parameter Support; Functions and Parameter Blocks (Quick Reference) | L2 | T1–T2 | None |
-| Functions and parameter blocks | [Documenting Positional Parameters in `.NOTES`](#skill-documenting-positional-parameters-in-notes) | Profile scope | S | IE/— | T1 | T1 |
-| Functions and parameter blocks | [Enforcing a Subset-Only Positional Contract](#skill-enforcing-a-subset-only-positional-contract) | Modern advanced work documenting only a positional subset | S/[Modern] Enforcing a Subset-Only Positional Contract | L2 | T1–T2 | None |
-| Modern advanced functions and scripts | [Rule: "Modern Advanced" Function/Script Requirements — general applicability](#skill-rule-modern-advanced-functionscript-requirements--general-applicability) | Profile scope | S/Rule: "Modern Advanced" Function/Script Requirements (v2.0+), opening paragraphs and trigger list | IE/— | T1 | T1 |
-| Modern advanced functions and scripts | [Rule: "Modern Advanced" Function/Script Requirements — Modern](#skill-rule-modern-advanced-functionscript-requirements--modern) | Modern | S/Rule: "Modern Advanced" Function/Script Requirements (v2.0+), numbered requirements. These are requirements within the same unit, not separate procedures. The collection-streaming section repeats and illustrates the required streaming result | IE/— | T1 | T1 |
-| Modern advanced functions and scripts | [Exception for Suppressing Nested Verbose Streams](#skill-exception-for-suppressing-nested-verbose-streams) | Modern work using temporary nested-command suppression | S/"Modern Advanced" Functions/Scripts: Exception for Suppressing Nested Verbose Streams | IE/— | T1 | T1 |
-| Modern advanced functions and scripts | [Singular `[OutputType()]`](#skill-singular-outputtype) | Modern streaming work | S/"Modern Advanced" Functions/Scripts: Singular `[OutputType()]` | L2 | T1 | None |
-| Modern advanced functions and scripts | [Handling Multiple or Dynamic Output Types](#skill-handling-multiple-or-dynamic-output-types) | Modern work | S/"Modern Advanced" Functions/Scripts: Handling Multiple or Dynamic Output Types | IE/— | T1 | T1 |
-| Modern advanced functions and scripts | [Prioritizing Primary Output Types](#skill-prioritizing-primary-output-types) | Modern work using multiple output-type attributes | S/"Modern Advanced" Functions/Scripts: Prioritizing Primary Output Types | IE/— | T1 | T1 |
-| Modern advanced functions and scripts | [Parameter Validation and Attributes](#skill-parameter-validation-and-attributes) | Modern | S/"Modern Advanced" Functions/Scripts: Parameter Validation and Attributes (`[Parameter()]`) | L2 | T1–T3 | None |
-| Modern advanced functions and scripts | [Consuming Streaming Functions](#skill-consuming-streaming-functions) | Profile scope | S/Consuming Streaming Functions (The `0-1-Many` Problem). The detailed opening expressly includes compatible legacy streaming calls | L2 | T1–T2 | None |
-| Modern advanced functions and scripts | [JSON array exception](#skill-json-array-exception) | code supporting Windows PowerShell 5.1 and parsing top-level JSON arrays | S/Consuming Streaming Functions, JSON array exception | L2 | T1–T2 | None |
-| Error handling | [Core Error Suppression Mechanism](#skill-core-error-suppression-mechanism) | Legacy | S/Core Error Suppression Mechanism | IE/— | T2 | T2 |
-| Error handling | [Atomic Error Handling Pattern](#skill-atomic-error-handling-pattern) | Type conversions and other covered risky operations | S/Atomic Error Handling Pattern | IE/— | T1 | T1 |
-| Error handling | [Reference-Comparison Example Preparation](#skill-reference-comparison-example-preparation) | Readers who run the reference-comparison examples | S/Error Detection: Reference-Based Comparison | L2 | T1 | None |
-| Error handling | [Anomaly Reporting: Write-Warning for Logical Impossibilities](#skill-anomaly-reporting-write-warning-for-logical-impossibilities) | Profile scope | S | IE/— | T1 | T1 |
-| Error handling | [Modern `catch` Block Requirements](#skill-modern-catch-block-requirements) | Modern | S | L3 | T1–T2 | None |
-| Error handling | [Architectural Context: Library/Helper Functions vs. Higher-Level Code](#skill-architectural-context-libraryhelper-functions-vs-higher-level-code) | work using the identified nonthrowing library/helper architecture or modern orchestration | S | L3 | T1–T2 | None |
-| Error handling | [Set-StrictMode placement](#skill-set-strictmode-placement) | Modern files in the profile scope | S/Set-StrictMode Placement for Standalone Scripts; Set-StrictMode Placement for Dot-Sourced Files | L2 | T1 | None |
-| Error handling | [Default Pattern: `Write-Debug` + `throw`](#skill-default-pattern-write-debug--throw) | Modern | S | L2 | T1 | None |
-| Error handling | [Rethrow Anti-Pattern](#skill-rethrow-anti-pattern) | Modern | S | L2 | T1 | None |
-| Error handling | [Adding Context Before Rethrowing](#skill-adding-context-before-rethrowing) | Modern work adding context before original-error propagation | S | L3 | T1 | None |
-| Error handling | [Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`](#skill-wrapping-exceptions-with-pscmdletthrowterminatingerror) | Modern advanced work wrapping exceptions | S | IE/— | T1 | T1 |
-| Error handling | [Documented Non-Throwing Exception](#skill-documented-non-throwing-exception) | Modern functions intentionally handling failures without rethrowing | S/Documented Non-Throwing Exception. The general architectural discussion states the requirement for the broader library pattern. This heading defines the modern exception | L3 | T1–T2 | None |
-| Error handling | [Cause-Specific Results in Non-Throwing Catches](#skill-cause-specific-results-in-non-throwing-catches) | Modern documented nonthrowing catches reporting failures | S | IE/— | T3 | T3 |
-| Error handling | [Set-StrictMode Considerations for `finally` Blocks](#skill-set-strictmode-considerations-for-finally-blocks) | Modern | S | L2 | T1 | None |
-| File writeability and operating-system compatibility | [File Writeability Testing — Legacy scripts](#skill-file-writeability-testing--legacy-scripts) | Legacy scripts writing file output | S/File Writeability Testing, Approaches and .NET Approach. The preflight, required helper and probe sequence jointly establish the required pre-processing result | IE/— | T1–T2 | T1–T2 |
-| File writeability and operating-system compatibility | [File Writeability Testing — Modern scripts](#skill-file-writeability-testing--modern-scripts) | Modern scripts writing file output | S/File Writeability Testing and Approaches, with the applicable .NET Approach or try/catch Approach | IE/— | T1 | T1 |
-| File writeability and operating-system compatibility | [Operating System Compatibility Checks — PowerShell Core 6+](#skill-operating-system-compatibility-checks--powershell-core-6) | platform-specific work targeting only PowerShell Core 6.0+ | S/Operating System Compatibility Checks and PowerShell Core 6.0+ OS Detection. The latter supplies the prescribed detection method for the required early check | L3 | T1 | None |
-| File writeability and operating-system compatibility | [Operating System Compatibility Checks — PowerShell earlier than 6.0](#skill-operating-system-compatibility-checks--powershell-earlier-than-60) | platform-specific work supporting PowerShell earlier than 6.0, including versions 1.0–5.1 | S/Operating System Compatibility Checks and Cross-Version OS Detection. The explicit older-than-6.0 condition establishes the coverage | L3 | T1 | None |
-| File writeability and operating-system compatibility | [Error Handling for Wrong OS](#skill-error-handling-for-wrong-os) | platform-specific scripts or functions | S | L3 | T1 | None |
-| Language interoperability and .NET | [Conditional .NET Feature Usage: Progressive Enhancement](#skill-conditional-net-feature-usage-progressive-enhancement) | Profile scope | S/Conditional .NET Feature Usage: Progressive Enhancement. The .NET Type Usage Summary repeats the `BigInteger` restriction | L2 | T1 | None |
-| Language interoperability and .NET | [.NET Interop Patterns: Safe and Documented](#skill-net-interop-patterns-safe-and-documented) | Profile scope | S/.NET Interop Patterns: Safe and Documented | L3 | T1–T2 | None |
-| Language interoperability and .NET | [String Comparison for Keys and Identity](#skill-string-comparison-for-keys-and-identity) | Profile scope | S | L3 | T1–T2 | None |
-| Language interoperability and .NET | [Ordering Distinct String Keys](#skill-ordering-distinct-string-keys) | Profile scope | S | L3 | T1–T3 | None |
-| Output formatting and streams | [Stream Usage: Clear Mapping](#skill-stream-usage-clear-mapping) | Profile scope | S | L2 | T1 | None |
-| Output formatting and streams | [Stream Usage: legacy success output](#skill-stream-usage-legacy-success-output) | Legacy | S/Stream Usage: Clear Mapping, final sentence | L2 | T1 | None |
-| Output formatting and streams | [Choosing Between Warning and Debug Streams](#skill-choosing-between-warning-and-debug-streams) | Profile scope | S | L2 | T1 | None |
-| Output formatting and streams | [Suppression of Method Output](#skill-suppression-of-method-output) | Profile scope | S | L2 | T1 | None |
-| Output formatting and streams | [Sensitive Data in Verbose and Debug Streams](#skill-sensitive-data-in-verbose-and-debug-streams) | Profile scope | S | L3 | T1–T4 | None |
-| Output formatting and streams | [Performance-Sensitive Verbose and Debug in Hot Paths](#skill-performance-sensitive-verbose-and-debug-in-hot-paths) | Modern work | S/Performance-Sensitive `Write-Verbose` / `Write-Debug` in Hot Paths | L2 | T1 | None |
-| Testing with Pester | [Testing with Pester](#skill-testing-with-pester) | testability is a project requirement and new functions are introduced | S/Testing (Quick Reference) | L3 | T1 | None |
-| Testing with Pester | [Pester 6.3.0 installation, host and release verification](#skill-pester-630-installation-host-and-release-verification) | preparing or running Pester tests | S/Testing with Pester, Pester 6.3.0 Syntax and Host Requirements, and Running Pester Tests, opening verification procedure. These units assign installation, selection and verification as an ordered prerequisite to execution | L2 | T1–T5 | None |
-| Testing with Pester | [Pester 6.3.0 Syntax and Host Requirements](#skill-pester-630-syntax-and-host-requirements) | Pester test authoring | S/Pester 6.3.0 Syntax and Host Requirements, block table, discovery paragraphs and syntax list | IE/— | T1–T2 | T1–T2 |
-| Testing with Pester | [Test File Naming and Location](#skill-test-file-naming-and-location) | Pester test files | S | L2 | T1–T3 | None |
-| Testing with Pester | [Test File Dot-Sourcing Pattern](#skill-test-file-dot-sourcing-pattern) | Pester tests dot-sourcing scripts | S/Test File Dot-Sourcing Pattern. Pester 6.3.0 Syntax and Host Requirements supplies the setup location for the same required loading procedure | L2 | T1–T2 | None |
-| Testing with Pester | [Module Identity in Tests](#skill-module-identity-in-tests) | Pester module tests | S/Module Identity in Tests. The result of independent artifact selection is an input to the subsequent import and identity checks | L3 | T1 | None |
-| Testing with Pester | [Module Identity in Tests — private checks](#skill-module-identity-in-tests--private-checks) | Tests that inspect private module members | S/Module Identity in Tests, private-scope condition | IE/— | T1 | T1 |
-| Testing with Pester | [Test Structure: Arrange-Act-Assert](#skill-test-structure-arrange-act-assert) | Pester test authoring | S/Test Structure: Arrange-Act-Assert. Its numbered procedure specifies the ordered construction of each test | L3 | T1–T2 | None |
-| Testing with Pester | [Behavioral Assertions](#skill-behavioral-assertions) | Pester test authoring | S/Behavioral and Structural Assertions, observable behavior | L3 | T1 | None |
-| Testing with Pester | [Structural Assertions](#skill-structural-assertions) | Tests that inspect internal state | S/Behavioral and Structural Assertions, structural assertions | IE/— | T1 | T1 |
-| Testing with Pester | [Focused Pester Examples](#skill-focused-pester-examples) | using the specified capture-observation demonstration or adapting its fixture | S/Focused Pester Examples. These instructions are limited to that demonstration | L3 | T1–T3 | None |
-| Testing with Pester | [Defensive Assertions Before Iteration and Indexing](#skill-defensive-assertions-before-iteration-and-indexing) | Pester test authoring | S/Defensive Assertions Before Iteration and Indexing. The numbered properties are separately assessable parts of the prescribed pre-assertion sequence | L2 | T1–T4 | None |
-| Testing with Pester | [Checking Tests Against Deliberate Changes — bug-fix and external-input tests](#skill-checking-tests-against-deliberate-changes--bug-fix-and-external-input-tests) | tests for a bug fix or outside-input handling | S/Checking Tests Against Deliberate Changes. Baseline, mutation, alternative and retention checks are an expressly ordered workflow. The records and independently assessable outcomes remain separate tasks | IE/— | T1–T3 | T1–T3 |
-| Testing with Pester | [Checking Tests Against Deliberate Changes — executable-input tests](#skill-checking-tests-against-deliberate-changes--executable-input-tests) | tests checking whether input executes | S/Checking Tests Against Deliberate Changes, marker paragraph and following fixture instructions | L3 | T1–T2 | None |
-| Testing with Pester | [Asserting Successful Execution With Should -Not -Throw](#skill-asserting-successful-execution-with-should--not--throw) | Pester tests of successful execution or specific expected failure | S/Asserting Successful Execution With Should -Not -Throw. Success and specific failure are treatments of the requested exception assertion | L3 | T1 | None |
-| Testing with Pester | [Testing Return Code Conventions](#skill-testing-return-code-conventions) | Pester tests for functions or scripts returning structured data instead of status codes | S/Testing Return Code Conventions, note for object returns | L3 | T1 | None |
-| Testing with Pester | [Functions Returning Integer Status Codes](#skill-functions-returning-integer-status-codes) | Pester tests for integer-status functions and applicable scripts | S/Testing Return Code Conventions and Functions Returning Integer Status Codes. The former establishes coverage and the latter defines the case requirements | L3 | T1–T3 | None |
-| Testing with Pester | [`Test-*` Functions Returning Boolean](#skill-test--functions-returning-boolean) | Pester tests of Boolean-returning `Test-*` functions | S | L3 | T1–T2 | None |
-| Testing with Pester | [Boolean behavior tests for integer-returning `Test-*` functions](#skill-boolean-behavior-tests-for-integer-returning-test--functions) | Pester tests of integer-returning `Test-*` functions | S/Testing (Quick Reference), Return Semantics: Explicit Status Codes, and Testing Return Code Conventions | IE/— | T1 | T1 |
-| Testing with Pester | [Testing Property Names on PSCustomObject](#skill-testing-property-names-on-pscustomobject) | Pester test authoring | S | L2 | T1 | None |
-| Testing with Pester | [Testing Strongly-Typed Array Properties](#skill-testing-strongly-typed-array-properties) | Pester test authoring | S | L2 | T1–T3 | None |
-| Testing with Pester | [Mocking External Dependencies](#skill-mocking-external-dependencies) | Pester tests with external dependencies or mock verification | S | L3 | T1–T3 | None |
-| Testing with Pester | [Asserting Query and Command Strings Sent to Mocks](#skill-asserting-query-and-command-strings-sent-to-mocks) | tests of externally parsed or validated composed strings sent to mocks | S/Asserting Query and Command Strings Sent to Mocks. Capture and paired-count verification are alternative methods of establishing the emitted-string contract | L3 | T1–T5 | None |
-| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer CI Diagnostic Output — integration or local output](#skill-psscriptanalyzer-ci-diagnostic-output--integration-or-local-output) | PSScriptAnalyzer diagnostic integration or local diagnostic presentation | S/PSScriptAnalyzer CI Diagnostic Output | L2 | T1 | None |
-| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer CI Diagnostic Output — host-native CI diagnostics](#skill-psscriptanalyzer-ci-diagnostic-output--host-native-ci-diagnostics) | emitting host-native analyzer diagnostics in CI | S/PSScriptAnalyzer CI Diagnostic Output, first two paragraphs | L3 | T1–T2 | None |
-| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer CI Diagnostic Output — plain CI log output](#skill-psscriptanalyzer-ci-diagnostic-output--plain-ci-log-output) | plain analyzer diagnostics are written to CI logs, including fallback and supplementary output | S/PSScriptAnalyzer CI Diagnostic Output, third and fourth paragraphs | L3 | T1–T4 | None |
-| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer Severity Filters and Parse Errors — CI gating](#skill-psscriptanalyzer-severity-filters-and-parse-errors--ci-gating) | PSScriptAnalyzer CI gating | S/PSScriptAnalyzer Severity Filters and Parse Errors, first requirement group | L3 | T1–T2 | None |
-| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer Severity Filters and Parse Errors — projects using analyzer settings files](#skill-psscriptanalyzer-severity-filters-and-parse-errors--projects-using-analyzer-settings-files) | Projects using analyzer settings files | S/PSScriptAnalyzer Severity Filters and Parse Errors, enabled-rule requirement | L2 | T1 | None |
-| PSScriptAnalyzer and CI integration | [PSScriptAnalyzer Severity Filters and Parse Errors — projects with committed analyzer settings](#skill-psscriptanalyzer-severity-filters-and-parse-errors--projects-with-committed-analyzer-settings) | Projects with committed analyzer settings | S/PSScriptAnalyzer Severity Filters and Parse Errors, committed-settings test requirement | L3 | T1 | None |
-| PSScriptAnalyzer and CI integration | [Running Pester Tests — project-owned CI](#skill-running-pester-tests--project-owned-ci) | project-owned Pester CI discovery and execution | S/Running Pester Tests. Discovery, skipping, container construction and execution use the same required file list. The explicit workflow and input dependency keep those properties together | L3 | T1–T6 | None |
-| PSScriptAnalyzer and CI integration | [Running Pester Tests — interactive examples](#skill-running-pester-tests--interactive-examples) | interactive Pester examples | S/Running Pester Tests, CI failure-handling paragraph | L2 | T1 | None |
-| PSScriptAnalyzer and CI integration | [Running Pester Tests — result or coverage reporting](#skill-running-pester-tests--result-or-coverage-reporting) | Pester result-reporting or coverage examples using these features | S/Running Pester Tests, final prose paragraph before the compliant CI example | L3 | T1 | None |
-| Performance, security and other requirements | [Captured State in Long-Lived Closures](#skill-captured-state-in-long-lived-closures) | Modern work using long-lived closures | S | IE/— | T1 | T1 |
-| Performance, security and other requirements | [Literal Non-Path Names](#skill-literal-non-path-names) | Profile scope | S | L3 | T1–T4 | None |
-| Performance, security and other requirements | [Symlink Targets and Repository Containment](#skill-symlink-targets-and-repository-containment) | Modern Linux/macOS containment and link-target handling | S/Symlink Targets and Repository Containment, first and final paragraphs | L3 | T1–T4 | None |
+**Applicability and Portability** — A. Home `G`, Applicability and Portability. **Insufficient evidence.** D and Gaps AP2–AP3.
 
-## Task Evidence
-
-### General reader tasks
-
-#### Skill: Applicability and Portability
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Observe applicable repository-wide instructions** | IE/— | G | The adopting instructions and their substantive requirements are unknown. |
-| **T2: Resolve actual conflicts using documented repository precedence** | IE/— | G | The precedence rules are unknown. The guide assigns no independent authority to set them. |
+| AP1 Apply scope tags and optional-surface conditions | Level 2 | Guide-based; G 3–5, Quick Reference Checklist 3. | Identify the project's adopted surfaces and classify applicable rules. |
+| AP2 Preserve applicable repository-wide instructions | Insufficient evidence; ceiling None established | Guide-based; G 6. | Applicable instructions and their substantive requirements are unknown. |
+| AP3 Resolve actual conflicts by documented repository precedence | Insufficient evidence; ceiling None established | Guide-based; G 7. | Precedence policy and its coverage are unknown. The guide grants no independent reconciliation authority. |
 
-#### Skill: Keywords
+**Indentation Rules** — A. Home `G`, Indentation Rules. **Level 2.** D L1 and L2. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Evaluate whether a situation-specific reason warrants setting aside a SHOULD or RECOMMENDED practice after weighing its implications** | L4 | G: S/Keywords; RFC 2119 §3 | RFC §3 leaves the exception decision to the reader; no fixed test settles the case. |
-| **T2: Evaluate whether a SHOULD NOT or NOT RECOMMENDED practice may be followed in the circumstances after weighing its implications** | L4 | G: S/Keywords; RFC 2119 §4 | RFC §4 leaves the exception decision to the reader; no fixed test settles the case. |
-| **T3: Provide a justification when departing from a SHOULD or RECOMMENDED practice** | IE/— | G: S/Keywords | The guide requires a justification but does not define what information makes it sufficient. No justification record location is required. |
+| L1 Indent logical blocks by four spaces per level | Level 2 | Guide-based. G, Indentation Rules; QL 3. | Recognize blocks and nesting. |
+| L2 Use no tabs for indentation | Level 2 | Guide-based. Same sources. | Identify indentation and apply the prohibition. |
 
-### Code layout and formatting
+**Brace Placement (OTBS)** — A. Home `G`, Brace Placement (OTBS). **Insufficient evidence.** D and Gaps L3a, L3b and L3c.
 
-#### Skill: Indentation Rules
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Indent every logical block with four spaces per level, without tabs** | L2 | G | Recognize blocks and nesting depth. |
+| L3a Place the opening brace on its statement line in the required position | Insufficient evidence; ceiling None established | Guide-based. G, Code Layout and Formatting (Quick Reference), L37; Brace Placement (OTBS), L225 and L227. | The checklist fixes the same-line rule. Functions, conditionals and switch clause bodies require end-of-line placement, a Level 2 treatment for those named cases. The detailed rule leaves which other script blocks require end-of-line placement unsettled. Apply the whitespace-only exception where allowed. |
+| L3b Start a nonempty body on the next line | Insufficient evidence; ceiling None established | Guide-based. G, Brace Placement (OTBS) 3. | Level 2 for functions, conditionals and switch clause bodies. Other applicable script blocks are unspecified. |
+| L3c Put the closing brace on its own aligned line | Insufficient evidence; ceiling None established | Guide-based. Same heading 3. | Level 2 for named constructs, subject to the connected-keyword rule. Other applicable script blocks are unspecified. |
+| L4a Use compact empty blocks only for whitespace-only contents | Level 2 | Guide-based. Same heading 5. | Distinguish empty contents from comments and apply the appropriate layout. |
+| L4b Place a compact block's explanatory comment outside the braces | Level 2 | Guide-based. Same heading 5. | Use the preceding line or the space after the closing brace. A comment inside requires multiline layout. |
 
-#### Skill: Brace Placement (OTBS)
+**Exception: catch, finally, and else Keywords** — A. Home `G`, corresponding exception heading. **Level 2.** D L5. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Place opening braces at statement ends** | IE/— | G: S/Brace Placement (OTBS) | The opening-brace rule applies to functions, conditionals, and “most script blocks,” but the guide does not define the complete set of covered block types. |
-| **T2: Start bodies and aligned closing braces on the prescribed lines, respecting the whitespace-only empty-block exception** | IE/— | G: S/Brace Placement (OTBS) | The rule applies to functions, conditionals and “most script blocks” but does not define the full set of covered block types. The affected task scope is not bounded. |
-| **T3: Place explanations for compact empty blocks before the block or after its closing brace** | L2 | G | Identify explanatory comments and apply the permitted positions. |
+| L5 Attach `catch`, `finally`, `else` and `elseif` to the preceding closing-brace line | Level 2 | Guide-based; G 3–23, QL 6. | Locate connected clauses and their preceding braces. |
 
-#### Skill: Exception: catch, finally, and else Keywords
+**Operator Spacing and Alignment** — A. Home `G`, Operator Spacing and Alignment. **Insufficient evidence.** D and Gaps L8.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Keep `catch`, `finally`, `else` and `elseif` on the preceding closing-brace line** | L2 | G: S/Exception: catch, finally, and else Keywords, compliant clause example; Code Layout and Formatting (Quick Reference) | Recognize connected clauses. |
+| L6 Use one space on either side of operators, with the specified break exception | Level 2 | Guide-based; G 3–5, Line Length and Wrapping 7, QL 7. | Recognize operators and continuation breaks. |
+| L7 Follow commas in parameter lists and arrays with one space or the permitted break | Level 2 | Guide-based; G 3, Line Length and Wrapping 7. | Classify commas in the covered syntax. |
+| L8 Avoid unnecessary internal spaces in parentheses, brackets and subexpressions | Insufficient evidence; ceiling None established | Guide-based; G 3. | The criterion for unnecessary internal spacing is unspecified. |
+| L9 Avoid semicolon line terminators | Level 2 | Guide-based; G 3. | Recognize statement termination and avoid that form. |
+| L10 Avoid extra whitespace for cross-line operator alignment | Level 2 | Guide-based; G 5, QL 7–8. | Identify alignment padding, including assignment padding. |
 
-#### Skill: Operator Spacing and Alignment
+**Editor and Analyzer Settings** — Projects using editor formatting or analyzer formatting. Home `G`, Editor and Analyzer Settings. **Level 3.** D L11–L12. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Avoid unnecessary interior spacing in parentheses, brackets and subexpressions** | IE/— | G | The guide does not settle which interior spaces are necessary in the full scope. |
+| L11 Verify effective settings on supported versions | Level 3 | Guide-based; G 3. | Establish a verification procedure for the installed configurations and versions. |
+| L12 Verify resulting layout on supported versions | Level 3 | Guide-based; G 3. | Exercise and inspect covered formatting behavior. |
 
-#### Skill: Editor and Analyzer Settings
+**Brace Enforcement with PSScriptAnalyzer** — P, projects checking this brace style. Home `G`, Brace Enforcement with PSScriptAnalyzer. **Insufficient evidence.** D and Gaps L18.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Verify effective settings with supported versions** | IE/— | G | The actual configurations, supported version set and acceptance requirements for settings beyond the detailed rules are unknown. |
+| L13 Merge both brace-rule entries with the specified effective settings | Level 2 | Guide-based; G 3–9, configuration block 11–28, QL 5. | Locate the existing rules table and apply the supplied settings. |
+| L14 Verify effective inclusion and exclusion select both brace rules | Level 2 | Guide-based; G 7. | Inspect effective selections against the two named rules. |
+| L15 Review diagnostics and formatter changes against the empty-block exception | Level 2 | Guide-based; G 3, QL 5. | Distinguish allowed empty forms from nonempty blocks and keep connected clauses attached. |
+| L16 Use multiline empty blocks for projects requiring zero brace diagnostics | Level 2 | Guide-based; G 5. | Apply the explicit project condition. |
+| L17 Preserve unrelated diagnostics | Level 2 | Guide-based; G 7. | Identify existing unrelated selections and retain them. |
+| L18 Check representative code for brace placement and alignment in addition to running the rules | Insufficient evidence; ceiling None established | Guide-based; G 7. | The standard for representative coverage is absent. Running the rules serves this check. |
+| L19 Disable or effectively exclude assignment alignment | Level 2 | Guide-based; G 9, configuration block 23–25. | Apply either sanctioned configuration method. |
+| L20 Review existing assignments for extra spacing separately | Level 2 | Guide-based; G 9. | Inspect assignments for the fixed spacing violation. |
 
-#### Skill: Brace Enforcement with PSScriptAnalyzer
+**Line Length and Wrapping** — A. Home `G`, Line Length and Wrapping. **Insufficient evidence.** D and Gaps L21–L23.
 
-**Note:** The severity-filter obligations are recorded under their own applicable conditions below.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Check representative code for brace placement and alignment independently of running the rules** | IE/— | G | The source does not establish what constitutes representative coverage. |
-| **T2: Use multiline form for empty blocks when the project requires zero brace diagnostics** | L2 | G: S/Editor and Analyzer Settings, Brace Enforcement with PSScriptAnalyzer | Identify the adopted zero-diagnostic project requirement and apply the specified empty-block form. |
+| L21 Keep lines within 114 source characters, allowing impairment-of-use exceptions | Insufficient evidence; ceiling None established | Guide-based; G 3–5, QL 9. | The threshold is fixed. The boundary of impairment for indivisible items is undefined. |
+| L22 Keep fitting statements together or split them when readability improves | Insufficient evidence; ceiling None established | Guide-based; G 5. | Clarity and ease-of-reading selection criteria are unsettled. |
+| L23 Wrap ordinary comments and help prose where practical | Insufficient evidence; ceiling None established | Guide-based; G 5, ¶“Wrap ordinary prose” 1–7. | Practicality is undefined. The word-boundary example supplies a technique. |
+| L26 Preserve tokens, expression meaning and declared-target syntax during wrapping | Level 3 | Guide-based; G 7. | Restructure expressions while preserving their behavior and compatible syntax. |
 
-#### Skill: Line Length and Wrapping — general rule
+**Long-line analyzer settings** — P, projects using the optional long-line check. Home `G`, Line Length and Wrapping. **Level 2.** D L28. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Apply the 114-character recommendation and item-specific exceptions** | IE/— | G: S/Line Length and Wrapping, first and second paragraphs | The guide does not define when splitting an individual item would impair use. |
-| **T2: Wrap prose, comments and help text at practical points** | IE/— | G: S/Line Length and Wrapping, second paragraph | The guide does not define the practical wrapping criterion. |
-| **T3: Keep fitting statements together or split them according to readability and logical grouping** | IE/— | G: S/Line Length and Wrapping, second paragraph | The source gives considerations and examples without settling or delegating the clarity standard. |
+| L28 Enable and select `PSAvoidLongLines` with maximum 114 | Level 2 | Guide-based; G 3. | Locate effective analyzer settings and configure the named rule. |
 
-#### Skill: Line Length and Wrapping — PSScriptAnalyzer adopted
+**Multi-line Method Indentation** — A. Home `G`, Multi-line Method Indentation. **Level 2.** D L29–L30. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Enable and select `PSAvoidLongLines` with `MaximumLineLength = 114`** | L2 | G | Locate the effective settings and apply the fixed configuration. |
+| L29 Indent wrapped arguments one level inside the call | Level 2 | Guide-based; G 3–16, QL 10. | Identify call and enclosing-expression levels. |
+| L30 Add one level for multiline script-block or hashtable argument contents | Level 2 | Guide-based; G 3–24. | Recognize nested argument kinds. |
 
-#### Skill: Multi-line Method Indentation
+**Blank Line Usage** — A. Home `G`, Blank Line Usage. **Insufficient evidence.** D and Gaps L32.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Indent wrapped arguments one level inside the call** | L2 | G | Recognize nested call and cast parentheses. |
-| **T2: Add the further level for multiline script-block and hashtable arguments** | L2 | G | Identify argument constructs and nesting. |
+| L31 Use two blank lines around functions | Level 2 | Guide-based; G 3, QL 11. | Locate function boundaries. |
+| L32 Use single blank lines sparingly to group related internal logic | Insufficient evidence; ceiling None established | Guide-based; G 3, QL 11. | Relatedness, sparing use and effective grouping have no settling standard. |
+| L33 Keep blank lines completely empty | Level 2 | Guide-based; G 5–25, QL 12. | Classify whitespace-only lines and remove their contents. |
 
-#### Skill: Blank Line Usage
+**Trailing Whitespace** — A. Home `G`, Trailing Whitespace. **Level 1.** D L34. Gaps none.
 
-**Note:** Region use is treated under the more complete structural-documentation requirement.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use single blank lines to group related logic sparingly within functions** | IE/— | G | The supplied examples do not settle relatedness or the standard for sparing use. |
+| L34 Remove ending spaces and tabs from lines | Level 1 | Guide-based; G 3, QL 14. | Identify the line-ending positions subject to the prohibition. |
 
-#### Skill: Trailing Whitespace — general rule
+**Automatic trailing-whitespace removal** — Projects using a configurable editor supporting this behavior. Home `G`, Trailing Whitespace. **Level 2.** D L35. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Remove spaces and tabs at line ends** | L1 | G | The literal characters and positions determine the edit. |
+| L35 Configure automatic removal on save | Level 2 | Guide-based; G 3. | Retrieve and apply the applicable editor operation. |
 
-#### Skill: Trailing Whitespace — automatic editor cleanup
+**Final Newline and Script Line Endings** — A. Home `G`, Final Newline and Script Line Endings. **Insufficient evidence.** D and Gaps L37.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Configure removal of trailing whitespace on save** | L2 | G | Find the corresponding editor setting. The guide supplies the desired behavior. |
+| L36 End nonempty ordinary text with exactly one appropriate terminator | Level 2 | Guide-based; G 3–13, QL 13. | Identify the final content and LF/CRLF convention, removing trailing empty lines. |
+| L37 Apply the adopting repository's policy to intentionally empty files | Insufficient evidence; ceiling None established | Guide-based; G 3. | Empty-file policy is unknown. |
 
-#### Skill: Final Newline and Script Line Endings
+**Selected source line-ending convention** — Projects that select LF or CRLF for `.ps1` files. Same home. **Level 2.** D L38. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Apply the adopting repository's intentionally empty-file policy** | IE/— | G | That policy is unknown. |
+| L38 Use the selected convention consistently | Level 2 | Guide-based; G 5, QL 13. | Identify its selected value and apply it to the covered scripts. |
 
-#### Skill: Script line-ending convention
+**Byte-exact artifact final bytes** — Projects producing artifacts subject to a separate byte contract. Same home. **Insufficient evidence.** D and Gaps L39.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Apply the selected script convention consistently** | L2 | G | Retrieve the selected convention and identify departures. |
+| L39 Preserve the separate final-byte, encoding and BOM contract | Insufficient evidence; ceiling None established | Guide-based; G 5, Line Endings for Byte-Exact Text Artifacts 3. | The contract is unavailable. A conflicting non-LF contract would also require unresolved precedence. |
 
-#### Skill: Byte-exact artifact conventions
+**Variable Delimiting in Strings** — A. Home `G`, Variable Delimiting in Strings. **Level 2.** D L40. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Preserve the contract's final bytes and line-ending requirements** | IE/— | G | The external artifact contract is unknown. The profile limits its supported line-ending result to the guide's mandatory LF normalization. |
-| **T2: Preserve the contract's encoding and BOM requirements** | IE/— | G | The artifact's encoding and BOM contract is unknown. |
+| L40 Delimit interpolated variables using braces or formatting | Level 2 | Guide-based; G 3–21, QL 15. | Identify variable boundaries and apply the supplied delimiter form. |
 
-#### Skill: Variable Delimiting in Strings
+**String Formatting in Cmdlet Arguments** — A. Home `G`, String Formatting in Cmdlet Arguments (`-f` Scoping). **Level 2.** D L41. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Delimit variables in expandable strings using `${}` or the supplied formatting alternative** | L2 | G | Recognize interpolation boundaries and punctuation. The direct brace form supplies a sufficient treatment. |
+| L41 Keep `-f` within the argument-expression parentheses or precompute the formatted value | Level 2 | Guide-based; G 3–24, QO 10. | Recognize the expression boundary and apply the supplied direct form. |
 
-#### Skill: String Formatting in Cmdlet Arguments
+**File Encoding** — A. Home `G`, File Encoding. **Level 2.** D L42–L43. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Keep `-f` inside argument-expression parentheses or precompute the formatted argument** | L2 | G: S/String Formatting in Cmdlet Arguments (`-f` Scoping), compliant cmdlet-call example | Identify the expression boundary and move the operator into the prescribed scope. |
+| L42 Save `.ps1` source using the specified UTF-8/BOM rules | Level 2 | Guide-based; G 3, QL 16. | Identify non-ASCII content and older Windows targets. Apply BOM-less UTF-8 by default or the supplied compatible exception. |
+| L43 Present included tool-specific encoding examples as examples | Level 2 | Guide-based; G 3. | Identify such examples and label or contextualize them accordingly. |
 
-#### Skill: File Encoding
+**Editor encoding defaults** — PowerShell development with configurable editors. Home `G`, File Encoding. **Level 2.** D L44. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Save `.ps1` files as BOM-less UTF-8, applying the Windows PowerShell/non-ASCII exception** | L2 | G | Identify non-ASCII content and target compatibility. The BOM-bearing treatment is fully specified for retained non-ASCII content. |
-| **T2: Configure the editor's default `.ps1` encoding as BOM-less UTF-8** | L2 | G | Locate and set the relevant preference. |
-| **T3: Present tool-specific examples as examples without assuming universal environment behavior** | L2 | G | Identify environment-specific examples and qualify their status. |
+| L44 Set the editor's `.ps1` default to UTF-8 without BOM | Level 2 | Guide-based; G 3. | Retrieve the relevant editor setting. |
 
-#### Skill: Programmatic File Writing Encoding
+**Programmatic File Writing Encoding** — Work generating text programmatically. Home `G`, Programmatic File Writing Encoding. **Level 2.** D L45–L47. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Specify output encoding explicitly, including `-Encoding` on applicable cmdlets** | L2 | G | Locate output operations and supply the required encoding argument. |
-| **T2: Use the .NET encoding-object pattern for cross-version BOM-less UTF-8 and restrict `utf8NoBOM` as specified** | L2 | G | Classify runtime support and substitute the supplied pattern. |
+| L45 Specify output encoding explicitly, including `-Encoding` on applicable cmdlets | Level 2 | Guide-based; G 3–12, QL 17. | Identify writing APIs and supply explicit encoding selections. |
+| L46 Prefer the supplied .NET encoding-object form for cross-version BOM-less UTF-8 | Level 2 | Guide-based; G 5–10. | Apply the provided object construction and file-writing form. |
+| L47 Avoid requiring `utf8NoBOM` across versions | Level 2 | Guide-based; G 14. | Distinguish PowerShell 7+-only targets from cross-version work. |
 
-#### Skill: File Comparison Methods
+**Line Endings for Byte-Exact Text Artifacts** — Work producing byte-exact text. Home `G`, corresponding heading. **Level 2.** D L48. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Select the text or byte reading API required by the comparison contract** | L2 | G: S/Code Layout and Formatting (Quick Reference); Line Endings for Byte-Exact Text Artifacts | Classify the comparison as text-level under a fixed encoding/BOM convention or true byte-for-byte identity, then use the prescribed API. |
+| L48 Normalize serialized line endings to LF in memory before writing or comparison | Level 2 | Guide-based; G 3–13, QL 18. | Locate the serialization boundary, normalize line endings and honor any required trailing LF. |
 
-#### Skill: Line Endings for Byte-Exact Text Artifacts
+**File comparison methods** — Work comparing files. Home `G`, Line Endings for Byte-Exact Text Artifacts, with broader checklist comparison rules. **Level 2.** D L49. Gaps none.
 
-**Note:** The .NET path-conversion requirement remains applicable wherever those APIs are used
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Produce byte-exact text artifacts under LF-normalization and artifact-contract line-ending rules** | IE/— | G: S/Final Newline and Script Line Endings; Line Endings for Byte-Exact Text Artifacts | The guide requires LF normalization at serialization and says the separate artifact contract governs final bytes. It does not state how to comply when a contract requires incompatible line endings; no precedence or permitted transformation is supplied. |
+| L49 Select raw text or byte-reading APIs according to comparison identity | Level 2 | Guide-based; G 3–15, QL 19–20. | Distinguish fixed-encoding text comparison from byte identity, use the named API and avoid line-stripping reads. |
 
-### Capitalization and naming
+### Capitalization, naming and paths
 
-#### Skill: Capitalization and Naming Conventions
+**Capitalization and Naming Conventions** — A. Home `G`, Capitalization and Naming Conventions. **Level 2.** D N1–N3. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use PascalCase for public identifiers** | L2 | G | Identify public functions, parameters and properties. |
-| **T2: Use lowercase PowerShell keywords** | L2 | G | Recognize keyword uses. |
-| **T3: Use lowercase operators** | L2 | G | Recognize operators. |
+| N1 Use PascalCase for public identifiers | Level 2 | Guide-based; G 3, QN 3, Parameter Naming 3. | Identify public functions, parameters and properties and apply casing. |
+| N2 Lowercase PowerShell keywords | Level 2 | Guide-based; G 3, QN 4. | Recognize keywords in syntax. |
+| N3 Lowercase operators | Level 2 | Guide-based; G 3. | Identify operator tokens and recase them. |
 
-#### Skill: Script and Function Naming: Full Explicit Form
+**Script and Function Naming: Full Explicit Form** — A. Home `G`, corresponding heading. **Level 2.** D N4. Gaps none.
 
-**Note:** No corresponding standalone script filename rule is stated in this section.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Give functions the explicit PascalCase Verb-Noun form** | L2 | G | Identify function declarations and apply the prescribed structure. |
+| N4 Form function names as Verb-Noun | Level 2 | Guide-based; G 3–8, QN 6. | Identify the name components and apply the prescribed structure. |
 
-#### Skill: Script and Function Naming: Approved Verbs
+**Script and Function Naming: Approved Verbs** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps N5.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Choose an approved action verb, replacing an unapproved one with the closest approved alternative** | IE/— | G: S/Script and Function Naming: Approved Verbs; Similar Verbs for Different Actions | Run `Get-Verb`, classify the action and apply the supplied mappings. The guide does not settle selection among equally plausible unmapped alternatives or define the general closest-match criterion. |
+| N5 Select approved verbs, using `Get-Verb` and replacing unapproved verbs with the closest alternative | Insufficient evidence; ceiling None established | Guide-based; G 3–5, QN 6. | The list is retrievable, but closeness among alternatives outside the stated mappings is unsettled. |
+| N6 Exclude reserved verbs | Level 2 | Guide-based; G 7. | Check the verb against the supplied prohibited set. |
 
-#### Skill: Script and Function Naming: Nouns
+**Similar Verbs for Different Actions** — A. Home `G`, Similar Verbs for Different Actions, the common enclosing unit of complementary verb-selection branches. **Level 2.** D N7. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Name the type of object the function operates on** | L3 | G | Compose the noun or noun phrase corresponding to the operation's object type. |
+| N7 Select the specified verb for the distinguished operations | Level 2 | Guide-based; G 3–27, including `New` vs. `Add` through `Ping` vs. `Test`. | Classify creation/addition/modification, finding/searching, obtaining/reading and synchronous/asynchronous operations, and replace Ping with Test. |
 
-#### Skill: Module Naming: Noun-Based Containers
+The following verb-table requirements have different most-specific homes. Each table establishes the synonyms to avoid for its own action category.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Skill and condition | ID and result | Outcome and determining tasks | Remaining contribution and citation |
 | --- | --- | --- | --- |
-| **T1: Construct a noun or noun-phrase container name without substituting a search-oriented action name** | L3 | G | Devise a container name representing the module. |
+| Common Verbs, A | N8 Avoid listed common-verb synonyms | **Level 2**, D N8 | Classify intended action and apply the table. G Common Verbs 3–38 |
+| Communications Verbs, A | N9 Avoid listed communications synonyms | **Level 2**, D N9 | Apply action-specific mappings. G Communications Verbs 3–10 |
+| Data Verbs, A | N10 Avoid listed data synonyms | **Level 2**, D N10 | Apply action-specific mappings. G Data Verbs 3–28 |
+| Diagnostic Verbs, A | N11 Avoid listed diagnostic synonyms and deprecated Ping | **Level 2**, D N11 | Apply the table and Test replacement. G Diagnostic Verbs 3–11 |
+| Lifecycle Verbs, A | N12 Avoid listed lifecycle synonyms and honor marked target limits | **Level 2**, D N12 | Classify actions and target version. G Lifecycle Verbs 3–25 |
+| Security Verbs, A | N13 Avoid listed security synonyms | **Level 2**, D N13 | Apply the stated mappings. G Security Verbs 3–10 |
 
-#### Skill: Module manifest discoverability
+Grouping for each is its named table heading. Gaps none. The Other Verbs table supplies `Use` as reference information without an additional synonym prohibition.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Script and Function Naming: Nouns** — A. Home `G`, corresponding heading. **Level 3.** D N15. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Populate manifest `Tags` aggressively with relevant discovery keywords, including verbs** | IE/— | G | The guide supplies the purpose but leaves relevance and sufficient breadth undefined. |
+| N15 Name the type of object the function operates on | Level 3 | Guide-based; G 3–8. | Compose the noun or noun phrase describing the object type. |
 
-#### Skill: Do Not Use Aliases
+**Module Naming: Noun-Based Containers** — Module-based work. Home `G`, corresponding heading. **Level 3.** D N16. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use full command names without code aliases or abbreviated forms** | L2 | G | Identify aliases and abbreviations and retrieve the full commands. |
+| N16 Construct PascalCase noun or noun-phrase module names | Level 3 | Guide-based; G 3–6, QN 8. | Compose a container name with the prescribed grammatical form. |
 
-#### Skill: Module alias exports
+**Module manifest discoverability** — M, module-based work. Same home. **Insufficient evidence.** D and Gaps N18.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Restrict exported aliases to genuine interactive shortcuts, excluding compatibility bridges and masked unapproved verbs** | IE/— | G | The prohibitions are explicit. The criterion for genuine interactive convenience is not established. |
+| N18 Populate manifest `Tags` aggressively with relevant keywords, including verbs | Insufficient evidence; ceiling None established | Guide-based; G 10, QN 9. | Required relevance and extent of aggressive coverage are undefined. |
 
-#### Skill: Parameter Naming — general applicability
+**Do Not Use Aliases** — A. Home `G`, Do Not Use Aliases. **Level 2.** D N19. Gaps none.
 
-**Note:** The public PascalCase obligation is recorded under the general capitalization rule.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Give parameters highly descriptive names** | IE/— | G | No standard for sufficient descriptiveness is supplied. |
+| N19 Use full command names instead of aliases and abbreviations | Level 2 | Guide-based; G 3, QN 10. | Recognize command aliases and retrieve full names. |
 
-#### Skill: Parameter Naming — Legacy
+**Module alias exports** — Module-based work. Same home. **Insufficient evidence.** D and Gaps N21.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Prefix reference parameters with `ReferenceTo`** | L2 | G | Identify `[ref]` parameters and apply the prescribed prefix. |
+| N21 Limit other exports to genuine interactive conveniences | Insufficient evidence; ceiling None established | Guide-based; G 7–9. | A definitive standard for genuine convenience is absent. |
+| N22 Document exported shortcuts as optional | Level 3 | Guide-based; G 9. | Compose documentation stating their optional nature. |
 
-#### Skill: Local Variable Naming: Type-Prefixed camelCase
+**Parameter Naming** — A. Home `G`, Parameter Naming. **Insufficient evidence.** D and Gaps N24.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use additional descriptive prefixes only when they provide immediate type clarity** | IE/— | G | The examples do not establish the criterion for clarity of a new prefix. |
-| **T2: Choose a descriptive, fully spelled-out name after the prefix** | IE/— | G | Spelling is constrained, but sufficient descriptive content is not defined. |
+| N24 Give parameters fully descriptive names | Insufficient evidence; ceiling None established | Guide-based; G 3, QN 12. | Descriptiveness has no defined acceptance threshold. |
 
-#### Skill: Established Technical Acronyms in Local Names
+**Reference parameter naming** — V. Home `G`, Capitalization and Naming Conventions (Quick Reference), supported by Parameter Naming. **Level 2.** D N25. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use only established technical acronyms for the intended meaning, spelling out ambiguous and team-only shorthand** | IE/— | G: S/Established Technical Acronyms in Local Names | Official usage can confirm spelling, but the guide does not establish when a term is ambiguous enough to spell out. |
-| **T2: Apply the prescribed acronym casing while retaining the type prefix** | L2 | G | Classify genuine two-letter acronyms, longer acronyms, `Id`, `Ok` and ordinary word parts. |
-| **T3: Preserve established command spelling** | L2 | G | Identify command references and retrieve the established spelling. |
+| N25 Prefix reference parameters with `ReferenceTo` | Level 2 | Guide-based; G QN 13, Parameter Naming 3. | Identify reference parameters and apply the literal prefix. |
 
-### Path handling
+**Local Variable Naming: Type-Prefixed camelCase** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps N26 and N28.
 
-#### Skill: Path and Scope Handling
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Avoid working-directory-dependent paths and `~`, retaining deterministic anchoring** | L3 | G | Determine the intended base and construct a deterministic path. |
+| N26 Select the type prefix, including permitted added descriptive prefixes | Insufficient evidence; ceiling None established | Guide-based; G 3–10, QN 5. | Canonical and default examples are supplied, but “immediate type clarity” does not establish the open prefix set. |
+| N27 Avoid ad hoc abbreviations where canonical prefixes exist | Level 2 | Guide-based; G 5–10. | Identify the canonical prefix and apply the stated enum and hashtable treatments. |
+| N28 Construct descriptive camelCase local names | Insufficient evidence; ceiling None established | Guide-based; G 3–10. | Casing is specified, but the descriptive-content criterion is unsettled. |
+| N29 Spell out descriptive words except established technical acronyms | Level 2 | Guide-based; G 3–10, QN 5. | Identify words and retrieve evidence of established technical usage. |
 
-#### Skill: Windows repository path components
+**Established Technical Acronyms in Local Names** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps N32.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Validate original Git repository-relative path components before normalization or provider/.NET use** | L3 | G: S/Path and Scope Handling, Windows paragraph | Construct validation covering the supplied invalid characters, trailing periods/spaces, control characters and reserved device stems with extensions. |
+| N30 Apply acronym casing, including `Id`, `Ok` and two-letter exceptions | Level 2 | Guide-based; G 3–8. | Classify actual acronyms and apply the stated casing rules. |
+| N31 Preserve established command spelling | Level 2 | Guide-based; G 9. | Retrieve or identify the established command name. |
+| N32 Expand team-only shorthand and ambiguous terms | Insufficient evidence; ceiling None established | Guide-based; G 10. | Team-only usage can be classified, but the governing ambiguity standard is missing. |
 
-#### Skill: Windows directory-walk path handling
+**Path and Scope Handling** — A. Home `G`, Path and Scope Handling. **Level 3.** D N33. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Build walked relative paths from original listed entry names** | L3 | G: S/Prefer `-LiteralPath` Over `-Path` for Concrete Paths, final Windows paragraph | Implement path construction that preserves each original listed name without normalization. |
-| **T2: Validate every original listed name before provider or .NET use** | L3 | G: S/Path and Scope Handling, Windows paragraph; Prefer `-LiteralPath` Over `-Path` for Concrete Paths, final Windows paragraph | Implement the component checks and reject unsafe names before reuse. |
-| **T3: Report each unsafe listed name using its original spelling** | L3 | G: S/Prefer `-LiteralPath` Over `-Path` for Concrete Paths, final Windows paragraph | Implement reporting that preserves each unsafe name's original spelling. |
+| N33 Avoid working-directory-dependent relative paths and the tilde shortcut | Level 3 | Guide-based; G 3–7, 19–38, QN 14. | Construct stable path expressions, preserving intended destinations. Script-root anchoring supplies one permitted pattern. |
 
-#### Skill: Resolving Paths for .NET Static Methods
+**Windows repository path validation** — W, handling repository-relative paths or walking directory trees. Homes `G`, Path and Scope Handling and Prefer `-LiteralPath` Over `-Path` for Concrete Paths. Combined because the walk must supply original listed components to the stated validation. **Level 3.** D N35–N37. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Convert unresolved PowerShell paths to absolute filesystem paths before .NET file operations using `GetUnresolvedProviderPathFromPSPath()`** | L2 | G | Locate unresolved API arguments and apply the prescribed conversion. |
-| **T2: Exclude non-FileSystem provider paths from `System.IO.*` operations** | L2 | G | Recognize the provider and apply the prohibition. |
+| N35 Check every original component before provider operations or normalization and reject specified unsafe names | Level 3 | Guide-based; G Path and Scope Handling ¶“[All] On Windows” 1, QN 18. | Implement the component checks, including forbidden characters, trailing forms and reserved-device stems. |
+| N36 Report rejected original names without reading their normalized aliases | Level 3 | Guide-based; Same paragraph, QN 18. | Construct the failure path and retain the original spelling. |
+| N37 Build walk-relative paths from original listed names and validate before reuse | Level 3 | Guide-based; G Prefer `-LiteralPath` ¶“[All] On Windows” 1. | Implement traversal using original entries and the required validation input. |
 
-#### Skill: Prefer `-LiteralPath` Over `-Path` for Concrete Paths
+**Resolving Paths for .NET Static Methods** — A. Home `G`, corresponding heading. **Level 2.** D N38–N39. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Verify exact target resolution and fail closed where a skipped item can hide failure** | L3 | G: S | Construct an intended-item comparison and failure path using `Resolve-Path -Path`. |
-| **T2: Handle untrusted literal wildcard characters during item creation** | L3 | G: S | Construct validation, rejection or a literal .NET creation operation. |
-
-#### Skill: Original external repository names on Linux and macOS
-
-| Task | Outcome | Basis/source | Reader supplies |
-| --- | --- | --- | --- |
-| **T1: Check original external names before provider use and report literal-backslash names without reading them through the provider** | L3 | G: S | Implement the pre-resolution check and preserve the reported source spelling. |
+| N38 Resolve PowerShell file paths to absolute FileSystem paths before .NET file operations | Level 2 | Guide-based; G 3–17, QN 24, Line Endings for Byte-Exact Text Artifacts ¶“`Get-Content` without” 1. | Identify affected arguments and apply `GetUnresolvedProviderPathFromPSPath()`. |
+| N39 Exclude non-FileSystem provider paths from those APIs | Level 2 | Guide-based; G 3, QN 24. | Identify providers and prevent disallowed calls. |
 
 ### Documentation and comments
 
-#### Skill: Comment-Based Help: Structure and Format
+**Comment-Based Help: Structure and Format** — A. Home `G`, corresponding heading. **Level 3.** D H5 and H6. Gaps none.
 
-**Note:** The more specific example, output, positional, version and private-helper requirements are handled separately. The section does not establish an implementation requirement for the example conversion function.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Compose the synopsis and behavioral description** | L3 | G | Describe the actual purpose and behavior of the covered code. |
-| **T2: Document each declared parameter's contract** | L3 | G | Compose descriptions corresponding to the actual parameters. |
-| **T3: Document accepted pipeline inputs or their absence** | L3 | G | Express the function's or script's input behavior. |
+| H1 Supply full help for covered functions, entry points and distributable scripts | Level 2 | Guide-based. G, Comment-Based Help: Structure and Format, L867. | Identify covered constructs and exclusions. |
+| H2 Place function help immediately above its parameter constructs | Level 2 | Guide-based. G, Comment-Based Help: Structure and Format, L869. | Locate the function header and parameter block. |
+| H3 Use single-line comments and dotted help keywords | Level 2 | Guide-based. G, Comment-Based Help: Structure and Format, L867. | Apply the required syntax. |
+| H4 Include required sections and correct `.PARAMETER` cardinality | Level 2 | Guide-based. G, Comment-Based Help: Structure and Format, L871 and L873. | Count declared parameters and omit the section when appropriate. |
+| H5 Compose synopsis, description, inputs and parameter documentation | Level 3 | Guide-based. G, Comment-Based Help: Structure and Format, L871 and complete-help example. | Describe the actual function, inputs and parameters. |
+| H6 Supply multiple examples with input, output and explanation | Level 3 | Guide-based. G, Comment-Based Help: Structure and Format, L871 and complete-help example. | Construct examples for the actual contract. |
 
-#### Skill: Script-Level Help Placement
+**Help Content Quality: High Standards** — A. Home `G`, corresponding heading. **Level 3.** D H19–H22. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Place script help at the top, allowing only comments and empty lines before it** | L2 | G | Recognize header components. |
-| **T2: Separate preceding non-help comments and following `#requires` directives by physically empty lines** | L2 | G | Distinguish empty lines from comment lines. |
-| **T3: Place supported `using` statements after help and before parameter attributes and `param`** | L2 | G | Classify header ordering and target support. |
-| **T4: Leave at least two empty lines before an immediately following function declaration** | L2 | G | Recognize the declaration and count physically empty lines. |
+| H19 Document each output or return value with exact type and meaning | Level 3 | Guide-based. G, Help Content Quality: High Standards, L1108. | Determine the complete output contract and compose its description. |
+| H20 Include the complete integer status-code mapping | Level 3 | Guide-based. G, Comment-Based Help: Structure and Format, L871; Help Content Quality: High Standards, L1108. | Describe all applicable function-specific meanings. |
+| H21 Demonstrate each possible output in an example | Level 3 | Guide-based. G, Help Content Quality: High Standards, L1108. | Construct examples for the applicable outcomes. |
+| H22 Cover applicable valid, invalid, overflow and excess-part cases | Level 3 | Guide-based. G, Help Content Quality: High Standards, L1109. | Construct inputs and explanations for those cases. |
 
-#### Skill: Comment-Based Help Spacing
+**Script-Level Help Placement** — A. Home `G`, corresponding heading. **Level 2.** D H8–H11. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use exactly one correctly indented comment blank line between top-level sections, including repeated parameter and example sections** | L2 | G | Identify section boundaries. |
-| **T2: Avoid comment blanks before the first keyword and immediately after a keyword starting consecutive content** | L2 | G | Recognize the applicable positions. |
-| **T3: Keep wrapped lines of one paragraph together** | L2 | G | Identify paragraph continuity. |
-| **T4: Separate executable examples from rendered explanations with one comment blank line** | L2 | G: S/Comment-Based Help Spacing; .EXAMPLE | Distinguish code from explanations. |
-| **T5: Separate distinct `.NOTES` groups with one comment blank line** | L2 | G | Identify note groups and apply the prescribed separator. |
+| H8 Place script help at the top with only permitted preceding content | Level 2 | Guide-based; G 3, QD 5. | Identify the header and earlier constructs. |
+| H9 Separate preceding non-help comments and following `#requires` with physical empty lines | Level 2 | Guide-based; G 3, QD 5. | Classify preceding/following lines and apply the minimum gap. |
+| H10 Place supported `using` statements after help and before parameter constructs | Level 2 | Guide-based; G 5. | Identify the target-supported statements and required sequence. |
+| H11 Insert at least two physical empty lines before an immediately following function | Level 2 | Guide-based; G 5. | Distinguish physical blank lines from comment lines. |
 
-#### Skill: Inline Comments Within `.EXAMPLE` Blocks
+**Comment-Based Help Spacing** — A. Home `G`, corresponding heading. **Level 2.** D H12–H17. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use exactly `# # <text>` for rendered explanatory and output-description lines** | L2 | G: S/Inline Comments Within `.EXAMPLE` Blocks, exact two-`#` requirement | Classify rendered comments within examples. |
+| H12 Represent comment blank lines by an equally indented solitary `#` | Level 2 | Guide-based; G 3–16. | Identify the surrounding help indentation. |
+| H13 Separate adjacent top-level sections by exactly one comment blank line | Level 2 | Guide-based; G 19–24, QD 9. | Recognize section boundaries, including consecutive examples and parameters. |
+| H14 Avoid initial comment blank lines and unnecessary ones immediately after keywords | Level 2 | Guide-based; G 21–29. | Identify first keyword and next-line section content. |
+| H15 Keep wrapped paragraph lines together | Level 2 | Guide-based; G 26–29. | Identify paragraph continuation lines. |
+| H16 Separate sample code from rendered explanatory comments by one comment blank line | Level 2 | Guide-based; G 31–41. | Identify the content transition. |
+| H17 Separate distinct note groups by one comment blank line | Level 2 | Guide-based; G 43–55. | Distinguish the stated note groups. |
 
-#### Skill: Help Content Quality: High Standards
+**Inline Comments Within `.EXAMPLE` Blocks** — A. Home `G`, corresponding heading. **Level 2.** D H18. Gaps none.
 
-**Note:** The positional-ordering and version duties point to their more specific requirements below.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Document every possible output or return value with its exact type and meaning in `.OUTPUTS`** | L3 | G | Determine the output contract and compose its description. |
-| **T2: Supply the full integer-code-to-meaning mapping when applicable** | L3 | G | Establish the actual partial-success meanings and express the mapping. |
-| **T3: Provide multiple `.EXAMPLE` blocks with input, output and explanation, covering the output behavior** | L3 | G | Construct examples and explanations for the documented behavior. |
-| **T4: Cover applicable valid, invalid-segment, overflow and excess-part cases in examples** | L3 | G | Design examples exercising the applicable cases. |
+| H18 Use exactly `# # <text>` for rendered comments and output descriptions | Level 2 | Guide-based; G 3–15, ¶“Lines within” 1, QD 10. | Distinguish these lines from executable sample lines. |
 
-#### Skill: Private/Internal Helper Function Documentation
+**Private/Internal Helper Function Documentation** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps H23.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: When claiming distributability despite unclear reuse intent, document cross-project intent or apply the internal-helper treatment** | L3 | G | Construct the reuse statement when taking that exemption route. |
-| **T2: Apply the supplied private-helper banner to internal-helper `.NOTES`** | L2 | G: S/Private/Internal Helper Function Documentation, compliant private-helper banner example | Identify internal helpers and apply the example's stated non-public status and change warning. |
+| H23 Determine banner eligibility and establish the distributable-helper exemption | Insufficient evidence; ceiling None established | Guide-based; G 3–9, QD 14–15. | The license requirement and fallback are explicit. The standard for clear cross-project reuse intent and adequate documentation of it is unsettled. |
+| H24 Begin private-helper `.NOTES` with the required API and change warnings | Level 3 | Guide-based; G 3, ¶“Compliant — private/internal” 1–49. | Compose a banner stating nonpublic status and possible changes to parameters, returns and positional contract. |
 
-#### Skill: Private helpers omitted from module exports
+**Module export visibility for private help** — M, module-based work. Same home. **Level 2.** D H26. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Apply internal-helper documentation treatment to intentionally omitted `FunctionsToExport` entries unless the distributable exemption applies** | L2 | G | Compare function identity with manifest export selection and apply the explicit exception. |
+| H26 Treat intentionally omitted `FunctionsToExport` entries as private unless exempt | Level 2 | Guide-based; G 5–9, QD 15. | Inspect manifest membership and apply the established classification once exemption status is known. |
 
-#### Skill: Inline Comments: Purpose and Placement
+**Inline Comments: Purpose and Placement** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps H28.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Restrict inline comments to non-obvious behavior** | IE/— | G | The standard for non-obvious behavior is unspecified. |
+| H27 Explain reasons for behavior in inline comments | Level 3 | Guide-based; G 3, QD 21. | Compose an explanation of why the code behaves as it does. |
+| H28 Limit inline comments to non-obvious behavior | Insufficient evidence; ceiling None established | Guide-based; G 3. | Non-obviousness is undefined and undelegated. |
 
-#### Skill: Structural Documentation: Regions and Licensing
+**Structural Documentation: Regions and Licensing** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps H30.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use regions to group related elements where folding improves navigation** | IE/— | G: S/Structural Documentation: Regions and Licensing; Blank Line Usage | The threshold for beneficial folding or a sufficiently cohesive group is unspecified. |
+| H30 Use regions where folding assists navigation | Insufficient evidence; ceiling None established | Guide-based; G 3–18, Blank Line Usage 3, QD 22. | Helpful folding, cohesive grouping and easy scanning lack a deciding criterion. |
+| H31 Place `param()` before an applicable license region | Level 2 | Guide-based; G ¶“For distributable helper functions” 1, QD 23. | Locate the constructs and enforce their order. |
 
-#### Skill: Distributable helper licensing
+**Distributable helper licensing** — Work producing distributable helpers. Same home. **Level 2.** D H32–H33. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Provide a per-function license region in declaration, help, `param()`, license order** | L2 | G | Recognize the required elements and apply the order. Selection or drafting of a license is not assigned. |
+| H32 Include a per-function license region | Level 2 | Guide-based; G ¶“For distributable helper functions” 1–22, QD 24. | Identify distributable helpers and insert the required region structure. No particular license text is assigned. |
+| H33 Order declaration, help, parameters and license region | Level 2 | Guide-based; Same paragraph, lines 1–22. | Apply the prescribed sequence. |
 
-#### Skill: Function and Script Versioning
+**Function and Script Versioning** — A, applicable `.NOTES` version assignments. Home `G`, corresponding heading, supported by the broader checklist and help inventory. **Level 2.** D H34–H40. Gaps none.
 
-**Condition:** Distributable functions and scripts.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Include a `[System.Version]`-compatible `Major.Minor.Build.Revision` value in `.NOTES`** | L2 | G: S/Function and Script Versioning, opening paragraph | Identify the applicable help and render the supplied format. |
-| **T2: Determine the previous publication baseline, excluding drafts, backups and review-only copies** | L2 | G: S/Function and Script Versioning, publication-baseline bullets | Distinguish target-branch versions, deliberate consumer supply and work in progress. |
-| **T3: Increment Major for breaking changes** | L2 | G: S/Function and Script Versioning, Major bullet | Classify the effect on existing interfaces and consumers. |
-| **T4: Increment Minor for non-breaking features and function changes** | L2 | G: S/Function and Script Versioning, Minor bullet | Identify qualifying additions and behavior-preserving improvements. |
-| **T5: Set Build to the current modification date in `YYYYMMDD`** | L2 | G: S/Function and Script Versioning, Build bullet and compliant example instruction | Obtain the current date and identify the modified version field. |
-| **T6: Reset Revision for a changed prefix or new publication; otherwise increment the prior published revision** | L2 | G: S/Function and Script Versioning, Revision bullet and event table | Compare published version components and apply the stated branching rule. |
+| H34 Include a `[System.Version]`-compatible four-component version in `.NOTES` | Level 2 | Guide-based; G 3, QD 17, Help Content Quality 6. | Identify covered metadata and apply prescribed form. |
+| H35 Select the previous publication baseline for the work | Level 2 | Guide-based; G 5–11. | Distinguish target-branch versions, direct publications, work in progress and new items. |
+| H36 Increment Major for breaking changes | Level 2 | Guide-based; G 13–17. | Classify change consequences against the stated compatibility tests. |
+| H37 Increment Minor for nonbreaking features or function changes | Level 2 | Guide-based; G 18–22. | Classify changes using the applicable examples and conditions. |
+| H38 Update Build to the current modification date | Level 2 | Guide-based; G 23, QD 18. | Identify a modification, obtain its current date and supply `YYYYMMDD`. |
+| H39 Reset or increment Revision from the published baseline | Level 2 | Guide-based; G 24–27, QD 19. | Compare the three preceding components and apply the specified reset or increment. |
+| H40 Exclude draft iterations and review copies from publication counting | Level 2 | Guide-based; G 7–11, event table 29–38. | Identify actual supply for use and distinguish it from draft activity. |
 
-The guide does not establish a universal initial Major or Minor number.
+The guide gives examples of initial versions and resetting the lower component of a major update. It does not independently prescribe a universal initial Major/Minor pair.
 
-#### Skill: Nondistributable version metadata
+**Direct release publication record** — Direct releases versioned without a repository target branch. Home `G`, Function and Script Versioning. **Level 1.** D H41. Gaps none.
 
-**Condition:** Nondistributable functions and scripts that require comment-based help.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T2: Apply version-component changes to nondistributable work** | IE/— | G: S/Documentation and Comments (Quick Reference) and Function and Script Versioning | The source requires current-date and revision changes, but the applicable prior baseline for nondistributable work is not established. |
+| H41 Record which identified version was supplied for consumer use | Level 1 | Guide-based; G, Function and Script Versioning, direct-release rule and checklist. | Record the already determined version when supplying it for use. No independent explanation or record format is required. |
 
-#### Skill: Direct release publication records
+**Direct release outcome verification** — Direct releases for which operation or adoption is reported. Home `G`, Function and Script Versioning. **Level 3.** D H42. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Record the identified version supplied for consumer use** | L1 | G | Copy the already determined supplied version. The record does not require a separate explanation. |
+| H42 Separately verify any reported execution or adoption outcome | Level 3 | Guide-based; G 8. | Establish evidence for the specific claimed consumer result. |
 
-#### Skill: Reporting direct-release outcomes
+**Parameter Documentation Placement: Strategic Choice** — A. Home `G`, corresponding heading. **Level 2.** D H43. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Verify the specific execution or adoption outcome separately from supply** | L3 | G | Establish evidence of the particular outcome. Publication alone does not establish it, and the verification method is open. |
+| H43 Centralize parameter help and avoid duplicate parameter-local documentation | Level 2 | Guide-based; G 3, QD 25. | Identify parameter descriptions and their locations. |
 
-#### Skill: Parameter Documentation Placement: Strategic Choice
+**Help Format Options: Comparison** — V. Home `G`, corresponding heading. **Level 2.** D H44. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Centralize parameter help in the help block without duplicating it above individual parameters** | L2 | G | Identify parameter descriptions and their locations. |
+| H44 Use only single-line comments throughout v1.0-compatible code | Level 2 | Guide-based; G 3–5, QD 7. | Recognize general-purpose block comments as well as help comments and replace them. |
 
-#### Skill: Help Format Options: Comparison
+### Functions, parameters and caller contracts
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Function Declaration and Structure** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps F2.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use single-line comments for general comments as well as help, excluding block comments** | L2 | G | Recognize comment delimiters and convert applicable comments to the prescribed form. |
 
-### Functions and parameter blocks
+| F2 Follow the general uniform function template and guarantee single-value output through explicit return | Insufficient evidence; ceiling None established | Guide-based; G 3–21, Rule: “Modern Advanced” 12–16, Processing Collections in Modern Functions 3–22. | The general template and unqualified explicit-return guarantee conflict with mandatory modern streaming of multiple objects. No stated precedence resolves the overlapping case. |
 
-#### Skill: Atomic Function Design
+**Atomic reusable functions** — A. Home `G`, Functions and Parameter Blocks (Quick Reference), entry beginning `Functions MUST be atomic`. **Insufficient evidence.** D F63–F64. Gaps F63–F64.
 
-**Note:** The conflict between the universal explicit-return template and Modern collection streaming is assessed under *Function Declaration and Structure — general applicability*.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Design atomic, reusable, single-purpose functions** | IE/— | G: S/Functions and Parameter Blocks (Quick Reference) | The source assigns these properties but does not settle the boundary for atomicity, adequate reuse or one purpose. |
+| F1 Give each function a single purpose | Level 3 | Guide-based; G, Functions and Parameter Blocks (Quick Reference), atomic-function entry. | Design the function around one operation. |
+| F63 Make each function atomic | Insufficient evidence; ceiling None established | Guide-based; G, Functions and Parameter Blocks (Quick Reference), atomic-function entry. | The meaning and acceptance boundary of atomicity are not defined. |
+| F64 Make each function reusable | Insufficient evidence; ceiling None established | Guide-based; G, Functions and Parameter Blocks (Quick Reference), atomic-function entry. | The required reuse contexts and sufficiency criterion are not stated. |
 
-#### Skill: Function Declaration and Structure — Legacy
+**Classic function declarations** — V. Home `G`, Function Declaration and Structure. **Level 2.** D F3–F6. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use the simple `function` declaration and `param()` block** | L2 | G | Recognize the applicable declaration form. |
-| **T2: Exclude `[CmdletBinding()]`** | L2 | G | Identify the attribute. |
-| **T3: Exclude `[OutputType()]`** | L2 | G | Identify the attribute. |
-| **T4: Exclude `begin/process/end` layouts** | L2 | G | Recognize pipeline-block constructs. |
-| **T5: Use an explicit `return` for each single-value function result** | L2 | G: S/Function Declaration and Structure, key characteristic 3; Functions and Parameter Blocks (Quick Reference), v1.0 explicit-return rule | Identify the single-value result and apply the required return form. Selection of an integer status code is assessed separately under *Return Semantics: Explicit Status Codes*. |
+| F3 Use the simple `function` and `param()` declaration | Level 2 | Guide-based; G 3–13, QF 7. | Identify v1.0 declarations and use the supplied structure. |
+| F4 Exclude `[CmdletBinding()]` | Level 2 | Guide-based; G 17, QF 3. | Locate the prohibited attribute. |
+| F5 Exclude `[OutputType()]` | Level 2 | Guide-based; G QF 4, Function Declaration and Structure 21. | Locate the prohibited attribute. |
+| F6 Exclude `begin`, `process` and `end` blocks | Level 2 | Guide-based; G 18, QF 5. | Recognize named pipeline blocks. |
 
-#### Skill: Function Declaration and Structure — general applicability
+**Parameter Block Design: Detailed Analysis** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps F8, F10 and F11.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Reconcile the general single-value function template with Modern collection streaming** | IE/— | G: S/Function Declaration and Structure, key characteristic 3; Output Formatting and Streams (Quick Reference); Processing Collections in Modern Functions | The universal template requires a final status-code return, while Modern collection functions must stream objects directly. The guide does not specify the combined result. |
+| F7 Apply strong .NET parameter types and the incompatible-type exception | Level 2 | Guide-based; G 3–13, Function Declaration and Structure 20, QF 8, 28. | Classify parameter domains, apply the declared type or permitted untyped/`[object]` form. |
+| F8 Default parameters where appropriate | Insufficient evidence; ceiling None established | Guide-based; G 3–7, ¶“Default values” 1–8. | Appropriateness and the required default behavior outside stated examples are unknown. |
+| F9 Inspect the received type of an intentionally polymorphic parameter | Level 2 | Guide-based; G 9–13. | Identify the form and implement the type test. |
+| F10 Handle polymorphic input appropriately | Insufficient evidence; ceiling None established | Guide-based; G 13. | The acceptable handling for the different received types is unspecified. |
+| F11 Use polymorphism sparingly and only when required by the core purpose | Insufficient evidence; ceiling None established | Guide-based; G 13. | Neither the sparing-use threshold nor the necessity standard is settled. |
 
-#### Skill: Parameter Block Design: Detailed Analysis
+**Return Semantics: Explicit Status Codes** — V. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps F13.
 
-**Note:** Parameter documentation and reference-output obligations are recorded at their more specific homes.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Supply defaults where appropriate** | IE/— | G | The source does not settle when a default is appropriate or what behavior is predictable enough. |
-| **T2: Restrict incompatible-type polymorphism to sparing use required by the function's core purpose** | IE/— | G | The guide does not establish the sparing-use threshold. |
+| F12 Return one result through explicit `return` | Level 2 | Guide-based; G 3–9, QF 9–11, Primary Output: Integer Status Code via `return` 3–11. | Identify return paths and exclude additional success-stream output. |
+| F13 Use the integer status convention or the allowed Boolean `Test-*` exception | Insufficient evidence; ceiling None established | Guide-based; G 3–19, ¶“For `Test-*` functions” 1, QF 11–12. | The integer ranges are fixed. Reasonable anticipation of errors and practical caller need leave Boolean eligibility unsettled. |
+| F14 Map full success to 0, partial success with data to 1–5, failure to −1 | Level 2 | Guide-based; G 3–9, QF 11. | Classify outcomes against the supplied categories where the integer contract applies. |
 
-#### Skill: Return Semantics: Explicit Status Codes
+**Input/Output Contract: Reference Parameters** — A. Home `G`, corresponding heading. **Level 2.** D F15–F16. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Return the required status or qualifying `Test-*` Boolean result** | IE/— | G | Success and failure mappings are fixed. The source does not establish the general choice among codes 1–5 or the standard for reasonably anticipated, practically significant errors in the Boolean exception. |
+| F15 Use `[ref]` for required caller write-back of complex output | Level 2 | Guide-based; G 3–8, QF 10, 29, Complex Output: Reference Parameters 3. | Identify required write-back and apply the reference form. |
+| F16 Exclude `[ref]` from ordinary unmodified object input | Level 2 | Guide-based; G 10, QF 30, Parameter Naming 3, Parameter Block Design ¶“Reference parameters” 1–8. | Distinguish passing an object from returning a changed caller variable. |
 
-#### Skill: Input/Output Contract: Reference Parameters
+**Caller-Owned Objects and Derived Metadata** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps F22.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use `[ref]` for required caller write-back and exclude ordinary unmodified complex inputs** | L2 | G: S/Input/Output Contract: Reference Parameters; Parameter Naming | Distinguish output write-back from passing an existing object without modification. |
+| F17 Avoid caller-visible mutation outside the documented purpose | Level 3 | Guide-based; G 3, QF 31. | Design operations that avoid direct and shared-reference side effects. |
+| F18 Keep incidental metadata in owned results, working structures or suitable field copies | Level 3 | Guide-based; G 3, QF 31. | Construct an ownership-preserving result or copy. |
+| F19 Preserve required association, occurrence, ordering and reference identity semantics | Level 3 | Guide-based; G 7. | Design associations or reference-aware comparison, including wrapper identity where required. |
+| F20 Use target-compatible owned-object construction and existing output conventions | Level 3 | Guide-based; G ¶“For older targets” 1. | Construct a compatible result representation for the target. |
+| F21 Document deliberate mutation, collisions and repeat-call effects | Level 3 | Guide-based; G 5, QF 32. | Compose all three contract elements in help. |
+| F22 Make repeated mutation predictable | Insufficient evidence; ceiling None established | Guide-based; G 5. | Predictability is not defined by the illustrative collision choices. |
 
-#### Skill: Caller-Owned Objects and Derived Metadata
+**Pipeline Behavior: Deliberately Disabled** — V. Home `G`, corresponding heading. **Level 2.** D F24–F25. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Preserve caller-owned state while producing derived metadata** | L3 | G: S/Caller-Owned Objects and Derived Metadata | Select an appropriate owned result, working structure or copy; retain the caller's required values and add the derived metadata. |
+| F24 Reject pipeline input, including `ValueFromPipeline` binding | Level 2 | Guide-based; G 3–7, QF 6. | Identify the prohibited binding and input behavior. |
+| F25 State `None` for pipeline input in `.INPUTS` | Level 2 | Guide-based; G 5–7. | Locate the relevant help section and apply the fixed statement. |
 
-#### Skill: Caller-Owned Object In-Place Mutation
+The `process` prohibition is already included in F6.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Modern pipeline support** — M. Home `G`, Pipeline Behavior: Deliberately Disabled. **Insufficient evidence.** D and Gaps F26.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Make repeated calls predictable when in-place mutation is a documented purpose** | IE/— | G: S/Caller-Owned Objects and Derived Metadata | The guide recommends predictable repeated calls but does not define the criterion. |
+| F26 Add pipeline support as needed | Insufficient evidence; ceiling None established | Guide-based; G 9. | Need for support has no governing criterion or delegated standard. |
 
-#### Skill: Pipeline Behavior: Deliberately Disabled
+**Positional Parameter Support** — A. Home `G`, corresponding heading. **Level 3.** D F27. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Reject pipeline input without `ValueFromPipeline` or `process` support** | L2 | G | Recognize pipeline support mechanisms and omit them. |
-| **T2: State `None` in `.INPUTS`** | L2 | G | Identify the corresponding help section and supply the fixed content. |
+| F27 Support positional binding in function declarations | Level 3 | Guide-based; G 3–5, ¶“Important distinction” 1, QF 13. | Design a positional parameter contract and order it using target-compatible binding. |
 
-#### Skill: Modern pipeline input support
+The general detailed declaration recommendation explicitly addresses functions throughout the codebase. The v1.0 checklist item does not restrict that broader statement.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Enforcing a Subset-Only Positional Contract** — M. Home `G`, [Modern] Enforcing a Subset-Only Positional Contract. **Level 2.** D F35–F36. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Add pipeline input support when needed in scripts requiring modern PowerShell** | IE/— | G: S/Pipeline Behavior: Deliberately Disabled, final sentence | The guide gives no criterion for when pipeline input is needed or what input contract is required. This is a stable conditional task with an undefined criterion, not an unresolved placement. |
+| F35 Disable implicit positional binding for a documented subset | Level 2 | Guide-based; G 3, QF 26. | Identify subset contracts and set `PositionalBinding = $false`. |
+| F36 Assign explicit positions only to intended parameters | Level 2 | Guide-based; G 3–28, QF 26. | Match declared attributes to documented positions. |
 
-#### Skill: Positional Parameter Support
+**Documenting Positional Parameters in `.NOTES`** — A, positional support. Home `G`, corresponding heading with its full-help and quality references. **Insufficient evidence.** D and Gaps F30.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Bind supported positional parameters in the declared order or at fixed explicit positions** | L2 | G: S/Positional Parameter Support, opening paragraphs and syntax exceptions | Identify the declaration order and apply the fixed binding behavior. The v1.0 checklist restates this requirement and adds no separate result. |
-| **T2: Prefer named arguments in calls, except for the permitted single `Write-*` message or payload** | L2 | G: S/Positional Parameter Support, call guidance | Identify command parameters and apply the stated one-payload exception. |
+| F30 Document positional support and ordering in `.NOTES` | Insufficient evidence; ceiling None established | Guide-based. G, Comment-Based Help: Structure and Format, terse-form note; Help Content Quality: High Standards, item 3; Documenting Positional Parameters in `.NOTES`, guidance 1–2. | The guide permits terse or partial forms and also calls for explicit ordering. The required entry set and level of detail are unsettled. |
+| F32 Use the specified form for multiline positional entries | Level 2 | Guide-based. G, Documenting Positional Parameters in `.NOTES`, guidance 1. | Format selected entries using known positions. |
+| F33 Use declared names without call-site hyphens | Level 2 | Guide-based. Same heading, guidance 3. | Map entries to declarations. |
+| F34 Describe the applicable internal or stable distributable contract | Level 3 | Guide-based. Same heading, guidance 4. | Compose the scope and change statement for the helper. |
 
-#### Skill: Documenting Positional Parameters in `.NOTES`
+**Selection of Modern Advanced style** — A. Home `G`, Rule: "Modern Advanced" Function/Script Requirements (v2.0+). **Insufficient evidence.** D and Gaps F37.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Document expected and commonly used positional parameters in order** | IE/— | G: S/Documenting Positional Parameters in `.NOTES` | The guide limits documentation to expected/common positions, permits a terse form when many parameters are optional, but does not define those selection terms or what counts as many. |
+| F37 Select Classicist or Modern Advanced style under the stated compatibility conditions | Insufficient evidence; ceiling None established | Guide-based; G 3–8. | Dependency conditions are recognizable. The absence of a reasonable v1.0 alternative is not operationally defined. |
 
-#### Skill: Enforcing a Subset-Only Positional Contract
+**Modern Advanced Function/Script Requirements** — M. Home `G`, Rule: "Modern Advanced" Function/Script Requirements (v2.0+). **Insufficient evidence.** D and Gaps F42–F43, F46.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Disable implicit positional binding** | L2 | G | Identify subset-only contracts and apply `PositionalBinding = $false`. |
-| **T2: Apply explicit `Position` attributes only to intended positional parameters** | L2 | G | Match documented positions to actual declarations. |
+| F38 Use `[CmdletBinding()]` on covered functions and scripts | Level 2 | Guide-based. G 12; QF 16. | Identify a covered declaration and add the attribute. |
+| F39 Put script binding and `param` before executable content | Level 2 | Guide-based. G 12. | Identify permitted `using` statements, comments and blanks. This ordering applies to scripts. |
+| F40 Declare the primary output using `[OutputType()]` | Level 2 | Guide-based. G 13; QF 17. | Identify the primary output of the covered function or script. F50 covers streamed element type. |
+| F41 Stream collection results from the processing loop without accumulating them for final return | Level 3 | Guide-based; G 14, QF 18, QO 3, Processing Collections in Modern Functions 3–34. | Restructure production and emission of results. |
+| F42 Use `try/catch` and prohibit the classic trap/preference pattern | Insufficient evidence; ceiling None established | Guide-based; G 15, QF 19, Atomic Error Handling Pattern 3–24. | The unqualified exact atomic handling requirement also requires that prohibited pattern for overlapping operations. |
+| F43 Report useful Verbose progress at meaningful operational stages | Insufficient evidence; ceiling None established | Guide-based; G 16, QF 20. | Useful diagnostics and meaningful stages are not defined. |
+| F44 Keep define-only library loads free of progress and success output | Level 2 | Guide-based. G 16. | Distinguish loading definitions from invoking their functions. |
+| F45 Honor caller diagnostic preferences by default | Level 2 | Guide-based. G 16; Exception for Suppressing Nested Verbose Streams. | Apply the default and limit overrides to the documented nested-command exception. See F47 for eligibility. |
+| F46 Select diagnostic messages by useful operational or internal purpose | Insufficient evidence; ceiling None established | Guide-based; G 16, Exception for Suppressing Nested Verbose Streams 3. | Purpose distinctions are given, but the threshold for useful diagnostic content is missing. |
 
-### Modern advanced functions and scripts
+**Exception for Suppressing Nested Verbose Streams** — M. Home `G`, corresponding exception heading. **Insufficient evidence.** D and Gaps F47.
 
-#### Skill: Rule: "Modern Advanced" Function/Script Requirements — general applicability
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Select the legacy-compatible default or required modern advanced style** | IE/— | G | Dependency and feature availability can be established. The source does not settle what counts as a reasonable alternative for preserving v1.0 compatibility. |
+| F47 Restrict suppression to necessary isolation of noisy nested commands | Insufficient evidence; ceiling None established | Guide-based; G 3–7, QF 20–21. | Noise and surgical necessity have no supplied threshold. |
+| F49 Keep success-dependent logic within `try` and propagate failure | Level 3 | Guide-based; G 21–39. | Restructure dependent operations and use the mandated failure path. |
 
-#### Skill: Rule: "Modern Advanced" Function/Script Requirements — Modern
+**Singular `[OutputType()]`** — M. Home `G`, corresponding singular-type heading. **Level 2.** D F50. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Provide useful operational progress at meaningful stages and apply the silent-helper qualification** | IE/— | G | The standard for useful diagnostics and meaningful stages is unspecified. |
+| F50 Declare the singular streamed object type and exclude its array form | Level 2 | Guide-based; G 3, QF 17. | Determine the stream element type. |
 
-#### Skill: Exception for Suppressing Nested Verbose Streams
+**Handling Multiple or Dynamic Output Types** — M. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps F52.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Limit suppression to the documented necessary, noisy nested-command situation** | IE/— | G | The source does not define when noise warrants suppression. |
+| F51 Use multiple output attributes for intentionally unrelated output types | Level 2 | Guide-based; G 3, QF 25. | Identify intentional polymorphism and list the applicable types. |
+| F52 Reserve generic `System.Object` for genuinely unpredictable output as a last resort | Insufficient evidence; ceiling None established | Guide-based; G 5. | Last resort and true unpredictability are not settled. |
 
-#### Skill: Singular `[OutputType()]`
+**Prioritizing Primary Output Types** — M. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps F53.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Declare the singular streamed object type without substituting its plural array type** | L2 | G: S | Distinguish each emitted object's type from the caller's collected result. |
+| F53 Select primary high-level output types when listing multiple types | Insufficient evidence; ceiling None established | Guide-based; G 3–5. | The primary/secondary boundary and relevant frequency or importance criteria are unspecified. |
 
-#### Skill: Handling Multiple or Dynamic Output Types
+**Parameter Validation and Attributes** — M. Home `G`, corresponding `[Parameter()]` heading. **Level 3.** D F54. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use generic `System.Object` only as a last resort for genuinely unpredictable output** | IE/— | G | The source does not settle when the available alternatives have been sufficiently exhausted. |
+| F54 Design validation that enforces the function's operational contract | Level 3 | Guide-based; G 3–5. | Construct the binding constraints for the declared contract. |
 
-#### Skill: Prioritizing Primary Output Types
+**Consuming Streaming Functions** — A. Home `G`, Consuming Streaming Functions (The `0-1-Many` Problem). **Level 2.** D F58–F59. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Prioritize primary high-level return types without requiring an exhaustive incidental scalar list** | IE/— | G | The general standard for deciding which results are sufficiently primary or important is unknown. |
+| F58 Wrap streaming calls in `@(...)` for stable array consumption | Level 2 | Guide-based; G 3–7, QO 4. | Recognize streaming calls and apply the wrapper. The detailed rule expressly includes v1.0-compatible producers. |
+| F59 Use the array-consumption pattern by default in help examples | Level 2 | Guide-based; G 7–16. | Identify streaming examples and apply the shown form. |
 
-#### Skill: Parameter Validation and Attributes
+**Top-level JSON array consumption** — Code supporting Windows PowerShell 5.1 and parsing such arrays. Same home. **Level 2.** D F60–F62. Gaps none.
 
-**Note:** The operational contract is an input to these rules. The guide does not independently assign invention of the application's domain limits.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Apply mandatory binding only to required operational inputs, preserving safe-wrapper and graceful-default behavior** | L2 | G: S | Determine whether the contract can function without the value. |
-| **T2: Apply `ValidateNotNullOrEmpty` for optional-but-nonempty and qualifying mandatory string inputs** | L2 | G: S | Identify nonempty-value dependencies. |
-| **T3: Apply `ValidateRange` to constrained numeric domains, using natural bounds or the specified type maximum** | L2 | G: S | Retrieve domain and type bounds and apply the given mapping. |
+| F60 Detect `NoEnumerate` through command capability and use it when available | Level 2 | Guide-based; G ¶“JSON array exception” 1–14, QO 5. | Inspect command parameters and select the supplied branch, avoiding a version comparison. |
+| F61 Preserve the parsed top-level array as one variable/object | Level 2 | Guide-based; Same paragraph, lines 1–14. | Apply the shown assignment without extra wrapping. |
+| F62 Enumerate the array once without flattening nested arrays | Level 2 | Guide-based; Same paragraph, lines 1–14. | Recognize array boundaries and use the prescribed single traversal. |
 
-#### Skill: Consuming Streaming Functions
+### Error handling and strict mode
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Core Error Suppression Mechanism** — V. Home `G`, corresponding heading. **Level 2.** D E1–E2. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Wrap streaming calls in `@(...)` to preserve array results** | L2 | G: S | Identify streaming calls and apply the supplied wrapper. |
-| **T2: Use the same array-preserving form in help examples** | L2 | G: S | Identify the demonstrated calls and apply the default representation. |
+| E1 Use an empty function-scope `trap` | Level 2 | Guide-based; G 3–15, QE 3, QF 15. | Identify the function scope and apply the supplied trap form. |
+| E2 Temporarily suppress nonterminating output and restore the global preference | Level 2 | Guide-based; G 7–15. | Identify protected operations and apply the save/set/restore pattern. |
 
-#### Skill: JSON array exception
+**Atomic Error Handling Pattern** — A under its unqualified assignment. Home `G`, Atomic Error Handling Pattern. **Insufficient evidence.** D and Gaps E3–E4.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Check `NoEnumerate` capability directly and use it when available, without a version comparison** | L2 | G: S | Inspect the command parameter set and follow the supplied branches. |
-| **T2: Preserve the top-level array as one object in one variable and enumerate once without extra wrapping or flattening** | L2 | G: S | Recognize the array boundary and apply the stated treatment. |
+| E3 Protect every type conversion or risky operation using the exact atomic handling sequence | Insufficient evidence; ceiling None established | Guide-based; G 3–24, Rule: “Modern Advanced” 15. | Riskiness is undefined. For modern work, the exact trap and preference sequence conflicts with the applicable prohibition. |
+| E4 Detect new errors using the specified before/after reference-helper workflow | Insufficient evidence; ceiling None established | Guide-based; G 8–20, Error Detection: Reference-Based Comparison 3–24. | The reference comparison mapping is supplied, but the encompassing operation set and modern applicability of the mandatory pattern remain materially unsettled. |
+| E5 Preserve caller output on failed conversion | Level 3 | Guide-based; G ¶“Key guarantees” 1–6. | Design the conversion and assignment path so failure leaves the caller's value intact. |
 
-### Error handling
+The heading Architectural Context describes preceding v1.0 patterns as primarily associated with particular functions. It does not expressly narrow the assignment to **every** conversion or settle its precedence against the modern prohibition.
 
-#### Skill: Core Error Suppression Mechanism
+**Anomaly Reporting: Write-Warning for Logical Impossibilities** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps E7.
 
-**Condition:** Legacy work that uses the v1.0 error-suppression mechanism.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Include one empty function-scope `trap { }` in each v1.0-targeted function** | L2 | G: S/Core Error Suppression Mechanism | Identify each v1.0-targeted function and apply the specified function-scope trap. This is one obligation per function. |
-| **T2: Temporarily suppress non-terminating error output and immediately restore the original preference** | IE/— | G: S/Core Error Suppression Mechanism | The guide does not define the complete set of covered risky operations; the required scope cannot be determined. |
+| E7 Report contract violations sparingly through `Write-Warning` | Insufficient evidence; ceiling None established | Guide-based; G 3–7. | The contract-violation category is identified, but the sparing-use standard is unknown. |
+| E8 Do not suppress those warnings | Level 2 | Guide-based; G 3. | Identify the relevant warning path and avoid suppression. |
 
-#### Skill: Atomic Error Handling Pattern
+**Modern `catch` Block Requirements** — M. Home `G`, corresponding heading. **Level 3.** D E11. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Apply the required atomic sequence to covered conversions and risky operations** | IE/— | G: S/Atomic Error Handling Pattern; Modern Advanced rule 4 | The atomic section has its own unqualified home, but the guide does not define all risky operations and its legacy suppression steps conflict with the Modern prohibition. |
+| E11 Fail closed on reads capable of hiding validation or security input | Level 3 | Guide-based; G 5, QE 6. | Construct propagation or documented failure reporting for the gate. |
 
-#### Skill: Reference-Comparison Example Preparation
+**Architectural Context: Library/Helper Functions vs. Higher-Level Code** — Work adopting nonthrowing library/helper contracts. Home `G`, corresponding heading. **Level 3.** D E12. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Load both linked helper definitions before running the reference-comparison examples** | L2 | G: S/Error Detection: Reference-Based Comparison, helper prerequisite | Retrieve the two named helper definitions from their linked sources and load them before executing the examples. The guide supplies the exact helpers and locations but not a loading command. |
+| E12 Document the nonthrowing failure mechanism in `.DESCRIPTION` and `.OUTPUTS` | Level 3 | Guide-based; G 3–5, Documented Non-Throwing Exception 3, QE 5. | Compose the actual status, output-state, warning or other defined mechanism. |
 
-#### Skill: Anomaly Reporting: Write-Warning for Logical Impossibilities
+**Default Pattern: `Write-Debug` + `throw`** — M. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps E13.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Report logical impossibilities sparingly through `Write-Warning`** | IE/— | G | Contract violations are identified as the target, but the sparing-use standard is unknown. |
+| E13 Report a safe failure detail through Debug on the normal propagation path | Insufficient evidence; ceiling None established | Guide-based; G 3–16, QE 4. | A safe example is supplied. The complete sensitivity standard is unsettled, as in O6. |
+| E14 Propagate original unexpected failures with bare `throw` outside documented exceptions | Level 2 | Guide-based; G 3–16, Architectural Context 5. | Identify the applicable path and use the prescribed form. |
+| E15 Protect rethrow against interrupting diagnostics | Level 2 | Guide-based; G 3–16. | Recognize the interruption case and use the prescribed `try`/`finally` structure. |
 
-#### Skill: Modern `catch` Block Requirements
+**Rethrow Anti-Pattern** — M. Home `G`, corresponding heading. **Level 2.** D E16. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Provide nonempty catch handling** | L3 | G: S | Construct the applicable handling body under the documented failure contract. |
-| **T2: Fail closed for failed reads that could conceal validation or security inputs** | L3 | G: S | Implement propagation or an explicit documented failure result. |
+| E16 Avoid throwing strings or formatted strings when preserving the original failure | Level 2 | Guide-based; G 3–19, QE 7. | Distinguish rethrow from intentional documented translation. |
 
-#### Skill: Architectural Context: Library/Helper Functions vs. Higher-Level Code
+**Adding Context Before Rethrowing** — M. Home `G`, corresponding heading. **Level 3.** D E17. Gaps none.
 
-**Note:** The more specific modern exception conditions and their associated documentation are below.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Implement the library/helper nonthrowing contract through defined failure communication** | L3 | G | Construct the internal handling and defined result mechanism. |
-| **T2: Document nonthrowing behavior in `.DESCRIPTION` and `.OUTPUTS`** | L3 | G | Express the actual failure contract in both required sections. |
+| E17 Log needed context before rethrow through Debug | Level 3 | Guide-based; G 3–17. | Compose operation/type context and preserve the original exception path. |
 
-#### Skill: Default Pattern: `Write-Debug` + `throw`
+**Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`** — M, advanced functions. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps E18.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Apply the supplied exception-type Debug diagnostic and protected bare rethrow** | L2 | G: S/Default Pattern: `Write-Debug` plus bare `throw`, compliant exception-handling example | Identify the caught exception and apply the supplied diagnostic sequence while preserving the original failure. |
+| E18 Restrict wrapping to genuinely needed additional context | Insufficient evidence; ceiling None established | Guide-based; G 3, ¶“Note: The above wrapping pattern” 1. | No criterion establishes when the default pattern is insufficient. |
+| E19 Construct a terminating error retaining the original as `InnerException` | Level 3 | Guide-based; G 3–28, QE 8. | Build the new exception and error record with relevant context and call the named method. |
 
-#### Skill: Rethrow Anti-Pattern
+**Documented Non-Throwing Exception** — M. Home `G`, corresponding heading. **Level 3.** D E21. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Avoid throwing replacement strings in catches intended to preserve the original failure** | L2 | G | Distinguish original-error propagation from intentional documented translation. |
+| E21 Communicate failure through the documented alternative mechanism | Level 3 | Guide-based; G 3, ¶“Wrapper with a documented conversion failure result” 1–63. | Implement the declared output, state, warning or other mechanism. |
 
-#### Skill: Adding Context Before Rethrowing
+The independent documentation obligation is E12.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Cause-Specific Results in Non-Throwing Catches** — M. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps E27.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Supply safe contextual Debug information before the bare rethrow** | L3 | G | Compose relevant context while retaining the original failure. |
+| E22 Base reported causes on the caught type or documented error identifier | Level 3 | Guide-based; G 3, QE 5. | Construct classification logic using the applicable operation's documented error distinctions. |
+| E23 Match reported operation and item to the actual failure | Level 3 | Guide-based; G 3. | Preserve the correct failure context and isolate potentially confusable calls. |
+| E25 Handle other failures truthfully under the contract, including permitted generic failures | Level 3 | Guide-based; G 5. | Construct the fallback mapping for unclassified failures. |
+| E26 Preserve cause accuracy when Debug is disabled | Level 3 | Guide-based; G 7. | Separate classification from diagnostic execution. |
+| E27 Supply useful, safe Debug information about handled failures | Insufficient evidence; ceiling None established | Guide-based; G 7, ¶“Compliant” 1–10. | Usefulness and the full sensitive-identifier boundary are unspecified. |
 
-#### Skill: Wrapping Exceptions with `$PSCmdlet.ThrowTerminatingError()`
+**Set-StrictMode Considerations for `finally` Blocks** — M. Home `G`, corresponding heading. **Level 2.** D E28. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Restrict wrapping to genuinely necessary additional context** | IE/— | G: S | The necessity standard beyond the default Debug pattern is unspecified. |
+| E28 Initialize variables assigned in `try` and referenced in `finally` before entering `try` | Level 2 | Guide-based; G 3–18, QE 9. | Trace the variable references and apply the prescribed initialization placement. |
 
-#### Skill: Documented Non-Throwing Exception
+**Set-StrictMode Placement** — M. Home `G`, Error Handling, the common enclosing unit of complementary standalone and dot-sourced placement rules. **Level 2.** D E29. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Define the nonthrowing failure mechanism and explicitly document it in `.DESCRIPTION` and `.OUTPUTS`** | L3 | G: S/Documented Non-Throwing Exception | Compose the actual return, state, warning or other defined failure communication in both required sections. Naming the mechanism and locations gives the source's clarity requirement an explicit content test; it supplies no separate wording standard. |
-| **T2: Implement the documented nonthrowing outcome in the catch** | L3 | G | Construct handling that communicates the contracted failure without an ordinary rethrow. |
+| E29 Place `Set-StrictMode -Version Latest` according to file consumption and block layout | Level 2 | Guide-based; G Set-StrictMode Placement for Standalone Scripts 3–8, Set-StrictMode Placement for Dot-Sourced Files 3–7, QE 10–13. | Classify standalone, bundled, dual-use and nonbundled dot-sourced files. Apply script-scope or function-scope placement and add `begin` where directed. The Modern checklist assigns these cases. |
 
-#### Skill: Cause-Specific Results in Non-Throwing Catches
+These are treatments of the same placement property within covered work. The dual-use rule explicitly selects the dot-sourced treatment.
 
-**Note:** The deterministic mocked test pattern illustrates testing the contract. It does not require every reader to implement the named example helper.
+**Strict-mode placement in bundled or directly dot-sourced files** — V, bundled or nonbundled directly dot-sourced work. Home `G`, Set-StrictMode Placement for Dot-Sourced Files, bundled and directly sourced rules. **Insufficient evidence.** D and Gaps E29a.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Ensure named causes, operations and items match the actual caught failure** | L3 | G | Create classification and reporting logic based on exception type or documented `FullyQualifiedErrorId`. |
-| **T2: Return truthful contracted outcomes for remaining errors even with Debug disabled** | L3 | G | Construct the generic or differentiated failure result. |
-| **T3: Supply useful, safe caught-failure information on Debug** | IE/— | G: S/Cause-Specific Results in Non-Throwing Catches, Debug-information requirement | A safe exception type can suffice, but the guide does not define when the information is useful enough in other cases. |
-
-#### Skill: Set-StrictMode Considerations for `finally` Blocks
-
-| Task | Outcome | Basis/source | Reader supplies |
-| --- | --- | --- | --- |
-| **T1: Initialize variables assigned in `try` and used in `finally` before entering `try`** | L2 | G: S/Set-StrictMode Considerations for `finally` Blocks, compliant example | Trace the relevant assignments and references and apply the supplied initialization pattern. |
-
-#### Skill: Set-StrictMode placement
-
-| Task | Outcome | Basis/source | Reader supplies |
-| --- | --- | --- | --- |
-| **T1: Place `Set-StrictMode -Version Latest` for each covered Modern file according to its consumption mode and named-block structure** | L2 | G: S/Set-StrictMode Placement for Standalone Scripts; Set-StrictMode Placement for Dot-Sourced Files | Classify standalone, bundled, dual-use and direct-dot-sourced files, then apply the prescribed placement for each branch. Files are elements of the covered work; the sources do not require separate delivery units. |
+| E29a Apply the stated strict-mode placement according to consumption | Insufficient evidence; ceiling None established | Guide-based. G, Set-StrictMode Placement for Dot-Sourced Files 3–7; QE 10–13. | The detailed rule assigns placement to these file uses. It supplies no compatible v1.0 method for applying the named command. The Modern-only checklist confirms E29 for Modern work. |
 
 ### File writeability and operating-system compatibility
 
-#### Skill: File Writeability Testing — Legacy scripts
+**File Writeability Testing** — V, scripts writing output files. Home `G`, File Writeability Testing and Approaches, with the mandatory .NET method in Code Examples → .NET Approach. **Insufficient evidence.** D and Gaps W1.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Verify destination writeability before significant processing using the bundled .NET `Test-FileWriteability` create/delete approach** | IE/— | G: S/File Writeability Testing; Reference Implementation; .NET Approach; Approaches | The supplied call and required helper establish the method. The threshold for significant processing and treatment of all specified destination failures are not fully established by the cited guide evidence. |
-| **T2: Respond to a failed preflight without continuing the protected processing** | IE/— | G: S/File Writeability Testing; .NET Approach; Approaches | The example expressly leaves the appropriate exiting action open without an acceptance standard for it. |
+| W1 Verify destination writeability before significant processing using the bundled .NET helper | Insufficient evidence; ceiling None established | Guide-based; G File Writeability Testing 3, Approaches 3–10, .NET Approach 3–12, Reference Implementation 3, QW 3–4. | The timing threshold is undefined. The full referenced implementation is unavailable, although its assignment and usage are explicit. |
 
-#### Skill: File Writeability Testing — Modern scripts
+**File Writeability Testing** — M, scripts writing output files. Same parent home and permitted approach branches. **Insufficient evidence.** D and Gaps W2–W3.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Verify destination writeability before significant processing using either expressly permitted create/delete method** | IE/— | G: S/File Writeability Testing; try/catch Approach; .NET Approach; Approaches | The methods are credited for the same preflight result. The significant-processing threshold remains unspecified. |
+| W2 Perform create-then-delete preflight before significant processing | Insufficient evidence; ceiling None established | Guide-based; G File Writeability Testing 3, Approaches 3–10, try/catch Approach 3–13, QW 3, 5. | Both approaches are authorized. The guide leaves the significant-processing boundary unspecified. |
+| W3 Prefer the prescribed approach for critical/unattended or simple/minimal utilities | Insufficient evidence; ceiling None established | Guide-based; G Approaches 10. | Mission-critical and simple cases lack a deciding standard when the characteristics overlap. |
 
-#### Skill: Operating System Compatibility Checks — PowerShell Core 6+
+**Writeability probe overwrite protection** — Scripts using file writeability probes. Home `G`, try/catch Approach, warning applicable to probes. **Level 2.** D W4. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Implement an early OS guard before platform-specific operations using the built-in OS variables** | L3 | G: S/Operating System Compatibility Checks; PowerShell Core 6.0+ OS Detection | Construct the guard for the supported operating-system set and integrate its control flow. |
+| W4 Avoid create-or-overwrite APIs unless the probe filename is guaranteed unique | Level 2 | Guide-based; G try/catch Approach ¶“Warning” 1. | Identify overwrite semantics and whether uniqueness is established. |
 
-#### Skill: Operating System Compatibility Checks — PowerShell earlier than 6.0
+**Operating System Compatibility Checks** — Platform-specific scripts/functions. Home `G`, corresponding heading. **Level 3.** D S1. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Perform early OS checks using the corresponding `PowerShell_Resources` detection functions** | L3 | G: S/Operating System Compatibility Checks; Cross-Version OS Detection | Integrate the required external detection functions and construct the supported-platform guard. |
+| S1 Implement early OS checks before platform-specific work | Level 3 | Guide-based; G 3, QS 3. | Construct a guard for the supported platforms and prevent unsupported execution. |
 
-#### Skill: Error Handling for Wrong OS
+**PowerShell Core 6.0+ OS Detection** — Platform-specific work targeting Core 6.0+ only. Home `G`, corresponding heading. **Level 2.** D S2. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Compose an error message that names every required operating system** | L3 | G: S/Error Handling for Wrong OS | Retrieve the supported operating systems and name each in the message. Explicitly naming every required OS is the source's complete factual clarity criterion; no separate wording standard is stated. |
+| S2 Use the built-in OS variables | Level 2 | Guide-based; G 3–10, QS 4. | Select the listed variable for the allowed platform. |
 
-### Language interoperability and .NET
+**Cross-Version OS Detection** — Platform-specific scripts supporting versions older than 6.0. Home `G`, corresponding heading. **Level 2.** D S3. Gaps none.
 
-#### Skill: Conditional .NET Feature Usage: Progressive Enhancement
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Guard version-dependent .NET type usage by PowerShell version** | L2 | G: S/Conditional .NET Feature Usage: Progressive Enhancement; .NET Type Usage Summary | Determine runtime version and apply the given feature mapping, including `BigInteger` only from v3 and the indicated earlier fallback. |
+| S3 Use the applicable `PowerShell_Resources` detection function | Level 2 | Guide-based; G 3–17, QS 5. | Select and call the named function for the target OS. The guide supplies its role and usage. |
 
-#### Skill: .NET Interop Patterns: Safe and Documented
+**Error Handling for Wrong OS** — Platform-specific scripts/functions. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps S5.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Report a permitted `ArrayList` fallback on Debug** | L3 | G | Compose a diagnostic reporting the actual fallback. |
-| **T2: Implement required in-memory accumulation using `List[T]`, `.Add()` or `.AddRange()`** | L3 | G | Restructure collection building while preserving the intended data. |
+| S4 Follow the script's existing error-handling pattern for a wrong OS | Level 3 | Guide-based; G 3, QS 6. | Identify the existing error channel and construct its corresponding failure path. |
+| S5 Clearly identify the required operating systems in the error | Insufficient evidence; ceiling None established | Guide-based; G 3. | Required subject matter is stated, but the additional clarity criterion is undefined. |
 
-#### Skill: String Comparison for Keys and Identity
+### Language interop, versioning and .NET
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Conditional .NET Feature Usage: Progressive Enhancement** — A. Home `G`, corresponding heading. **Level 2.** D I1. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Implement explicit comparison where identity, deduplication or lookup results depend on it** | L3 | G | Construct comparison logic satisfying the consumer's contract and target availability. Apply the intended case-insensitive configuration/splatting exemption. |
-| **T2: Verify the comparison on every supported target** | L3 | G | Construct verification for the actual identity contract and targets. |
+| I1 Guard version-dependent .NET features, including the illustrated numeric fallback | Level 2 | Guide-based; G 3–18, .NET Interop Patterns 3–6, .NET Type Usage Summary 3–10. | Identify the actual version and apply the stated availability mapping for `BigInteger`, `double` and safe integer types. |
 
-#### Skill: Ordering Distinct String Keys
+**.NET Interop Patterns: Safe and Documented** — A. Home `G`, corresponding heading. **Level 3.** D I3, I6–I7. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: State the applicable comparison contract** | L3 | G | Express the intended primary ordering and distinction requirements. |
-| **T2: Implement a total order consistent with the consumer's comparison contract** | L3 | G | Construct target-supported ordering, preserving the required ordinal or linguistic comparison. |
-| **T3: Resolve primary-comparison ties between distinct keys deterministically** | L3 | G | Implement a tie-breaker consistent with the contract. The original-key ordinal example supplies one approach. |
+| I3 Report an allowed `ArrayList` fallback through Debug | Level 3 | Guide-based; G 8. | Compose a diagnostic identifying the fallback. |
+| I6 Accumulate required in-memory collections using generic lists and `Add`/`AddRange` | Level 3 | Guide-based; Same paragraph, lines 1–15. | Restructure the accumulation loop and construct the typed collection. |
+| I7 Convert to arrays only at actual array boundaries | Level 3 | Guide-based; Same paragraph, lines 1–15. | Reorganize the retained collection and its downstream conversion point. |
+
+**String Comparison for Keys and Identity** — A. Home `G`, corresponding heading. **Level 3.** D I8, I11. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
+| --- | --- | --- | --- |
+| I8 Implement explicit identity, deduplication or lookup comparison when results depend on it | Level 3 | Guide-based; G 3–13, QI 6. | Construct comparison behavior for the consumer contract and supported runtime, preserving intended case-insensitive configuration and splatting exemptions. |
+| I11 Verify the comparison behavior on each supported target | Level 3 | Guide-based; G 3–11. | Construct target-specific verification that respects supported modes and API behavior. |
+
+**Ordering Distinct String Keys** — A. Home `G`, corresponding heading. **Level 3.** D I12–I14. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
+| --- | --- | --- | --- |
+| I12 State the comparison contract for sorted keys | Level 3 | Guide-based; G 3. | Describe the consumer's actual ordering requirement. |
+| I13 Implement a total order consistent with consumer comparison | Level 3 | Guide-based; G 3–7, QI 7. | Construct the ordinal or linguistic ordering mechanism for the target. |
+| I14 Resolve primary-comparison ties deterministically for distinct keys | Level 3 | Guide-based; G 3–7, QI 7. | Compose a tie-breaker preserving the required primary ordering. |
 
 ### Output formatting and streams
 
-#### Skill: Stream Usage: Clear Mapping
+**Stream Usage: Clear Mapping** — A. Home `G`, corresponding heading. **Level 2.** D O1. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Exclude `Write-Host`** | L2 | G | Recognize host-output calls. |
+| O1 Prohibit `Write-Host` | Level 2 | Guide-based; G 3–7, Positional Parameter Support ¶“This exception does not cover” 1. | Identify and avoid the prohibited command. |
 
-#### Skill: Stream Usage: legacy success output
+**Single success-stream type** — V. Same home. **Level 2.** D O2. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Prevent mixed success-stream object types** | L2 | G | Identify success-stream emissions and their types. |
+| O2 Exclude mixed object types on the success stream | Level 2 | Guide-based; G 9. | Identify success-stream emissions and classify their types. |
 
-#### Skill: Choosing Between Warning and Debug Streams
+**Choosing Between Warning and Debug Streams** — A. Home `G`, corresponding heading. **Level 2.** D O3. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Route nonhalting user-facing anomalies to Warning and internal diagnostic details to Debug** | L2 | G | Classify the message's purpose and intended recipient. |
+| O3 Route nonhalting user-facing anomalies to Warning and internal diagnostic details to Debug | Level 2 | Guide-based; G 3–6, QO 6. | Classify the intended audience and purpose of each message. |
 
-#### Skill: Suppression of Method Output
+**Suppression of Method Output** — A. Home `G`, corresponding heading. **Level 2.** D O4. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Suppress incidental value-returning .NET method output using `[void](...)`, avoiding `Out-Null`** | L2 | G | Locate incidental method results and apply the prescribed suppression form. |
+| O4 Suppress incidental returning .NET method output with `[void](...)` | Level 2 | Guide-based; G 3–11, QO 7. | Identify pipeline-polluting method output and apply the required cast instead of `Out-Null`. |
 
-#### Skill: Sensitive Data in Verbose and Debug Streams
+**Sensitive Data in Verbose and Debug Streams** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps O5–O7, O11.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Exclude raw personal data, credentials, secrets, tokens and sensitive identifiers from diagnostics** | L3 | G | Construct safe diagnostics through omission, redaction, presence flags or non-sensitive metadata. |
-| **T2: Prevent sensitive path-component disclosure, including local paths and opt-in diagnostics** | L3 | G | Check every displayed component and construct safe labels or generic operation messages. |
-| **T3: Preserve operation results and error classification while changing diagnostic representation** | L3 | G | Structure diagnostic handling without changing operational outcomes. |
-| **T4: Exclude omitted data from included records, command text, generated command lines and properties** | L3 | G | Build a safe representation of the included diagnostic data. |
+| O5 Exclude raw PII, credentials, secrets, tokens and other sensitive identifiers from diagnostics | Insufficient evidence; ceiling None established | Guide-based; G 3–11, QO 8. | The enumerated categories help, but the additional sensitive-identifier boundary is unspecified. |
+| O6 Check all displayed path components and withhold revealing paths | Insufficient evidence; ceiling None established | Guide-based; G ¶“Code” concerning file-path components 1–3. | The required sensitivity classification remains open, including parts exposed after shortening. |
+| O7 Use verified nonsensitive labels, metadata, redaction or generic operation messages | Insufficient evidence; ceiling None established | Guide-based; G ¶“For routine messages” 1. | Suitability and verification of nonsensitive alternatives lack a governing standard. |
+| O9 Preserve operation results and error classification during redaction | Level 3 | Guide-based; Same paragraph, line 1. | Design independent diagnostic construction that leaves behavior unchanged. |
+| O10 Prevent omitted values from resurfacing through records, commands or their properties | Level 3 | Guide-based; Same paragraph, line 1. | Construct diagnostic representations that exclude omitted values throughout. |
+| O11 Apply independently required terminal or host-control escaping | Insufficient evidence; ceiling None established | Guide-based; Same paragraph, line 1. | Outside covered analyzer syntax, the applicable terminal or host escaping requirements are unknown. |
 
-#### Skill: Performance-Sensitive Verbose and Debug in Hot Paths
+**Performance-Sensitive Verbose/Debug in Hot Paths** — M. Home `G`, corresponding heading. **Level 2.** D O12. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Guard formatted Verbose and Debug calls in per-record or tight-loop paths with the corresponding preference check** | L2 | G: S | Identify hot-path formatting and apply the corresponding supplied guard. |
+| O12 Guard formatted hot-path diagnostics behind matching preference checks | Level 2 | Guide-based; G 3–23, QO 9. | Identify per-record or tight-loop formatting and apply the supplied preference conditions. |
 
-### Testing with Pester
+The separate streaming, status-code and reference-output sections support F41, F12–F14 and F15–F16 respectively. They do not establish duplicate collection or return-contract tasks.
 
-The following skills apply to projects using or intentionally adopting the testing surface. The test host is distinct from the runtime target of production scripts.
+### Pester adoption, setup and test organization
 
-#### Skill: Testing with Pester
+**Testing with Pester — new functions** — Projects requiring testability. Home `G`, Testing (Quick Reference), which states the new-function assignment. **Level 3.** D T1. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Provide corresponding Pester tests for new functions** | L3 | G: S/Testing (Quick Reference); Testing with Pester | Construct function-specific tests under the applicable testing requirements. |
+| T1 Supply corresponding Pester tests for new functions | Level 3 | Guide-based; G QT 4, Testing with Pester 3. | Construct tests of the new function's contract using the applicable testing requirements. |
 
-#### Skill: Pester 6.3.0 installation, host and release verification
+**Test File Naming and Location** — T. Home `G`, corresponding heading. **Level 2.** D T2–T4. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use the specified test host while preserving the script's own target** | L2 | G: S/Pester 6.3.0 Syntax and Host Requirements; Running Pester Tests; Testing with Pester | Identify Windows PowerShell 5.1 with .NET Framework 4.6.2+, or PowerShell 7.4+. |
-| **T2: Install stable Pester 6.3.0 using the prescribed installation route** | L2 | G: S/Pester 6.3.0 Syntax and Host Requirements; Running Pester Tests; Testing with Pester | Classify the host and known publisher transition before selecting the supplied command. |
-| **T3: Restrict the publisher-check exception and preserve the built-in module and machine execution policy** | L2 | G: S/Pester 6.3.0 Syntax and Host Requirements; Running Pester Tests; Testing with Pester | Distinguish the known exception from unrelated certificate or policy changes. |
-| **T4: Verify installed and loaded stable release identity, importing by selected path when absent** | L2 | G: S/Pester 6.3.0 Syntax and Host Requirements; Running Pester Tests; Testing with Pester | Apply numeric version, prerelease label, copy identity and loaded-module checks using the supplied procedure. |
-| **T5: Fail clearly for an incompatible, prerelease, conflicting or unavailable verified installation** | L2 | G: S/Pester 6.3.0 Syntax and Host Requirements; Running Pester Tests; Testing with Pester | Apply the supplied failure branches and diagnostics. |
+| T2 Use the `*.Tests.ps1` suffix | Level 2 | Guide-based; G 3, QT 5. | Identify test files and apply the suffix. |
+| T3 Locate tests in the repository-root `tests/` directory | Level 2 | Guide-based; G 4. | Identify the root and target directory. |
+| T4 Create one test file per function or script | Level 2 | Guide-based; G 5. | Identify subjects and apply the prescribed file allocation. |
 
-#### Skill: Pester 6.3.0 Syntax and Host Requirements
+**Pester installation and release verification** — T, preparing to run tests. Homes `G`, Testing with Pester, Pester 6.3.0 Syntax and Host Requirements and Running Pester Tests. Combined by the required installation → identity verification → test-execution sequence. **Insufficient evidence.** D and Gaps T17.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use `BeforeEach` sparingly** | IE/— | G | No threshold for sparing use is established. |
-| **T2: Use `AllowNullOrEmptyForEach` only for a justified intentional empty case** | IE/— | G | Intentional emptiness is identifiable. What justifies the exception is unknown. |
+| T16 Install stable Pester 6.3.0 using the prescribed ordinary or transition-specific command | Level 2 | Guide-based; G Testing with Pester 3, Pester 6.3.0 Syntax 17. | Identify the affected Windows transition case and execute the corresponding supplied installation form. |
+| T17 Limit the publisher-check exception to the documented certificate transition | Insufficient evidence; ceiling None established | Guide-based; G Pester 6.3.0 Syntax 17. | The external transition identification procedure is absent. An arbitrary certificate failure cannot be treated as that case. |
+| T18 Preserve the built-in module and machine-wide execution policy | Level 2 | Guide-based; Same heading 17. | Identify the prohibited changes during installation. |
+| T19 Verify installed and loaded stable Pester 6.3.0 identities | Level 1 | Guide-based. G, Running Pester Tests, preflight; Pester 6.3.0 Syntax, release identity. | Run the supplied checks and conditional manifest import. |
+| T20 Reject missing, wrong, prerelease, unloadable or unverified copies before tests | Level 1 | Guide-based. G, Running Pester Tests, preflight. | The same script supplies the refusal and checks GUID and module location. |
 
-#### Skill: Test File Naming and Location
+T19 and T20 identify independently required identity and rejection properties. Running the preflight is their shared method. There is no additional universal obligation to run every test solely because the guide illustrates `Invoke-Pester`.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Pester 6.3.0 Syntax and Host Requirements** — T. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps T9 and T14.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use `*.Tests.ps1` filenames** | L2 | G | Identify test files and apply the prescribed suffix. |
-| **T2: Place test files under root `tests/`** | L2 | G | Locate the repository root and test files. |
-| **T3: Provide one test file per function or script** | L2 | G | Identify the corresponding functions and scripts and assign files. |
+| T5 Use Pester 6.3.0 syntax and exclude legacy assertion patterns | Level 2 | Guide-based; `G`, Pester 6.3.0 Syntax and Host Requirements | recognize supported blocks and replace legacy forms. |
+| T6 Use a specified test-host configuration | Level 2 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | verify PowerShell and framework versions against stated limits. |
+| T7 Preserve the tested script's declared runtime target | Level 2 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | distinguish host from production target. |
+| T8 Put discovery data in `BeforeDiscovery` and avoid interfile discovery-state dependencies | Level 3 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | reorganize discovery and runtime data ownership. |
+| T9 Use `AllowNullOrEmptyForEach` only for justified intentional empty cases | Insufficient evidence; ceiling None established | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | intention is identifiable, but the justification standard is absent. |
+| T10 Replace removed Pending results with intended Skip or Inconclusive | Level 2 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | identify intended result and use its supported replacement. |
+| T11 Escape literal test-name delimiters according to the selected form | Level 2 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | retrieve the fixed syntax. |
+| T12 Merge duplicate setup/teardown blocks unless ordering is deliberate | Level 3 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | preserve registration and reverse teardown behavior. |
+| T13 Verify ordering of deliberately retained duplicate blocks | Level 3 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | construct ordering verification. |
+| T14 Use `BeforeEach` sparingly | Insufficient evidence; ceiling None established | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | frequency and necessity criteria are undefined. |
+| T15 Put dot-sourcing in `BeforeAll` rather than top-level discovery | Level 2 | Guide-based; G, Pester 6.3.0 Syntax and Host Requirements | recognize discovery-phase positions and relocate setup. |
+| T15a Explain `#pester:no-inherit` in qualifying examples | Level 3 | Guide-based. G, Pester 6.3.0 Syntax and Host Requirements, inheritance paragraph. | Recognize examples that use inheritance and write the explanation. |
 
-#### Skill: Test File Dot-Sourcing Pattern
+**Test File Dot-Sourcing Pattern** — T. Home `G`, corresponding heading. **Level 2.** D T21–T23. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Dot-source in `BeforeAll` using explicit parent resolution and two-argument path joining** | L2 | G: S/Pester 6.3.0 Syntax and Host Requirements; Test File Dot-Sourcing Pattern | Identify the source file and substitute its layout into the supplied pattern. |
-| **T2: Exclude multi-segment `Join-Path` and anchored `..` shortcuts from the test-file pattern** | L2 | G: S/Pester 6.3.0 Syntax and Host Requirements; Test File Dot-Sourcing Pattern | Recognize the prohibited forms. |
+| T21 Resolve the parent and build source paths using the two-step `Split-Path`/`Join-Path` method | Level 2 | Guide-based; G 3–10, QT 12. | Identify layout and substitute source components in the supplied form. |
+| T22 Avoid multisegment `Join-Path` in tests | Level 2 | Guide-based; G 14, QT 12. | Recognize the prohibited command form. |
+| T23 Avoid script-root-anchored `..` forms in tests | Level 2 | Guide-based; G 15. | Identify the prohibited test-specific path form. |
 
-#### Skill: Module Identity in Tests
+**Module Identity in Tests** — T, module tests. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps T34.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Select and test the intended module artifact and identity** | L3 | G: S/Module Identity in Tests | Construct the test setup that independently identifies the intended artifact and checks its module identity. |
+| T24 State the targeted source, build or installed artifact | Level 3 | Guide-based; G 3. | Describe the suite's actual artifact identity. |
+| T25 Establish expected identity independently and import by explicit path | Level 3 | Guide-based; G 3, QT 13. | Construct independent layout-derived expectations and the prescribed import path. |
+| T26 Verify returned module base and file using normalized absolute paths | Level 3 | Guide-based; G 3, 11. | Build verification accounting for fixture case semantics and permitted links. |
+| T27 Validate manifest candidate before import and check declared root | Level 3 | Guide-based; G 5. | Compare candidate and expected manifest and verify the root against the layout. |
+| T28 Verify loaded root file, GUID and version | Level 3 | Guide-based; G 5. | Construct identity assertions against expected artifact metadata. |
+| T30 Limit reusable-session cleanup to owned conflicts and repeat identity checks | Level 3 | Guide-based; G 7. | Design state-aware cleanup preserving unrelated modules and caller state. |
+| T31 Refuse uncontrolled conflicts or uncertain type identity | Level 3 | Guide-based; G 7. | Implement refusal and obtain a fresh process when definitions differ. |
+| T32 Prevent named internal scope from selecting another module | Level 3 | Guide-based; G 9, QT 13. | Establish exactly one compatible intended module, including nested root resolution. |
+| T34 Restrict internal scope to justified private checks | Insufficient evidence; ceiling None established | Guide-based; G 9. | The justification standard is absent. |
+| T35 Retain exported-behavior tests | Level 3 | Guide-based; G 9. | Construct checks of the public behavior alongside private checks. |
+| T36 Verify exported-command ownership where called and preserve or recheck module state | Level 3 | Guide-based; G 9. | Design call-site identity checks and prevent setup/use divergence. |
 
-#### Skill: Module Identity in Tests — private checks
+**Test Structure: Arrange-Act-Assert** — T. Home `G`, corresponding heading. **Level 3.** D T37–T38. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use private scope only for a justified private check** | IE/— | G: S/Module Identity in Tests, private-scope condition | The standard for a justified private check is unspecified. |
+| T37 Organize each case into setup, execution and outcome assertions | Level 3 | Guide-based; G 3–7, QT 7. | Construct the test's data, action and expected-result checks. |
+| T38 Limit each `It` to one specific behavior | Level 3 | Guide-based; G 9. | Partition the tested contract into individual behavioral cases. |
 
-#### Skill: Test Structure: Arrange-Act-Assert
+### Test semantics and deliberate changes
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Behavioral and Structural Assertions** — T. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps T42.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Arrange test data, act on the subject and assert the expected outcome in order** | L3 | G | Compose the actual setup, operation and checks. |
-| **T2: Restrict each `It` to one specific behavior** | L3 | G | Partition behavior into individual cases. |
+| T40 Verify observable results, errors, streams, state changes, public shape and required interactions | Level 3 | Guide-based; G 3, QT 3. | Design assertions against the actual observable contract. |
+| T41 Accept correct changes to private implementation | Level 3 | Guide-based; G 3, QT 3. | Construct stable assertions independent of private names, layouts and algorithms. |
+| T42 Restrict structural inspection to behavior that cannot reliably or practically be checked otherwise | Insufficient evidence; ceiling None established | Guide-based; G 5, QT 3. | Reliability and practicality of alternative observations are unsettled. |
+| T43 Explain what an internal observation proves and why it is needed | Level 3 | Guide-based; G 5, QT 3. | Compose the two required explanation elements. |
+| T44 Retain a separate relevant behavioral check | Level 3 | Guide-based; G 5. | Construct an independent behavioral test for the requirement. |
+| T45 Test the required structural property while accepting alternative valid implementations | Level 3 | Guide-based; G 5. | Design an observation insensitive to unrelated implementation details. |
+| T46 Establish subject, property and getter existence before accepting an empty observation | Level 3 | Guide-based; G 7. | Construct precondition assertions for the inspected object. |
+| T47 State the depth and kinds of captures inspected | Level 3 | Guide-based; G 7. | Describe actual inspection scope and avoid claims beyond it. |
 
-#### Skill: Behavioral Assertions
+**Focused Pester Examples — retained-capture observations** — T, use or adaptation of the specified capture-observation fixture. Home `G`, Focused Pester Examples. **Insufficient evidence.** D and Gaps T51.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Design assertions for observable behavior** | L3 | G: S/Behavioral and Structural Assertions, observable behavior | Construct assertions that check the intended behavior of the subject. |
+| T48 Establish the two distinct input objects and independently check the owned getter result | Level 3 | Guide-based; G 3–14. | Construct the fixture and verify the documented order with count guards. |
+| T49 Establish getter/module provenance before comparing capture identities | Level 3 | Guide-based; G ¶“In a separate test” 1–34. | Determine which observation applies and implement the reference comparisons. |
+| T51 Supply separate observations for other retention paths and justified alternative getter shapes | Insufficient evidence; ceiling None established | Guide-based; Same paragraph, line 1. | The required justification for an alternative observation is unsettled. |
+| T52 Keep demonstrations deterministic without forced collection or universal failure claims | Level 3 | Guide-based; Same paragraph, line 1. | Construct stable fixture-based observations and bound the claims to those observations. |
 
-#### Skill: Structural Assertions
+These tasks are limited to the expressly directed fixture work. The illustrative getter implementation does not create a general requirement to test every closure with that fixture.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Defensive Assertions Before Iteration and Indexing** — T. Home `G`, corresponding heading. **Level 2.** D T53–T56. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Limit internal-state inspection to behavior that cannot reliably or practically be checked otherwise** | IE/— | G: S/Behavioral and Structural Assertions, structural assertions | The reliability and practicality conditions are not settled or delegated. |
+| T53 Assert nonemptiness before iterating returned collections | Level 2 | Guide-based; G 3–5, QT 14. | Identify returned collections and insert the prescribed guard. |
+| T54 Assert exact or sufficient minimum count before indexing | Level 2 | Guide-based; G 7, QT 15. | Identify the count contract and highest accessed index. |
+| T55 Assert nested-property nonemptiness before inner indexing | Level 2 | Guide-based; G 9. | Recognize nested access and apply the specified assertion. |
+| T56 Order outer guards, nested guards, type checks and behavioral assertions | Level 2 | Guide-based; G 11–15. | Classify assertions and put them in the stated order. |
 
-#### Skill: Focused Pester Examples
+**Checking Tests Against Deliberate Changes** — T, bug-fix or outside-input tests. Home `G`, corresponding heading, with ordered baseline, mutation and reassessment steps. **Insufficient evidence.** D and Gaps T60, T64, T68.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Build distinct input rows and an owned result with the specified getter behavior** | L3 | G | Construct the prescribed fixture. |
-| **T2: Establish the getter's origin and perform the separate capture observation independently** | L3 | G | Construct the applicable module/reference observation and separate shared-module handling. |
-| **T3: Inspect the specified scalar and one-level list captures and add observations for other required retention paths** | L3 | G | Adapt the observation to the actual required path while preserving behavior and lifetime checks. |
+| T60 Make isolated, one-at-a-time contract-relevant mistakes and rerun tests | Insufficient evidence; ceiling None established | Guide-based; G 5, QT 16. | The guide supplies example mutations but no sufficient standard for the required selection of relevant mistakes. |
+| T61 Include an actual chained end-to-end call where the fix affects one | Level 3 | Guide-based; G 5. | Construct a call covering the affected chain. |
+| T62 Obtain at least one test failure for each behavior-breaking change | Level 3 | Guide-based; G 7. | Construct distinguishing test coverage for the broken behavior. |
+| T63 Add a distinguishing test or explain preservation of the contract when detection fails | Level 3 | Guide-based; G 7. | Establish the effect and construct the appropriate test or contract explanation. |
+| T64 Exercise meaningful correct alternatives and establish that relevant tests still pass | Insufficient evidence; ceiling None established | Guide-based; G 7, QT 16. | Meaningfulness and available alternative coverage are unsettled. |
+| T68 Review removal candidates against contractual coverage and retain protected cases with a short reason | Insufficient evidence; ceiling None established | Guide-based; G 9, QT 16. | The review dimensions are stated, but adequate distinct protection and the required brevity standard remain unsettled. |
+| T69 Remove eligible cases individually and rerun detection and correct-alternative checks | Level 3 | Guide-based; G 9. | Preserve the detection matrix and correct behaviors using repeated isolated verification. |
+| T70 Review copied parameterized test data against the new coverage requirement | Level 3 | Guide-based; G 9. | Establish cases required by the receiving test and revise the copied list accordingly. |
 
-#### Skill: Defensive Assertions Before Iteration and Indexing
+**Testing whether input executes** — T, tests of input execution. Home `G`, Checking Tests Against Deliberate Changes. **Level 3.** D T71–T73. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Assert returned collection nonemptiness before `foreach`** | L2 | G | Identify returned collections and iteration points. |
-| **T2: Assert exact count or an adequate minimum count before indexing** | L2 | G | Identify the highest accessed index and whether exact count is contractual. |
-| **T3: Assert nested property nonemptiness before its inner index** | L2 | G | Trace nested accesses. |
-| **T4: Use the required outer guard, nested guard, applicable type check and behavior-check ordering** | L2 | G: S/Defensive Assertions Before Iteration and Indexing, ordered guard and behavior-check requirements | Identify each assertion's role and order them. |
+| T71 Assert an independent execution marker before dependent value comparisons | Level 3 | Guide-based; G 11. | Construct an independent observation and appropriately order the assertions. |
+| T72 Establish the marker's required preconditions and restore prior state even on failure | Level 3 | Guide-based; G 11–13. | Design ownership and guaranteed cleanup for the test environment. |
+| T73 Preserve applicable collection and property guards | Level 3 | Guide-based; G 11, Defensive Assertions Before Iteration and Indexing 3–15. | Integrate the marker test with the guarded observations. |
 
-#### Skill: Checking Tests Against Deliberate Changes — bug-fix and external-input tests
+**Pester execution-marker fixture instructions** — T, readers who run or adapt the supplied fragment. Home `G`, Checking Tests Against Deliberate Changes, execution-marker example. **Level 3.** D U3b. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Select and introduce small, contract-relevant mistakes individually in isolation** | IE/— | G | The examples supply possible mutations. The standard for sufficiently small and relevant mutation coverage remains unknown. |
-| **T2: Try a meaningful correct alternative where available and establish that it passes** | IE/— | G | The guide does not settle meaningfulness or how to establish availability of a suitable alternative. |
-| **T3: Keep protected cases with a short reason** | IE/— | G | The reason must relate to a distinct contract or named input. The applicable shortness standard is unknown. |
+| U3b When adapting the fragment to existing session state, preserve and restore that state | Level 3 | Guide-based; G, Checking Tests Against Deliberate Changes, execution-marker example. | Design state preservation and restoration for the existing marker, including failure paths; this is conditional on adapting the example and does not duplicate T72. |
 
-#### Skill: Checking Tests Against Deliberate Changes — executable-input tests
+**Asserting Successful Execution With Should -Not -Throw** — T. Home `G`, corresponding heading. **Level 3.** D T75. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Assert an independent execution marker before dependent value comparisons** | L3 | G | Construct a marker independent of the expected returned text. |
-| **T2: Establish marker-read preconditions and restore original state even after failure** | L3 | G | Implement setup, ownership and cleanup for the actual session. |
+| T75 Make specific expected-failure assertions reject both missing and different exceptions | Level 3 | Guide-based; G 5. | Compose positive exception criteria and the corresponding assertion. |
 
-#### Skill: Asserting Successful Execution With Should -Not -Throw
+**Testing Return Code Conventions — integer contracts** — T, testing integer-status functions/scripts. Homes `G`, Testing Return Code Conventions and Functions Returning Integer Status Codes. Combined by the specified status coverage and reference-state outcomes of the tested contract. **Level 3.** D T79–T83. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Assert the required exception outcome, using the supplied success form or a positive expected-failure check that rejects absent and different errors** | L3 | G | Success has a prescribed form. Expected-failure checks require constructing the contract-specific match. |
+| T79 Verify full success | Level 3 | Guide-based; G Functions Returning Integer Status Codes 3–8, QT 8. | Construct a successful input and assert the documented 0 result. |
+| T80 Verify applicable partial success and all documented codes | Level 3 | Guide-based; Same heading 3–9, QT 8. | Construct inputs for documented partial outcomes. The checklist's all-code requirement remains in force alongside the minimum. |
+| T81 Verify complete failure | Level 3 | Guide-based; Same heading 3–9. | Construct a failure input and assert −1. |
+| T82 Verify successful reference-output population | Level 3 | Guide-based; Same heading 11–14. | Establish expected successful reference contents and assert them. |
+| T83 Verify failed reference-output state | Level 3 | Guide-based; Same heading 11–14. | Establish and assert the documented failure-state behavior. |
 
-#### Skill: Testing Return Code Conventions
+**Structured output contract tests** — T, functions/scripts returning structured data. Home `G`, Testing Return Code Conventions. **Level 3.** D T84. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Verify the structured output contract, including applicable null-return cases** | L3 | G | Design contract-specific output checks. |
+| T84 Verify structured output contracts, including applicable null-return edges | Level 3 | Guide-based; G 5. | Compose tests for the documented outputs and edge behavior. |
 
-#### Skill: Functions Returning Integer Status Codes
+**Boolean `Test-*` contracts** — T. Home `G`, Testing (Quick Reference), supported by `Test-*` Functions Returning Boolean. **Insufficient evidence.** D and Gaps T85.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Exercise and verify documented success, failure and applicable partial-success codes** | L3 | G: S/Functions Returning Integer Status Codes; Testing Return Code Conventions | Construct inputs and assertions for the actual documented codes. The table's minimum partial-case example does not remove the checklist's complete documented-code requirement. |
-| **T2: Verify reference-output population on success** | L3 | G: S/Functions Returning Integer Status Codes; Testing Return Code Conventions | Design checks against the expected populated result. |
-| **T3: Verify reference-output state on failure** | L3 | G: S/Functions Returning Integer Status Codes; Testing Return Code Conventions | Design checks for the documented null or unchanged state. |
+| T85 Test both `$true` and `$false` cases for `Test-*` functions | Insufficient evidence; ceiling None established | Guide-based; G QT 9, `Test-*` Functions Returning Boolean 3–6, Return Semantics 11–19. | The checklist is unqualified. The detailed requirement addresses Boolean-returning functions, while the guide also permits or requires integer-returning `Test-*` functions. No compatible treatment is established for the latter. |
 
-#### Skill: `Test-*` Functions Returning Boolean
+This is a settled checklist assignment with an incompatible result for some elements. It does not establish a choice of mutually exclusive testing policies.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Testing Property Names on PSCustomObject** — T. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps T87.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Provide a true-return case** | L3 | G: S | Construct a qualifying positive input and assertion. |
-| **T2: Provide a false-return case** | L3 | G: S | Construct a qualifying negative input and assertion. |
+| T86 Assert property-name sets without relying on declaration order | Level 2 | Guide-based; G 3–23, QT 10, Behavioral and Structural Assertions 3. | Identify property-name assertions and apply per-property containment or matching sorted forms. |
+| T87 Prefer per-property containment for small property counts | Insufficient evidence; ceiling None established | Guide-based; G ¶“Per-property containment” 1–7. | “Small” has no threshold. |
+| T88 Sort expected names when using sorted-array comparisons | Level 2 | Guide-based; G ¶“Sorted array comparison” 1–6. | Identify the chosen comparison form and order the expected array accordingly. |
 
-#### Skill: Boolean behavior tests for integer-returning `Test-*` functions
+**Testing Strongly-Typed Array Properties** — T. Home `G`, corresponding heading. **Level 2.** D T89–T92. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Cover true and false behavior for integer-returning `Test-*` functions** | IE/— | G: S/Testing (Quick Reference), Return Semantics: Explicit Status Codes, Testing Return Code Conventions, and Functions Returning Integer Status Codes | The unqualified testing rule covers `Test-*` functions generally, but the guide gives no mapping from Boolean behavior to integer status/error outcomes. |
+| T89 Establish nonemptiness before `.Count`-based assertions | Level 2 | Guide-based; G 3–5, QT 11. | Recognize the returned property and apply the guard. |
+| T90 Assert the exact explicit array type using `-is` and `Should -BeTrue`, excluding object-array fallback | Level 2 | Guide-based; G 7–13, QT 11. | Identify the production cast and apply the specified type form. |
+| T91 Avoid piped `Should -BeOfType` for array type checks | Level 2 | Guide-based; G 15. | Recognize the prohibited form. |
+| T92 Order property-name, nonempty and strong-type assertions | Level 2 | Guide-based; G 17. | Apply the prescribed sequence when combined. |
 
-#### Skill: Testing Property Names on PSCustomObject
+### Mocking external dependencies
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Mocking External Dependencies** — T. Home `G`, corresponding heading. **Level 3.** D T93, T95, T99. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Compare expected property-name sets without relying on declaration order** | L2 | G | Identify property-name assertions and apply the supplied containment or sorted comparison patterns. |
+| T93 Isolate external commands and cmdlets with Pester `Mock` | Level 3 | Guide-based; G 3, ¶“Mocking Guidelines” 1–3. | Design replacement command behavior for the relevant contract. |
+| T95 Verify chosen invocations through supported `Should` assertions | Level 3 | Guide-based; G ¶“Mocking Guidelines” 5, QT 18. | Construct invocation conditions, filters and scopes using the permitted forms. |
+| T99 Supply intentional default fallback behavior and cache real commands before invoking them | Level 3 | Guide-based; Same paragraph, line 7, ¶“Unmatched call” 1–29. | Design filtered and default mock behavior and preserve the intended original invocation. |
 
-#### Skill: Testing Strongly-Typed Array Properties
+**Asserting Query and Command Strings Sent to Mocks** — T, external-system strings supplied to mocked commands. Home `G`, corresponding heading. **Level 3.** D T100–T104, T107. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Establish nonemptiness before count checks** | L2 | G | Identify applicable property assertions and order them. |
-| **T2: Assert the precise array type using `-is` and `Should -BeTrue`, excluding `[object[]]` fallback and piped array-type checks** | L2 | G | Retrieve the actual declared array type and apply the prescribed assertion. |
-| **T3: Order property-name, nonempty and strong-type checks** | L2 | G | Classify the assertion roles and apply their order. |
+| T100 Test the emitted string's actual contract | Level 3 | Guide-based; G 3–5, QT 20. | Construct assertions covering the expected command/query/request structure. |
+| T101 Cover each code path changing the emitted structure | Level 3 | Guide-based; G 5. | Construct branch-specific inputs and expectations. |
+| T102 Include a positive structural assertion | Level 3 | Guide-based; G 7, QT 20. | Express the required element as a testable positive condition. |
+| T103 Assert absence of known-invalid constructs implicated in defects | Level 3 | Guide-based; G 7. | Construct the targeted regression assertion. |
+| T104 Target structure and tolerate insignificant whitespace | Level 3 | Guide-based; G 9. | Construct patterns for the external language's structural contract. |
+| T107 Use complete capture or matched total/valid-call counts | Level 3 | Guide-based; G 11, ¶“Compliant: capture” 1–25, ¶“Compliant: assert total” 1–8. | Construct an assertion scheme covering every emission. Use capture where individual diagnostics are needed. |
 
-#### Skill: Mocking External Dependencies
+### PSScriptAnalyzer integration and Pester CI
 
-| Task | Outcome | Basis/source | Reader supplies |
+**PSScriptAnalyzer CI Diagnostic Output — native commands** — P, CI emitting native diagnostics. Home `G`, PSScriptAnalyzer CI Diagnostic Output. **Level 3.** D A2. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Use `Mock` to isolate external commands and dependencies** | L3 | G | Construct test-specific mock behavior. |
-| **T2: Verify opted-in mock interactions with supported invocation assertions** | L3 | G | Construct the contract-specific invocation, filters and scope checks, avoiding legacy assertions. |
-| **T3: Provide default fallback only when intended and cache the real command before mocking when invoking it** | L3 | G | Construct fallback behavior using the cached command. |
+| A2 Format and escape dynamic command values for the host | Level 3 | Guide-based; G 5. | Construct compliant diagnostic serialization using the host syntax. |
 
-#### Skill: Asserting Query and Command Strings Sent to Mocks
+**PSScriptAnalyzer CI Diagnostic Output — plain CI logs** — P, CI writing plain diagnostics. Same home. **Level 3.** D A7–A8. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Test the emitted contract across each structure-changing path** | L3 | G | Design branch-specific test cases and expected structures. |
-| **T2: Include a positive required-structure assertion without relying exclusively on negation** | L3 | G | Compose a check for the actual required structural element. |
-| **T3: Check the absence of a known defect-causing construct** | L3 | G | Construct the applicable negative check. |
-| **T4: Match relevant structure while tolerating insignificant whitespace and respecting case sensitivity** | L3 | G | Construct structural patterns appropriate to the target language. |
-| **T5: Check all emitted strings through same-scope capture or matched total and valid-call counts** | L3 | G | Build the capture or filtered-count assertions, including distinct messages where needed. |
+| A7 Preserve the diagnostic record, access path, severity and exit behavior | Level 3 | Guide-based; G 7. | Separate display transformations from preserved operational data. |
+| A8 Make plain CI fallback obey the plain requirements for both named hosts | Level 3 | Guide-based; G 7–9. | Construct a shared safe fallback path. |
 
-### PSScriptAnalyzer and CI integration
+**PSScriptAnalyzer diagnostic mode selection** — P. Same home. **Level 2.** D A9–A10. Gaps none.
 
-These are guide-assigned requirements for applicable adopting-project work. Their evidence basis is Guide-based even where their subject is CI.
-
-#### Skill: PSScriptAnalyzer CI Diagnostic Output — integration or local output
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Choose active-host-native syntax or the required plain fallback** | L2 | G | Identify the host, distinguish neutral/local use and missing, contradictory or ambiguous detection, and apply the prescribed treatment. |
+| A9 Prefer plain output for host-neutral, local and interactive operation | Level 2 | Guide-based; G 9, QT 22. | Identify the run context and whether a host is explicitly known. |
+| A10 Fall back to plain output and suppress native commands for uncertain host detection | Level 2 | Guide-based; G 9, QT 22. | Apply the missing, ambiguous or contradictory detection branches. |
 
-#### Skill: PSScriptAnalyzer CI Diagnostic Output — host-native CI diagnostics
+**PSScriptAnalyzer Severity Filters and Parse Errors — CI gates** — P, severity-filtered CI gates. Home `G`, corresponding heading. **Level 3.** D A12–A13. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Construct active-host commands without interchanging GitHub Actions and Azure Pipelines syntax** | L3 | G | Assemble the appropriate host command from diagnostic information. |
-| **T2: Format and escape dynamic values according to the active host's command syntax** | L3 | G | Implement field-specific encoding using applicable host documentation. |
+| A12 Test committed settings for omitted `ParseError` | Level 3 | Guide-based; G 6. | Construct a settings-reading test with the stated failure criterion. |
+| A13 Establish the actual gate failure signals | Level 3 | Guide-based; G 8, ¶“The repository” concerning rule severity 1. | Trace diagnostic and independent failure mechanisms and verify the effective gate. |
 
-#### Skill: PSScriptAnalyzer CI Diagnostic Output — plain CI log output
+**PSScriptAnalyzer settings-file consistency** — P, analyzer settings files. Same home. **Level 3.** D A15. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Keep dynamic values on one physical line** | L3 | G | Construct a single-line diagnostic representation of arbitrary values. |
-| **T2: Place fixed non-whitespace diagnostic text before every dynamic value** | L3 | G | Compose the diagnostic layout. |
-| **T3: Preserve the original record, access path, severity and exit behavior** | L3 | G | Separate display formatting from the operational record and result. |
-| **T4: Make fallback output safe for both specified CI hosts** | L3 | G | Construct fallback output satisfying both hosts' plain-log requirements. |
+| A15 Test committed rule severities with `Get-ScriptAnalyzerRule` | Level 3 | Guide-based; G ¶“Settings cannot change” 4. | Construct a settings test comparing every configured severity with the filter. |
 
-#### Skill: PSScriptAnalyzer Severity Filters and Parse Errors — CI gating
+The rule and test requirements come directly from the guide. Inspecting metadata and gate behavior is assigned. No general obligation to repair every PSScriptAnalyzer diagnostic is inferred.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**Running Pester Tests — owned CI discovery and execution** — T, CI. Home `G`, Running Pester Tests. The requirements form an ordered workflow using the discovered file list as an input to execution. **Level 3.** D C1–C3, C5, C7–C12, C14. Gaps none.
+
+For this skill, **CI paragraph** means the paragraph beginning “CI discovery” in `G`, Running Pester Tests. Lines 1, 3, 5 and 7 are the successive prose paragraphs before the compliant YAML example.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Provide a test of committed settings that fails on omitted `ParseError`** | L3 | G | Construct the settings-reading regression test. |
-| **T2: Verify actual gate failure signals independently of the example's assumed effective selection** | L3 | G | Establish which diagnostics and independent failure signals actually fail the gate. |
+| C1 Restrict discovery and execution to the owned test tree or documented root | Level 3 | Guide-based; G CI paragraph 1, QT 25. | Construct discovery that prevents repository-root and unowned-tree collection. |
+| C2 Provide one editable relative subdirectory root and validate its components | Level 3 | Guide-based; G CI paragraph 1–3. | Build validation against the trusted checkout before discovery. |
+| C3 Discover one explicit list of owned test files, including hidden files | Level 3 | Guide-based; G CI paragraph 1–3, QT 26. | Implement the controlled traversal and retain the file identities. |
+| C5 Exclude dependency, version-control and other unowned directories before descent | Level 3 | Guide-based; G CI paragraph 3. | Construct exact segment exclusions with the stated platform comparison. |
+| C7 Confirm provider-reported root absence through filesystem attributes | Level 3 | Guide-based; G CI paragraph 3. | Implement the independent absence check and distinguish failure from absence. |
+| C8 Require ordinary directories and regular test files | Level 3 | Guide-based; G CI paragraph 3. | Construct classification and refuse reparse directories and unsupported or unknown test-entry types. |
+| C9 Use the same discovered list for skip decisions and execution | Level 3 | Guide-based; G CI paragraph 1–3, QT 26. | Maintain single-discovery data flow through both stages. |
+| C10 Create one file-backed `Run.Container` entry per original `FileInfo` | Level 3 | Guide-based; G CI paragraph 1, QT 26. | Construct containers preserving original location and identity. |
+| C11 Permit skips only for verified absent roots or empty owned lists | Level 3 | Guide-based; G CI paragraph 3, QT 26. | Implement conditional termination after validation and discovery. |
+| C12 Fail invalid roots, read, classification, enumeration, discovery and test failures | Level 3 | Guide-based; G CI paragraph 3. | Construct comprehensive terminating-error handling and a supported nonzero exit route. |
+| C14 Execute the intended containers without another discovery pass | Level 3 | Guide-based; G CI paragraph 1–5. | Integrate configuration and invocation against the single owned list. |
 
-#### Skill: PSScriptAnalyzer Severity Filters and Parse Errors — projects using analyzer settings files
+The example's particular directory-length limits, environment-variable names and exact workflow presentation are not additional general obligations.
 
-| Task | Outcome | Basis/source | Reader supplies |
+**NUnitXml results** — T, work using the specified NUnitXml reporting surface. Home `G`, Running Pester Tests, final prose paragraph. **Level 3.** D C16. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Keep each configured rule's actual severity in the settings file's `Severity` filter** | L2 | G: S/PSScriptAnalyzer Severity Filters and Parse Errors, enabled-rule requirement | Inspect each actual settings file, including generated and uncommitted files; identify enabled or configured rules, including entries with `Enable = $false`; retrieve their fixed severities and confirm the filter names each severity. This requirement does not apply when the settings file has no `Severity` filter. |
+| C15 Preserve supported `NUnitXml` test-result output when used | Level 2 | Guide-based; G, Running Pester Tests, final prose paragraph and compliant configuration. | Identify and retain the supported report format. |
+| C16 Count cases inside nested NUnit suites | Level 3 | Guide-based; G, Running Pester Tests, final prose paragraph. | Construct report traversal that includes nested cases. |
 
-#### Skill: PSScriptAnalyzer Severity Filters and Parse Errors — projects with committed analyzer settings
+**Pester coverage configuration** — T, work using coverage paths or coverage examples. Home `G`, Running Pester Tests. **Insufficient evidence.** D and Gaps C18.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Test committed rule-severity coverage with `Get-ScriptAnalyzerRule`** | L3 | G: S/PSScriptAnalyzer Severity Filters and Parse Errors, committed-settings test requirement | Construct a test that reads the committed settings, retrieves each enabled or configured rule's severity, and fails when the filter leaves out that severity. Check the actual gate separately. |
+| C17 Set `Run.RepoRoot` when coverage paths depend on it | Level 2 | Guide-based; G CI paragraph 7. | Recognize the dependency and select the intended repository root. |
+| C18 Preserve supported coverage output formats used by coverage examples | Insufficient evidence; ceiling None established | Guide-based; G CI paragraph 7. | The supplied text does not identify which coverage examples and formats govern. |
 
-#### Skill: Running Pester Tests — project-owned CI
+**Interactive Pester execution** — T, interactive examples. Home `G`, Running Pester Tests. **Level 2.** D C19. Gaps none.
 
-**Note:** The compliant example's particular environment-variable name, fixture naming limits and host selection are not independent universal requirements.
-
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Validate configured root components before discovery and confirm apparent absence through filesystem attributes** | L3 | G | Construct validation and absence handling for the actual checkout and host. |
-| **T2: Restrict discovery to owned tests, excluding repository-root scans and unowned subtrees** | L3 | G | Construct a bounded traversal and exclusions for the project. |
-| **T3: Walk original listed names and validate eligible Windows components before reuse** | L3 | G | Integrate original-spelling validation into discovery. |
-| **T4: Require ordinary directories and regular files and fail on unsupported, unavailable or reparse-point entries** | L3 | G | Implement classification and fail-closed handling on supported hosts. |
-| **T5: Discover one explicit list and reuse it for the skip decision and one file-backed `Run.Container` per original `FileInfo`** | L3 | G: S/Running Pester Tests, explicit-list discovery example | Construct single-pass discovery and identity-preserving container assignment. |
-| **T6: Fail invalid configuration, non-directory roots, read errors, discovery errors and test failures through a nonzero CI exit** | L3 | G | Implement terminating errors and a supported result-to-exit path. |
-
-#### Skill: Running Pester Tests — interactive examples
-
-| Task | Outcome | Basis/source | Reader supplies |
-| --- | --- | --- | --- |
-| **T1: Report failure without terminating the user's shell** | L2 | G | Distinguish interactive execution and avoid the CI exit treatment. |
-
-#### Skill: Running Pester Tests — result or coverage reporting
-
-| Task | Outcome | Basis/source | Reader supplies |
-| --- | --- | --- | --- |
-| **T1: Count test cases within nested `NUnitXml` suites** | L3 | G: S/Running Pester Tests, nested `NUnitXml` suite-count example | Construct counting logic covering nested suites. |
+| C19 Avoid terminating the user's shell to report test failure | Level 2 | Guide-based; G CI paragraph 3. | Identify interactive operation and exclude shell-ending failure mechanisms. |
 
 ### Performance, security and other requirements
 
-#### Skill: Captured State in Long-Lived Closures
+**Captured State in Long-Lived Closures** — M. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps P3.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Avoid a closure per item in a large collection when an alternative preserves behavior and lifetime** | IE/— | G | Behavior and lifetime preservation are required, but the threshold for a large collection is unspecified. |
+| P1 Construct outliving closures in a narrow child scope containing only needed application state | Level 3 | Guide-based; G 3, QF 33. | Determine required state and isolate capture formation. |
+| P2 Supply captured values through local variables or child-scope parameters | Level 3 | Guide-based; G 3. | Construct the child-scope state transfer. |
+| P3 Avoid per-item closures for large collections when a suitable shared alternative preserves behavior and lifetime | Insufficient evidence; ceiling None established | Guide-based; G 5, QF 33. | The threshold for a large collection is undefined. |
+| P4 Prevent sharing mutable capture when individual items need independent state | Level 3 | Guide-based; G 5, QF 34. | Construct independent state ownership and capture. |
 
-#### Skill: Literal Non-Path Names
+**Prefer `-LiteralPath` Over `-Path` for Concrete Paths** — A. Home `G`, corresponding heading. **Level 3.** D P10, P13. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Implement literal matching for a single member or property while preserving comparison behavior and required member kinds** | L3 | G | Construct the lookup or replacement expression for the contract, distinguishing properties from methods. |
-| **T2: Read literal `-Property` values through expressions without relying on wildcard escaping** | L3 | G | Construct the applicable calculated-property expression. |
-| **T3: Retain each selector's own name in a narrow child scope** | L3 | G | Construct selector-specific captured state. |
-| **T4: Use literal lookup or equality for variable, command and `-like` consumers and verify required wildcard-only behavior** | L3 | G | Construct a suitable lookup or test that escaping preserves literal characters, backticks and comparison semantics. |
+| P10 Validate or reject untrusted literal wildcard characters, or use a literal .NET creation method | Level 3 | Guide-based; G 11. | Construct input validation or literal-safe creation for the operation. |
+| P13 Resolve the escaped pattern and fail closed when skipped items could hide failure | Level 3 | Guide-based; G 15. | Construct the exact-one-intended-item check with `Resolve-Path -Path`. |
 
-#### Skill: Symlink Targets and Repository Containment
+**Original external repository names** — U, original names from Git, enumeration or other external sources. Home `G`, Prefer `-LiteralPath` Over `-Path` for Concrete Paths. **Level 3.** D P15–P16. Gaps none.
 
-| Task | Outcome | Basis/source | Reader supplies |
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-| **T1: Inspect every lexical directory below the trusted root before relying on containment** | L3 | G | Construct a traversal that examines intermediate directories. |
-| **T2: Obtain required original target text before parent processing, normalization or provider use, failing closed when unavailable** | L3 | G | Implement capability checking, ordered inspection and failure handling using `LinkTarget` where available. |
-| **T3: Check resolved paths and every link's original target for literal backslashes before provider access** | L3 | G | Construct the chain inspection and fail-closed handling of missing spelling or prohibited characters. |
-| **T4: Report or propagate enumeration and classification failures without treating an incomplete validation walk as complete** | L3 | G: S/Symlink Targets and Repository Containment, validation-walk paragraph; Modern `catch` Block Requirements | Construct fail-closed traversal and reporting behavior. The validation-walk paragraph is inside this skill's source unit and does not establish a separate general-walk skill. |
+| P15 Check original names before provider use and prevent provider reads of literal-backslash names | Level 3 | Guide-based; G 9, QN 20. | Construct validation before provider resolution and preserve rejected input. |
+| P16 Report the actual unsafe name | Level 3 | Guide-based; G 9. | Construct reporting with original spelling. |
+
+**Literal Non-Path Names** — A. Home `G`, corresponding heading. **Level 3.** D P18, P20, P25–P27. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
+| --- | --- | --- | --- |
+| P18 Match individual non-path members literally while preserving contract comparison behavior | Level 3 | Guide-based; G 3, QI 8. | Construct a replacement lookup maintaining the required comparison semantics. |
+| P20 Read named properties through expressions in affected `-Property` forms | Level 3 | Guide-based; G 5. | Construct literal expressions, avoiding wildcard escaping as a substitute. |
+| P25 Preserve each retained expression's independent name through narrow child-scope capture | Level 3 | Guide-based; G 7, ¶“Compliant retained selectors” 1–18. | Build the retained selector and capture state. |
+| P26 Replace literal `Get-Variable`, `Get-Command` and `-like` uses with fitting literal/equality mechanisms | Level 3 | Guide-based; G 9. | Construct replacement lookup or comparison preserving the contract. |
+| P27 Verify pattern-only escaping against runtime, characters and intended comparison | Level 3 | Guide-based; G 9, QI 8. | Design verification, including backticks when possible, while retaining intentional patterns. |
+
+**Symlink Targets and Repository Containment** — M, U, work deciding containment within a trusted directory. Home `G`, corresponding heading. **Level 3.** D P28–P31. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
+| --- | --- | --- | --- |
+| P28 Inspect every lexical directory below the trusted root for `ReparsePoint` before relying on containment | Level 3 | Guide-based; G 3, QN 19. | Construct an ordered lexical walk independent of final-path normalization. |
+| P29 Refuse linked descendants and fail closed on unreadable directories | Level 3 | Guide-based; G 3. | Implement refusal and failure behavior while preserving the root/ancestor exception. |
+| P30 Obtain needed original link-target text before parent traversal, normalization or provider use | Level 3 | Guide-based; G 3, QN 19. | Construct capability-aware acquisition using `LinkTarget` where available and fail closed on missing data. |
+| P31 Avoid relying exclusively on final-target resolution, string prefix or relative-path computation | Level 3 | Guide-based; G 3. | Establish containment using the required intermediate checks. |
+
+**Link-target spellings before provider use** — M, U, paths derived from link targets. Same home. **Level 3.** D P32–P33. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
+| --- | --- | --- | --- |
+| P32 Check the resolved path and raw target text of every link in the chain before provider use | Level 3 | Guide-based; G 7. | Construct chain-wide spelling verification. |
+| P33 Fail closed on missing spellings or any literal backslash | Level 3 | Guide-based; G 7. | Implement rejection and prevent provider access to altered identities. |
+
+**Validation and security directory walks** — Directory walks furnishing input to validation or security gates. Home `G`, Symlink Targets and Repository Containment, unqualified walk-failure paragraph. **Level 3.** D P34. Gaps none.
+
+| Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
+| --- | --- | --- | --- |
+| P34 Report or propagate enumeration and classification failures without falsely claiming completeness | Level 3 | Guide-based; G 5, QN 19. | Construct failure handling that preserves the walk's completeness guarantee. |
+
+The detailed walk-failure paragraph has no platform or version tag. The narrower checklist item does not restrict the independent detailed statement.
 
 ## Unresolved Tasks and Task Sets
 
-This section records placement or task-boundary uncertainty. An undefined criterion within a settled task remains an evidence gap in the **Task Evidence** section above.
+The following task sets are non-exhaustive. Their candidate groups are not published as stable skills when membership is not established as invariant under every remaining source-supported possibility.
 
-None.
+### U3. Departure justification and Keywords membership
+
+**Status:** Conditional candidate group; task-set ceiling **None established**. **Basis:** Guide-based, including incorporated RFC 2119 §§3–4. See `STYLE_GUIDE.md`, Keywords.
+
+The guide requires justification for departures. Neither the guide nor the incorporated RFC specifies a written record, recipient or separate justification field. The requirement may be inherent in the departure decision or may require an independently assessable explanation.
+
+| Established result or possible additional result | Outcome or status | Evidence and remaining contribution |
+| --- | --- | --- |
+| K1 Decide whether a positive recommendation warrants departure | Level 4 | `G`, Keywords 3–5 and RFC 2119 §3. Understand the implications and weigh situation-specific reasons without a supplied deciding threshold. |
+| K2 Decide whether a discouraged practice warrants use | Level 4 | `G`, Keywords 3 and RFC 2119 §4. Weigh the implications and usefulness of the particular case. |
+| K3 Supply a separately assessable justification for a departure | Insufficient evidence under that reading | `G`, Keywords 5. The justification content standard and any separate explanation requirement are not established. No written report is required by the cited text. |
+| Justification inherent in the departure decision | No additional result | The situation-specific reason and weighing form part of deciding whether the departure is warranted. This does not establish a separate recording task. |
+
+Under the integrated reading, the Keywords group has a conditional **Level 4** outcome from K1–K2. Under the separate-explanation reading, K3 adds an evidence gap, but the conditional group outcome remains **Level 4**. Because membership changes across the supported readings, publish no stable Keywords skill row. The Level 4 decision remains independently supported; no separate written-justification skill is established.
+
+### Other placement considerations
+
+The cited sources establish no a closed set of competing repository precedence policies, prerequisite models or whole-guide workflows. Missing policy text supplies no additional task partition or bounded ceiling. The general-template/streaming tension, atomic/modern handling conflict, Boolean-test mismatch and undefined classifications remain evidence gaps in assigned tasks; they do not create freely selectable workflows.
 
 ## Interpretation Notes
 
-The rubric can support a substantial repository-specific assessment. The remaining evidence gaps concern available evidence and the boundaries of individual results. They do not establish a general failure of the scale.
-
-Three limitations matter for use of the profile.
-
-1. **Undefined evaluative standards.** The guide repeatedly uses terms such as “appropriate,” “meaningful,” “representative,” “sparingly,” and “non-obvious.” Examples sometimes clarify them without settling their acceptance criteria. Those material gaps have been recorded individually.
-2. **Coverage and source organization.** The guide mixes project-wide adoption instructions with file-level and construct-level rules. The task inventory records these different conditions at their applicable skill homes.
-3. **Unavailable adopting-project evidence.** The cited guide and external sources do not supply actual adopting-repository precedence, empty-file policies, consumer-specific artifact contracts or external helper contents. Their absence matters only where it prevents fixing a task outcome.
-
-**L4:** The Keywords skill reaches Level 4 because the guide incorporates RFC 2119 §§3–4, which expressly leave each recommendation-exception decision to the reader after weighing its implications. This does not make unrelated undefined terms such as “clear,” “necessary,” or “representative” Level 4; those remain evidence gaps unless a source separately delegates the criterion.
-
-### Shared level summary
-
-Each level describes the highest kind of contribution the guide leaves to its intended reader for a task result.
-
-| Level | Reader contribution |
-| --- | --- |
-| 1 | Execute fully specified steps. A choice among alternatives is Level 1 only when each complete option is supplied or mechanically derivable and the source declares the options equally acceptable. |
-| 2 | Locate or classify cases, retrieve fixed facts, and apply stated rules. |
-| 3 | Construct a result whose form is open while the source settles its acceptance criteria. |
-| 4 | Set or reconcile acceptance criteria only when the source delegates that authority. |
-
-**Skill rating:** Apply Section 8.3. If no member task has a numeric level, rate the skill Insufficient evidence. Otherwise, let *M* be the highest numeric member-task level. If *M* is 4, rate the skill Level 4 even when other member tasks or affecting unresolved tasks have no upper bound; list every member task with Insufficient evidence and every affecting unresolved task as evidence gaps. If *M* is below 4, rate the skill Level *M* only when every member task without a numeric level and every affecting unresolved task has an upper bound no higher than *M*. Otherwise, rate the skill Insufficient evidence. For stable skills affected by partition uncertainty, apply this rule separately in each partition; publish a numeric level only if every partition yields the same level, and otherwise publish Insufficient evidence with each partition outcome. List determining tasks and evidence gaps under Section 8.3.
-
-These ratings describe expected work under this guide revision and stated conditions. They do not rate a person or measure ability, experience, difficulty, effort, or time. The skills, evidence, examples and ratings are specific to this repository. Equal levels across languages do not make tasks equivalent. Do not compare, rank, aggregate, or combine outcomes across skills, repositories, or domains.
+- **Level 1:** Execute specified operations. **Level 2:** Find facts or apply fixed rules. **Level 3:** Construct a result against fixed criteria. **Level 4:** Set or reconcile criteria when sources expressly assign that decision. See the [level definitions](reader-skill-rating-scale.md#7-numeric-levels).
+- **Insufficient evidence** means the sources cannot establish one level. A ceiling is the highest level still possible under that evidence. **Excluded** means the work is outside the assessed audience or assignment. An unused level is expected when no assigned task needs it. An unresolved task has uncertain applicability, home, or result boundaries. An assigned task with a settled home can still lack the criteria needed to rate it.
+- **Skill ratings** follow [Section 8.3](reader-skill-rating-scale.md#83-skill-outcome). Use the highest numeric member level for each applicable group. At Levels 1–3, keep it only if every unrated member and affecting unresolved task has a supported bound at or below it. At Level 4, keep the level and list every gap. Report Insufficient evidence for other applicable cases, including those with no numeric member. Exclude empty cases with neither required members nor an affecting task or supported placement. List determining tasks and gaps. Follow [Section 6.3](reader-skill-rating-scale.md#63-unresolved-tasks) and Section 8.3 for separate workflow and complete-partition outcomes. Keep determining tasks and gaps visible. Publish a skill only after its home, applicability and membership are established across supported possibilities. Use the same outcome only when each remaining applicable possibility supports it.
+- Ratings describe assigned work for the stated conditions. They do not measure a person's ability, seniority or worth, or predict task difficulty, effort, duration or risk. Equal levels can describe different tasks. Do not aggregate, average, rank or compare ratings across skills, profiles, repositories or domains.
