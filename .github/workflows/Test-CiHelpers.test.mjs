@@ -500,9 +500,18 @@ test('actual workflows cover every live push and PR base with an isolated target
     assert.equal(workflow.on.push, null, 'Branch, tag and path filters would remove live pushes.');
     assert.equal(workflow.on.pull_request, null, 'Branch filters would remove supported PR bases.');
     if (file === 'agent-instructions.yml') {
+      assert.deepEqual(workflow.permissions, {});
       assert.deepEqual(workflow.on.pull_request_target, { types: ['opened', 'reopened', 'synchronize', 'edited'] });
       assert.equal(workflow.jobs['accepted-policy'].if, "github.event_name == 'pull_request_target'");
-      assert.equal(workflow.jobs['candidate-tests'].if, "github.event_name != 'pull_request_target' && (" + liveGuard + ')');
+      assert.equal(workflow.on.workflow_dispatch, null);
+      const candidateGuard = "github.event_name != 'pull_request_target' && (" + liveGuard + ')';
+      const suites = ['candidate-powershell', 'candidate-node'];
+      for (const id of suites) {
+        assert.equal(workflow.jobs[id].if, candidateGuard);
+        assert.deepEqual(workflow.jobs[id].permissions, {});
+      }
+      assert.equal(workflow.jobs['candidate-tests'].if, 'always() && (' + candidateGuard + ')');
+      assert.deepEqual(workflow.jobs['candidate-tests'].needs, suites);
       assert.deepEqual(workflow.jobs['accepted-policy'].permissions, {});
       assert.deepEqual(workflow.jobs['candidate-tests'].permissions, {});
     } else {
@@ -510,6 +519,95 @@ test('actual workflows cover every live push and PR base with an isolated target
         assert.equal(workflow.jobs[id].if, file === 'build.yml' ? 'always() && (' + liveGuard + ')' : liveGuard);
       }
     }
+  }
+});
+
+test('candidate aggregate requires both successful suites at the same event revision', { skip: !linux }, () => {
+  const jobs = parse(read('agent-instructions.yml')).jobs;
+  const aggregate = jobs['candidate-tests'];
+  const step = aggregate.steps[0];
+  assert.equal(aggregate.steps.length, 1);
+  assert.equal(step.shell, 'bash');
+  assert.equal(aggregate['timeout-minutes'], 2);
+  assert.equal(Object.hasOwn(aggregate, 'continue-on-error'), false);
+  assert.equal(Object.hasOwn(step, 'if'), false);
+  assert.equal(Object.hasOwn(step, 'continue-on-error'), false);
+  for (const [role, key] of [['POWERSHELL', 'candidate-powershell'], ['NODE', 'candidate-node']]) {
+    const job = jobs[key];
+    assert.equal(job.needs, undefined);
+    assert.equal(Object.hasOwn(job, 'continue-on-error'), false);
+    assert.deepEqual(job.steps.map(item => item.id), ['acquire', 'verify-checkout-credentials', 'initialize-toolchain', 'suite']);
+    assert.ok(job.steps.every(item => !Object.hasOwn(item, 'if') && !Object.hasOwn(item, 'continue-on-error')));
+    assert.equal(job.steps[1].run.trim(),
+      './.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY');
+    assert.equal(job.steps[2].run.trim(),
+      './.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -WorkflowDependencies -InstructionDependencies');
+    assert.equal(job.steps.at(-1)['timeout-minutes'], 45);
+    assert.ok(job['timeout-minutes'] > job.steps.at(-1)['timeout-minutes']);
+    assert.deepEqual(job.outputs, {
+      revision: '${{ steps.suite.outputs.revision }}',
+      completion: '${{ steps.suite.outputs.completion }}',
+    });
+    assert.equal(step.env[role + '_RESULT'], '${{ needs.' + key + '.result }}');
+    assert.equal(step.env[role + '_REVISION'], '${{ needs.' + key + '.outputs.revision }}');
+    assert.equal(step.env[role + '_COMPLETION'], '${{ needs.' + key + '.outputs.completion }}');
+  }
+  const good = { LC_ALL: 'C', GITHUB_SHA: head, POWERSHELL_RESULT: 'success', NODE_RESULT: 'success',
+    POWERSHELL_REVISION: head, NODE_REVISION: head, POWERSHELL_COMPLETION: 'powershell', NODE_COMPLETION: 'node' };
+  const run = (env, pass, source = step.run) => {
+    const result = assertCompletedProcess(spawnSync('/bin/bash', ['-c', source], {
+      encoding: 'utf8', timeout: 5000, env,
+    }), 'candidate aggregate verification');
+    assert.equal(result.status, pass ? 0 : 1, result.stdout + result.stderr);
+    if (pass) assert.match(result.stdout, new RegExp(head));
+  };
+  const outcomes = ['success', 'failure', 'cancelled', 'skipped', 'timed_out', ''];
+  for (const powershell of outcomes) {
+    for (const node of outcomes) {
+      run({ ...good, POWERSHELL_RESULT: powershell, NODE_RESULT: node }, powershell === 'success' && node === 'success');
+    }
+  }
+  for (const key of ['POWERSHELL_REVISION', 'NODE_REVISION', 'GITHUB_SHA']) {
+    for (const value of ['', 'no-revision', base, head.toUpperCase(), head + '\n']) run({ ...good, [key]: value }, false);
+  }
+  for (const [role, wrong] of [['POWERSHELL', 'node'], ['NODE', 'powershell']]) {
+    for (const value of ['', 'true', wrong]) run({ ...good, [role + '_COMPLETION']: value }, false);
+  }
+  for (const malformed of ['', '0'.repeat(40), 'short', head.toUpperCase(), head + '\n']) {
+    run({ ...good, GITHUB_SHA: malformed, NODE_REVISION: malformed, POWERSHELL_REVISION: malformed }, false);
+  }
+});
+
+test('Node candidate suite emits completion only after all workflow tests pass at the event revision', { skip: !linux }, t => {
+  const f = fixture(t), output = path.join(f.root, 'github-output.txt');
+  const executable = path.join(f.root, 'node');
+  fs.writeFileSync(executable, '#!/bin/bash\nprintf "node ran\\n"\nexit "$NODE_STATUS"\n', { mode: 0o700 });
+  const job = parse(read('agent-instructions.yml')).jobs['candidate-node'];
+  const step = job.steps.find(item => item.id === 'suite');
+  const wrapper = '\nif (Test-Path -LiteralPath Variable:LASTEXITCODE) { exit $LASTEXITCODE }\n';
+  const git = "function Invoke-FixtureGit {\n" +
+    "  $global:LASTEXITCODE = 0\n" +
+    "  if ($args -cnotcontains 'HEAD^{commit}') { throw 'The fixture expects a HEAD identity check.' }\n" +
+    "  if ($script:blnReadHead) { $env:FINAL_HEAD } else { $env:INITIAL_HEAD }\n" +
+    "  $script:blnReadHead = $true\n" +
+    "}\n";
+  const script = path.join(f.root, 'node-suite.ps1');
+  fs.writeFileSync(script, git + step.run.replaceAll('/usr/bin/git', 'Invoke-FixtureGit') + wrapper);
+  for (const item of [
+    { status: '0', first: head, last: head, pass: true, ran: true },
+    { status: '7', first: head, last: head, pass: false, ran: true },
+    { status: '0', first: base, last: head, pass: false, ran: false },
+    { status: '0', first: head, last: base, pass: false, ran: true },
+  ]) {
+    fs.writeFileSync(output, '');
+    const result = assertCompletedProcess(spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script], {
+      cwd: f.work, encoding: 'utf8', timeout: 15000, windowsHide: true,
+      env: { PATH: f.root + path.delimiter + process.env.PATH, HOME: f.root, GITHUB_OUTPUT: output, GITHUB_SHA: head,
+        NODE_STATUS: item.status, INITIAL_HEAD: item.first, FINAL_HEAD: item.last },
+    }), 'Node candidate suite workflow step');
+    assert.equal(result.status === 0, item.pass, result.stdout + result.stderr);
+    assert.equal(result.stdout.includes('node ran'), item.ran);
+    assert.equal(fs.readFileSync(output, 'utf8'), item.pass ? 'revision=' + head + '\ncompletion=node\n' : '');
   }
 });
 
@@ -661,7 +759,8 @@ if (args.includes('config') && args.includes('--null') && args.includes('--list'
 
 for (const [file, job] of [['build.yml', artifactVerifier],
   ['markdownlint.yml', 'policy'], ['markdownlint.yml', 'markdownlint'],
-  ['agent-instructions.yml', 'accepted-policy'], ['agent-instructions.yml', 'candidate-tests']]) {
+  ['agent-instructions.yml', 'accepted-policy'], ['agent-instructions.yml', 'candidate-powershell'],
+  ['agent-instructions.yml', 'candidate-node']]) {
   const source = parse(read(file)).jobs[job].steps.find(step => step.id === 'acquire').run;
   test(`${file}/${job}: exact acquisition and bounded retries`, { skip: !linux }, t => {
     const f = fixture(t);
@@ -684,8 +783,24 @@ for (const [file, job] of [['build.yml', artifactVerifier],
   }
 }
 
+for (const job of ['candidate-powershell', 'candidate-node']) {
+  test('agent-instructions.yml/' + job + ': refuse credentials before acquisition', { skip: !linux }, t => {
+    const workflow = parse(read('agent-instructions.yml'));
+    const source = workflow.jobs[job].steps.find(step => step.id === 'acquire').run;
+    for (const token of ['GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN']) {
+      const f = fixture(t);
+      const result = f.run(source, { [token]: 'fixture' });
+      const description = job + ' with ' + token;
+      assert.notEqual(result.status, 0, description);
+      assert.match(result.stderr, /Unexpected credentials or external Git configuration\./u, description);
+      assert.deepEqual(f.calls(), [], description);
+    }
+  });
+}
+
 const acquisitionRoles = [
-  ['agent-instructions.yml', 'accepted-policy'], ['agent-instructions.yml', 'candidate-tests'],
+  ['agent-instructions.yml', 'accepted-policy'], ['agent-instructions.yml', 'candidate-powershell'],
+  ['agent-instructions.yml', 'candidate-node'],
   ['build.yml', 'generator_windows_51', 'win32'], ['build.yml', 'generator_windows_7', 'win32'],
   ['build.yml', 'generator_linux_7'], ['build.yml', artifactVerifier],
   ['markdownlint.yml', 'policy'], ['markdownlint.yml', 'markdownlint'],
@@ -1048,7 +1163,7 @@ ConvertTo-Json -InputObject $results -Compress
 
 for (const [file, job, stepId] of [
   ['markdownlint.yml', 'policy', 'validate'], ['markdownlint.yml', 'markdownlint', 'audit'],
-  ['agent-instructions.yml', 'accepted-policy', 'validate'], ['agent-instructions.yml', 'candidate-tests', 'test'],
+  ['agent-instructions.yml', 'accepted-policy', 'validate'], ['agent-instructions.yml', 'candidate-node', 'suite'],
 ]) {
   test(`FQ37 direct workflow Node caller clears inherited startup options: ${file}/${job}`, { skip: !linux, timeout: 90000 }, t => {
     const sanitation = 'Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue -Confirm:$false -WhatIf:$false';

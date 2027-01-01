@@ -107,12 +107,15 @@ jobs:
           } elseif ($objResult.classification -ceq 'maintenance_required') {
               Write-Output 'MAINTENANCE_REQUIRED: candidate tests, scoped owner authority and fresh independent review are required before merge. This is not ordinary policy admission.'
           } else { throw 'Unknown maintenance classification.' }
-  candidate-tests:
-    name: Test proposed instruction and workflow behavior
+  candidate-powershell:
+    name: Run PowerShell candidate tests
     if: github.event_name != 'pull_request_target' && (github.event_name != 'push' || github.event.deleted != true)
     runs-on: ubuntu-24.04
     timeout-minutes: 59
     permissions: {}
+    outputs:
+      revision: ${{ steps.suite.outputs.revision }}
+      completion: ${{ steps.suite.outputs.completion }}
     steps:
       - name: Acquire the exact revision without credentials
         id: acquire
@@ -165,8 +168,8 @@ jobs:
         shell: pwsh
         run: |
           ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -WorkflowDependencies -InstructionDependencies
-      - name: Test proposed behavior without publication authority
-        id: test
+      - name: Run PowerShell self-tests and push transition checks
+        id: suite
         timeout-minutes: 45
         env:
           EXPECTED_PUSH_BASE: ${{ github.event.before }}
@@ -176,6 +179,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
+          $strRevision = & /usr/bin/git --no-replace-objects rev-parse --verify 'HEAD^{commit}'
+          if ($LASTEXITCODE -ne 0 -or $strRevision -cnotmatch '\A[0-9a-f]{40}\z' -or
+              $strRevision -cne $env:GITHUB_SHA) { throw 'Candidate checkout must match the event revision.' }
           ./.github/workflows/Test-AgentInstructions.ps1 -SelfTest
           if (-not $?) { throw 'Proposed snapshot checks failed.' }
           if ($env:GITHUB_EVENT_NAME -ceq 'push') {
@@ -213,6 +219,120 @@ jobs:
                   }
               }
           }
+          $strHead = & /usr/bin/git --no-replace-objects rev-parse --verify 'HEAD^{commit}'
+          if ($LASTEXITCODE -ne 0 -or $strHead -cne $strRevision) { throw 'Candidate checkout changed during testing.' }
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "revision=$strRevision`ncompletion=powershell`n")
+  candidate-node:
+    name: Run Node candidate tests
+    if: github.event_name != 'pull_request_target' && (github.event_name != 'push' || github.event.deleted != true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 59
+    permissions: {}
+    outputs:
+      revision: ${{ steps.suite.outputs.revision }}
+      completion: ${{ steps.suite.outputs.completion }}
+    steps:
+      - name: Acquire the exact revision without credentials
+        id: acquire
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $strRepository = $env:GITHUB_REPOSITORY
+          if (-not [string]::Equals($env:GITHUB_SERVER_URL, 'https://github.com', [StringComparison]::Ordinal) -or
+              $strRepository -cnotmatch '\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}\z)[A-Za-z0-9_.-]{1,100}\z' -or
+              $strRepository.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
+              throw 'Unexpected acquisition repository.'
+          }
+          if ($env:GITHUB_TOKEN -or $env:GH_TOKEN -or $env:ACTIONS_RUNTIME_TOKEN -or
+              $env:GIT_CONFIG_COUNT -or $env:GIT_CONFIG_PARAMETERS) {
+              throw 'Unexpected credentials or external Git configuration.'
+          }
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = '/dev/null'
+          $env:GIT_TERMINAL_PROMPT = '0'
+          $env:GIT_NO_REPLACE_OBJECTS = '1'
+          $strRevision = $env:GITHUB_SHA
+          if ($strRevision -cnotmatch '^[0-9a-f]{40}$') { throw 'A full commit hash is required.' }
+          if (@([IO.Directory]::EnumerateFileSystemEntries($PWD.Path)).Count -ne 0) {
+              throw 'The acquisition workspace must be empty.'
+          }
+          & /usr/bin/git -c core.hooksPath=/dev/null init --quiet .
+          if ($LASTEXITCODE -ne 0) { throw 'git init failed.' }
+          & /usr/bin/git remote add origin "https://github.com/$strRepository"
+          if ($LASTEXITCODE -ne 0) { throw 'git remote add failed.' }
+          for ($intAttempt = 1; $intAttempt -le 3; $intAttempt++) {
+              & /usr/bin/git -c credential.helper= -c http.extraheader= -c core.hooksPath=/dev/null fetch --depth 1 --no-tags --no-recurse-submodules origin $strRevision
+              if ($LASTEXITCODE -eq 0) { break }
+              if ($intAttempt -eq 3) { throw 'Exact revision fetch failed after three attempts.' }
+              Start-Sleep -Seconds 2
+          }
+          $strFetched = & /usr/bin/git rev-parse --verify 'FETCH_HEAD^{commit}'
+          if ($LASTEXITCODE -ne 0 -or $strFetched -cne $strRevision) { throw 'Fetched commit mismatch.' }
+          & /usr/bin/git -c core.hooksPath=/dev/null checkout --quiet --detach $strRevision
+          if ($LASTEXITCODE -ne 0) { throw 'Exact checkout failed.' }
+          $strHead = & /usr/bin/git rev-parse --verify 'HEAD^{commit}'
+          if ($LASTEXITCODE -ne 0 -or $strHead -cne $strRevision) { throw 'Checked-out commit mismatch.' }
+      - name: Verify checkout credentials
+        id: verify-checkout-credentials
+        shell: pwsh
+        run: |
+          ./.github/workflows/Test-CheckoutCredentials.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY
+      - name: Install locked test dependencies
+        id: initialize-toolchain
+        shell: pwsh
+        run: |
+          ./.github/workflows/Initialize-CiToolchain.ps1 -ExpectedRepository $env:GITHUB_REPOSITORY -WorkflowDependencies -InstructionDependencies
+      - name: Run all Node workflow tests
+        id: suite
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $strRevision = & /usr/bin/git --no-replace-objects rev-parse --verify 'HEAD^{commit}'
+          if ($LASTEXITCODE -ne 0 -or $strRevision -cnotmatch '\A[0-9a-f]{40}\z' -or
+              $strRevision -cne $env:GITHUB_SHA) { throw 'Candidate checkout must match the event revision.' }
           Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue -Confirm:$false -WhatIf:$false
           & node --test .github/workflows/Classify-InstructionMaintenance.test.mjs .github/workflows/Validate-WorkflowPolicy.test.mjs .github/workflows/Test-CiHelpers.test.mjs .github/workflows/NpmTools.test.mjs .github/workflows/Check-NpmAudit.test.mjs .github/workflows/Test-LocalValidation.test.mjs .github/workflows/lint-markdown.test.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Workflow behavior tests failed.' }
+          $strHead = & /usr/bin/git --no-replace-objects rev-parse --verify 'HEAD^{commit}'
+          if ($LASTEXITCODE -ne 0 -or $strHead -cne $strRevision) { throw 'Candidate checkout changed during testing.' }
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "revision=$strRevision`ncompletion=node`n")
+  candidate-tests:
+    name: Test proposed instruction and workflow behavior
+    if: always() && (github.event_name != 'pull_request_target' && (github.event_name != 'push' || github.event.deleted != true))
+    needs:
+      - candidate-powershell
+      - candidate-node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require both suites at the event revision
+        id: verify-suites
+        shell: bash
+        env:
+          LC_ALL: C
+          POWERSHELL_RESULT: ${{ needs.candidate-powershell.result }}
+          POWERSHELL_REVISION: ${{ needs.candidate-powershell.outputs.revision }}
+          POWERSHELL_COMPLETION: ${{ needs.candidate-powershell.outputs.completion }}
+          NODE_RESULT: ${{ needs.candidate-node.result }}
+          NODE_REVISION: ${{ needs.candidate-node.outputs.revision }}
+          NODE_COMPLETION: ${{ needs.candidate-node.outputs.completion }}
+        run: |
+          set -euo pipefail
+          if [[ "$POWERSHELL_RESULT" != success || "$NODE_RESULT" != success ]]; then
+            echo 'Both candidate suites must succeed.'
+            exit 1
+          fi
+          if [[ "$POWERSHELL_COMPLETION" != powershell || "$NODE_COMPLETION" != node ]]; then
+            echo 'Both candidate suites must report completion.'
+            exit 1
+          fi
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$GITHUB_SHA" == 0000000000000000000000000000000000000000 ||
+                "$POWERSHELL_REVISION" != "$GITHUB_SHA" || "$NODE_REVISION" != "$GITHUB_SHA" ]]; then
+            echo 'Both candidate suites must complete at the exact event revision.'
+            exit 1
+          fi
+          printf 'Both candidate suites passed at %s.\n' "$GITHUB_SHA"
