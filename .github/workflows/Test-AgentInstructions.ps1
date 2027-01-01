@@ -1,9 +1,24 @@
 # .SYNOPSIS
 # Validates governed agent instructions and optional authenticated Git ranges.
 #
+# .DESCRIPTION
+# Local self-tests may use AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION to compare
+# changed document metadata with an exact PR-base commit. The commit must be a
+# full lowercase commit SHA that is an ancestor of the checked-out local branch.
+# The override is rejected on detached HEAD, in CI, and outside local SelfTest.
+#
+# .PARAMETER SelfTest
+# Runs the repository's mutation and integration self-tests after ordinary
+# local validation. Omit both revision arguments when using SelfTest.
+#
 # .PARAMETER RequireStagedInputMatch
-# Requires staged validator inputs to match the worktree content being checked.
-# Applies only to local validation, including SelfTest; cannot combine revision modes.
+# Requires the local classification manifest and selected inputs to match the
+# captured staged tree. With SelfTest, also checks all admitted setup and
+# governance inputs and both verifier scripts. Main must match its executing
+# source and SelfTest uses the current companion contract for captured inputs.
+# Without SelfTest, unchanged
+# inputs other than the classification manifest retain their ordinary reader.
+# This switch is local only and cannot combine with revision modes.
 #
 # .PARAMETER MetadataClassificationOnly
 # Validates bounded classification data against exact accepted B/H endpoints.
@@ -21,9 +36,79 @@
 # Requires distinct nonzero endpoints and checkout H. This is not accepted
 # policy, owner, merge or finalization authority. Cannot combine other modes.
 #
+# .PARAMETER InputRevision
+# A full lowercase commit hash. By itself this reads committed input without
+# a separate published baseline. With PublishedBaselineRevision it selects H
+# for the requested paired-endpoint mode. An explicitly bound empty value is invalid.
+#
+# .PARAMETER PublishedBaselineRevision
+# The exact full lowercase commit hash for accepted baseline B in endpoint modes.
+# Omit this parameter outside endpoint mode. An explicitly bound empty value is invalid.
+#
+# .EXAMPLE
+# $env:AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION = $strPullRequestBaseRevision
+# & .\.github\workflows\Test-AgentInstructions.ps1 -SelfTest
+#
+# # Output: local validation status and self-test results; failures terminate.
+# # Checks metadata against the exact PR base. Clear the process variable after validation.
+#
+# .EXAMPLE
+# & .\.github\workflows\Test-AgentInstructions.ps1 -InputRevision $strCandidateRevision
+#
+# # Reads the exact commit and reports the content contract and limited
+# # finalization status. There is no B/H comparison or historical date check.
+#
+# .EXAMPLE
+# $hashtableEndpointArguments = @{
+#     InputRevision = $strCandidateRevision
+#     PublishedBaselineRevision = $strBaseRevision
+# }
+# & .\.github\workflows\Test-AgentInstructions.ps1 -MetadataClassificationOnly @hashtableEndpointArguments
+#
+# # Output: Metadata classification data validated with the B/H commit identities.
+# # Validates classification data while checked out at accepted baseline B.
+#
+# .EXAMPLE
+# & .\.github\workflows\Test-AgentInstructions.ps1 -FinalizeMetadataNow @hashtableEndpointArguments
+#
+# # On success, reports the author finalization UTC date and B/H identities.
+#
+# .EXAMPLE
+# & .\.github\workflows\Test-AgentInstructions.ps1 @hashtableEndpointArguments
+#
+# # On accepted checkout B, reports the content contract and that this invocation
+# # did not verify the historical finalization date. It includes the B/H pair.
+#
+# .EXAMPLE
+# & .\.github\workflows\Test-AgentInstructions.ps1 -ProposedPolicy @hashtableEndpointArguments
+#
+# # On candidate checkout H, reports PROPOSED_POLICY_TRANSITION and its B/H pair
+# # before evaluating the content. The notice can precede a terminating failure.
+# # Success reports the content, date status, and proposed-policy checks.
+# # These diagnostics convey no accepted-policy, owner, or merge authority.
+#
+# .INPUTS
+# None. This script does not accept pipeline input.
+#
+# .OUTPUTS
+# [string] Successful local validation reports the content contract and the
+# status of local date checks. SelfTest then reports mutation-test success
+# when its checks finish. Content and date notices can precede a SelfTest
+# failure. Revision-only validation reports the content contract and the
+# committed-input date notice without a B/H pair. Classification-only reports
+# the validated B/H pair.
+# A successful ordinary paired-endpoint check reports the content contract
+# and states that it did not verify the finalization date, with the B/H pair.
+# Author finalization reports the content contract, checked UTC date, and B/H.
+# ProposedPolicy emits PROPOSED_POLICY_TRANSITION with B/H before content
+# checks, including when a later check fails. Success reports the content
+# contract, unverified finalization date, and proposed-policy checks for B/H.
+# Validation failures are terminating errors.
+#
 # .NOTES
 # Positional parameters are not supported.
-# Version: 1.25.20261015.0
+#
+# Version: 2.0.20261231.0
 
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
@@ -39,12 +124,194 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$arrValidatorGitEnvironmentNames = @(
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_COMMON_DIR',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_NAMESPACE',
+    'GIT_GRAFT_FILE',
+    'GIT_TEMPLATE_DIR',
+    'GIT_SHALLOW_FILE',
+    'GIT_CONFIG',
+    'GIT_CONFIG_COUNT',
+    'GIT_CONFIG_PARAMETERS',
+    'GIT_CONFIG_GLOBAL',
+    'GIT_CONFIG_SYSTEM',
+    'GIT_CONFIG_NOSYSTEM'
+)
+$arrValidatorGitEnvironmentNames = [string[]]$arrValidatorGitEnvironmentNames
+
+function Get-ProcessEnvironmentVariableEntry {
+    # .SYNOPSIS
+    # Finds process environment entries by ordinal case-insensitive name.
+    #
+    # .DESCRIPTION
+    # Enumerates dictionary entries directly so an environment variable named
+    # Keys cannot shadow the dictionary member used to enumerate its entries.
+    #
+    # .PARAMETER EnvironmentDictionary
+    # The process environment dictionary or an isolated test dictionary.
+    #
+    # .PARAMETER Name
+    # The environment variable name to match without regard to case.
+    #
+    # .EXAMPLE
+    # Get-ProcessEnvironmentVariableEntry -EnvironmentDictionary $objEnvironment -Name 'CI'
+    #
+    # # Returns every matching entry with its original name and value.
+    #
+    # .EXAMPLE
+    # $arrCIEntries = @(Get-ProcessEnvironmentVariableEntry `
+    #     -EnvironmentDictionary $objEnvironment -Name 'CI')
+    #
+    # # With no match, the function emits nothing and the caller captures an empty array.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # Zero or more [pscustomobject] results in dictionary enumeration order.
+    # Name is the original [string] key. Value is a [string] or null.
+    # No match emits nothing. A matching nonstring, non-null value throws.
+    # Any earlier matches were already emitted in dictionary enumeration order.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [Collections.IDictionary] $EnvironmentDictionary,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $Name
+    )
+
+    foreach ($objEnvironmentEntry in $EnvironmentDictionary.GetEnumerator()) {
+        $strEnvironmentName = [string]$objEnvironmentEntry.Key
+        if (-not [string]::Equals(
+                $strEnvironmentName,
+                $Name,
+                [StringComparison]::OrdinalIgnoreCase
+            )) {
+            continue
+        }
+        $objEnvironmentValue = $objEnvironmentEntry.Value
+        if ($null -ne $objEnvironmentValue -and $objEnvironmentValue -isnot [string]) {
+            throw [IO.InvalidDataException]::new(
+                'A process environment entry has a value that is not a string or null.')
+        }
+        [pscustomobject]@{
+            Name = $strEnvironmentName
+            Value = $objEnvironmentValue
+        }
+    }
+}
+
+function Get-ValidatorGitEnvironmentVariable {
+    # .SYNOPSIS
+    # Lists active Git environment variables that can alter validation.
+    #
+    # .DESCRIPTION
+    # Finds present repository, index, storage, configuration, template, shallow,
+    # graft and trace settings without returning their values. It permits only
+    # the exact no-system/no-global-config pair used by Linux CI.
+    #
+    # .PARAMETER KnownVariableName
+    # The Git environment variable names to check without regard to case.
+    #
+    # .PARAMETER LinuxHost
+    # Whether the validator is running on Linux and can accept its CI no-config pair.
+    #
+    # .EXAMPLE
+    # Get-ValidatorGitEnvironmentVariable -KnownVariableName $arrKnownGitNames -LinuxHost:$IsLinux
+    #
+    # # Returns active Git variables that could alter repository validation.
+    #
+    # .EXAMPLE
+    # $arrActiveGitNames = @(
+    #     Get-ValidatorGitEnvironmentVariable -KnownVariableName $arrKnownGitNames -LinuxHost:$IsLinux
+    # )
+    #
+    # # Returns names only and does not expose the variable values.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] Each active Git environment variable name.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261223.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]] $KnownVariableName,
+
+        [Parameter()][switch] $LinuxHost
+    )
+
+    $setKnownVariableNames = [Collections.Generic.HashSet[string]]::new(
+        [StringComparer]::OrdinalIgnoreCase)
+    foreach ($strKnownVariableName in $KnownVariableName) {
+        [void]($setKnownVariableNames.Add($strKnownVariableName))
+    }
+    $setPresentVariableNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $boolAllowLinuxNoConfigurationPair = $LinuxHost -and
+        [string]::Equals(
+            [Environment]::GetEnvironmentVariable('GIT_CONFIG_GLOBAL', 'Process'),
+            '/dev/null',
+            [StringComparison]::Ordinal
+        ) -and
+        [string]::Equals(
+            [Environment]::GetEnvironmentVariable('GIT_CONFIG_NOSYSTEM', 'Process'),
+            '1',
+            [StringComparison]::Ordinal
+        )
+    $objProcessEnvironment = [Environment]::GetEnvironmentVariables('Process')
+    foreach ($objEnvironmentEntry in $objProcessEnvironment.GetEnumerator()) {
+        $strEnvironmentName = [string]$objEnvironmentEntry.Key
+        if (($setKnownVariableNames.Contains($strEnvironmentName) -or
+                $strEnvironmentName.StartsWith('GIT_TRACE', [StringComparison]::OrdinalIgnoreCase)) -and
+            $null -ne $objEnvironmentEntry.Value -and
+            $setPresentVariableNames.Add($strEnvironmentName)) {
+            if ($boolAllowLinuxNoConfigurationPair -and
+                ([string]::Equals($strEnvironmentName, 'GIT_CONFIG_GLOBAL', [StringComparison]::Ordinal) -or
+                    [string]::Equals($strEnvironmentName, 'GIT_CONFIG_NOSYSTEM', [StringComparison]::Ordinal))) {
+                continue
+            }
+            Write-Output $strEnvironmentName
+        }
+    }
+}
+
+$arrPresentValidatorGitEnvironmentNames = @(
+    Get-ValidatorGitEnvironmentVariable -KnownVariableName $arrValidatorGitEnvironmentNames -LinuxHost:$IsLinux
+)
+if ($arrPresentValidatorGitEnvironmentNames.Count -gt 0) {
+    throw (
+        'Validator requires unset Git repository, storage, graft, configuration and trace variables: ' +
+        ($arrPresentValidatorGitEnvironmentNames -join ', ')
+    )
+}
 $intAgentsMaximumInputBytes = 32768
 $intClaudeMaximumInputBytes = 131072
 $intCodexConfigMaximumInputBytes = 65536
-$intGitIgnoreMaximumInputBytes = 65536
 $intDocsInstructionsMaximumInputBytes = 131072
 $intInstructionDocumentMaximumInputBytes = 131072
+$intReaderSkillRatingScaleMaximumInputBytes = 196608
 $intStyleGuideRationaleMaximumInputBytes = 196608
 $intStyleGuideMaximumInputBytes = 524288
 $intGitPathListMaximumBytes = 1048576
@@ -59,9 +326,12 @@ $hashtableRuntimeContext = @{
     PythonCommandContext = $null
     PythonResolutionKey = ''
     NodeApplicationContext = $null
+    LinuxPlatform = $IsLinux
+    ValidatorGitEnvironmentVariableNames = $arrValidatorGitEnvironmentNames
 }
 $script:objValidationUtcNow = [DateTimeOffset]::UtcNow
-$script:strMaximumMetadataUtcDate = $script:objValidationUtcNow.ToString('yyyy-MM-dd')
+$script:strMaximumMetadataUtcDate = $script:objValidationUtcNow.ToString(
+    'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
 $script:objMaximumCommitUtcTimestamp = $script:objValidationUtcNow.AddMinutes(5)
 $script:arrCheckoutAttributePaths = @(
     '.gitattributes',
@@ -236,7 +506,8 @@ function ConvertFrom-ParserJsonContext {
     #
     # .DESCRIPTION
     # Preserves JSON types for the caller's existing exact shape checks.
-    # Rejects nonobject roots, ambiguous properties and excessive input.
+    # Reports invalid JSON syntax with a JsonException cause. Known invalid
+    # Unicode, shapes, values, and sizes produce InvalidDataException.
     #
     # .PARAMETER Content
     # The exact successful parser output.
@@ -253,17 +524,26 @@ function ConvertFrom-ParserJsonContext {
     #
     # # Preserves value as the original string.
     #
+    # .EXAMPLE
+    # ConvertFrom-ParserJsonContext -Content '{"required":true}' -MaximumBytes 4096
+    #
+    # # Returns an object with one Boolean property named required.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
     # [System.Management.Automation.PSCustomObject] Decoded JSON object.
+    # Syntax rejection has a JsonException cause. Known invalid Unicode, shape,
+    # values, or size produce InvalidDataException without partial output.
+    # An operational failure such as native decoder compilation or invocation
+    # propagates as an error from that operation.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 2.0.20261230.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -273,7 +553,7 @@ function ConvertFrom-ParserJsonContext {
     )
 
     if ([Text.Encoding]::UTF8.GetByteCount($Content) -gt $MaximumBytes) {
-        throw 'The parser returned oversized JSON context.'
+        throw [IO.InvalidDataException]::new('The parser returned oversized JSON context.')
     }
     $objOptions = [System.Text.Json.JsonDocumentOptions]@{
         AllowTrailingCommas = $false
@@ -285,16 +565,24 @@ function ConvertFrom-ParserJsonContext {
 
         switch ($Element.ValueKind) {
             ([System.Text.Json.JsonValueKind]::Object) {
-                $hashtableProperties = [ordered]@{}
+                $objProperties = [Collections.Specialized.OrderedDictionary]::new(
+                    [StringComparer]::OrdinalIgnoreCase)
                 foreach ($objProperty in $Element.EnumerateObject()) {
-                    if ([string]::IsNullOrEmpty($objProperty.Name) -or
-                        $hashtableProperties.Contains($objProperty.Name)) {
-                        throw 'The parser returned ambiguous JSON properties.'
+                    try {
+                        $strPropertyName = $objProperty.get_Name()
+                    } catch [ObjectDisposedException] {
+                        throw
+                    } catch [InvalidOperationException] {
+                        throw [IO.InvalidDataException]::new('The parser returned invalid JSON Unicode.', $_.Exception)
                     }
-                    $hashtableProperties[$objProperty.Name] =
+                    if ([string]::IsNullOrEmpty($strPropertyName) -or
+                        $objProperties.Contains($strPropertyName)) {
+                        throw [IO.InvalidDataException]::new('The parser returned ambiguous JSON properties.')
+                    }
+                    $objProperties[$strPropertyName] =
                         & $scriptBlockDecode -Element $objProperty.Value
                 }
-                return [pscustomobject]$hashtableProperties
+                return [pscustomobject]$objProperties
             }
             ([System.Text.Json.JsonValueKind]::Array) {
                 $listValues = [Collections.Generic.List[object]]::new()
@@ -303,27 +591,45 @@ function ConvertFrom-ParserJsonContext {
                 }
                 return ,$listValues.ToArray()
             }
-            ([System.Text.Json.JsonValueKind]::String) { return $Element.GetString() }
+            ([System.Text.Json.JsonValueKind]::String) {
+                try {
+                    return $Element.GetString()
+                } catch [ObjectDisposedException] {
+                    throw
+                } catch [InvalidOperationException] {
+                    throw [IO.InvalidDataException]::new('The parser returned invalid JSON Unicode.', $_.Exception)
+                }
+            }
             ([System.Text.Json.JsonValueKind]::Number) {
                 $intValue = [int64]0
-                if ($Element.TryGetInt64([ref]$intValue)) { return $intValue }
-                $doubleValue = $Element.GetDouble()
-                if ([double]::IsNaN($doubleValue) -or [double]::IsInfinity($doubleValue)) {
-                    throw 'The parser returned an unsupported JSON number.'
+                if ($Element.TryGetInt64([ref]$intValue)) {
+                    return $intValue
                 }
-                return $doubleValue
+                $dblValue = $Element.GetDouble()
+                if ([double]::IsNaN($dblValue) -or [double]::IsInfinity($dblValue)) {
+                    throw [IO.InvalidDataException]::new('The parser returned an unsupported JSON number.')
+                }
+                return $dblValue
             }
-            ([System.Text.Json.JsonValueKind]::True) { return $true }
-            ([System.Text.Json.JsonValueKind]::False) { return $false }
-            ([System.Text.Json.JsonValueKind]::Null) { return $null }
-            default { throw 'The parser returned an unsupported JSON type.' }
+            ([System.Text.Json.JsonValueKind]::True) {
+                return $true
+            }
+            ([System.Text.Json.JsonValueKind]::False) {
+                return $false
+            }
+            ([System.Text.Json.JsonValueKind]::Null) {
+                return $null
+            }
+            default {
+                throw [IO.InvalidDataException]::new('The parser returned an unsupported JSON type.')
+            }
         }
     }
     $objDocument = $null
     try {
         $objDocument = [System.Text.Json.JsonDocument]::Parse($Content, $objOptions)
         if ($objDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
-            throw 'The parser JSON context root must be an object.'
+            throw [IO.InvalidDataException]::new('The parser JSON context root must be an object.')
         }
         if ($UseNativeStructuralConversion) {
             # Only code is retained by the process. Every graph belongs to this call.
@@ -357,7 +663,13 @@ namespace StyleGuide.AgentJson {
                     var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     var result = new PSObject();
                     foreach (JsonProperty property in element.EnumerateObject()) {
-                        string name = property.Name;
+                        string name;
+                        try {
+                            name = property.Name;
+                        } catch (InvalidOperationException error) when (!(error is ObjectDisposedException)) {
+                            kind = 5;
+                            return null;
+                        }
                         if (String.IsNullOrEmpty(name) || !names.Add(name)) {
                             kind = 2;
                             return null;
@@ -387,7 +699,12 @@ namespace StyleGuide.AgentJson {
                     }
                     return values;
                 case JsonValueKind.String:
-                    return element.GetString();
+                    try {
+                        return element.GetString();
+                    } catch (InvalidOperationException error) when (!(error is ObjectDisposedException)) {
+                        kind = 5;
+                        return null;
+                    }
                 case JsonValueKind.Number:
                     long integer;
                     if (element.TryGetInt64(out integer)) { return integer; }
@@ -438,7 +755,10 @@ namespace StyleGuide.AgentJson {
             if (-not $objNativeType.IsPublic -or -not $objNativeType.IsAbstract -or
                 -not $objNativeType.IsSealed -or $null -eq $objIdentityField -or
                 -not $objIdentityField.IsLiteral -or $objIdentityField.FieldType -ne [string] -or
-                $objIdentityField.GetRawConstantValue() -cne $strSourceIdentity -or
+                -not [string]::Equals(
+                    $objIdentityField.GetRawConstantValue(), $strSourceIdentity,
+                    [StringComparison]::Ordinal
+                ) -or
                 $null -eq $objResultType -or $null -eq $objDecodeMethod -or
                 -not $objDecodeMethod.IsStatic -or
                 -not [object]::ReferenceEquals($objDecodeMethod.DeclaringType, $objNativeType) -or
@@ -448,17 +768,34 @@ namespace StyleGuide.AgentJson {
             }
             $objNativeResult = $objDecodeMethod.Invoke($null, [object[]]@($objDocument.RootElement))
             switch ($objNativeResult.Kind) {
-                0 { return $objNativeResult.Value }
-                1 { break }
-                2 { throw 'The parser returned ambiguous JSON properties.' }
-                3 { throw 'The parser returned an unsupported JSON number.' }
-                4 { throw 'The parser returned an unsupported JSON type.' }
-                default { throw 'The structural JSON converter returned an invalid result.' }
+                0 {
+                    return $objNativeResult.Value
+                }
+                1 {
+                    break
+                }
+                2 {
+                    throw [IO.InvalidDataException]::new('The parser returned ambiguous JSON properties.')
+                }
+                3 {
+                    throw [IO.InvalidDataException]::new('The parser returned an unsupported JSON number.')
+                }
+                4 {
+                    throw [IO.InvalidDataException]::new('The parser returned an unsupported JSON type.')
+                }
+                5 {
+                    throw [IO.InvalidDataException]::new('The parser returned invalid JSON Unicode.')
+                }
+                default {
+                    throw 'The structural JSON converter returned an invalid result.'
+                }
             }
         }
         return & $scriptBlockDecode -Element $objDocument.RootElement
     } finally {
-        if ($null -ne $objDocument) { $objDocument.Dispose() }
+        if ($null -ne $objDocument) {
+            $objDocument.Dispose()
+        }
     }
 }
 
@@ -517,11 +854,15 @@ function Read-AgentSetupInputContent {
     # Reads the complete setup closure through the existing safe readers.
     #
     # .DESCRIPTION
-    # Selects local or immutable revision inputs and checks each staged local read.
-    # Required inputs cannot be omitted. Only the dedicated review workflow can
-    # be absent from both the selected Git input and local filesystem. Removing
-    # it from a committed tree restores the required shared setup fallback.
-    # Read, metadata and access failures are never treated as optional absence.
+    # Reads local or immutable revision inputs from the selected Git state.
+    # Every required input needs one regular mode-100644 Git entry. Only the
+    # dedicated review workflow can be absent. For a local ordinary read, a
+    # missing optional file requires native absence under verified parents.
+    # A present optional worktree file without a regular index entry throws.
+    # Full staged mode can omit an optional file absent from its staged tree.
+    # A named staged-change selection still rejects a selected path with no entry.
+    # For a local read, any non-null selection takes precedence over the full
+    # match switch. Unselected paths use ordinary local reads.
     #
     # .PARAMETER RepositoryRootPath
     # The actual repository root.
@@ -529,63 +870,150 @@ function Read-AgentSetupInputContent {
     # .PARAMETER Revision
     # The exact input revision, or an empty string for local inputs.
     #
-    # .PARAMETER StagedInputPaths
-    # The exact ACMR path set, empty when staged matching is not selected.
+    # .PARAMETER RequireStagedInputMatch
+    # Requires all local setup inputs to match the staged tree when
+    # StagedInputPath is null. Optional inputs without a staged member are
+    # omitted in that full mode. An intent-to-add record or an untracked
+    # worktree file does not establish staged membership. A non-null selection
+    # takes precedence over this switch.
+    #
+    # .PARAMETER StagedEntry
+    # The optional exact staged path/mode/object map from the parent validator.
+    # It can still govern entry membership for an unselected setup input.
+    #
+    # .PARAMETER StagedInputPath
+    # The exact staged changed paths selected by the parent validator. Any
+    # non-null selection, including an empty set, takes precedence over
+    # RequireStagedInputMatch. Only selected paths use staged-content matching.
+    # The historical StagedInputPaths parameter name also selects this behavior.
     #
     # .EXAMPLE
-    # Read-AgentSetupInputContent -RepositoryRootPath $strRoot -Revision '' -StagedInputPaths $setPaths
+    # $hashtableSetup = Read-AgentSetupInputContent -RepositoryRootPath $strRoot `
+    #     -Revision '' -RequireStagedInputMatch
+    # $hashtableSetup.ContainsKey('.github/workflows/copilot-code-review.yml')
     #
-    # # Reads all required setup inputs with the matching byte bounds.
+    # # The hashtable contains the required staged text. When the optional
+    # # workflow exists only as an untracked file, ContainsKey returns False.
+    #
+    # .EXAMPLE
+    # $hashtableBaseSetup = Read-AgentSetupInputContent -RepositoryRootPath $strRoot -Revision $strBase
+    # $hashtableBaseSetup['package.json']
+    #
+    # # The hashtable contains the exact required setup text from the commit.
+    # # This lookup returns the package manifest as a string. A present
+    # # optional workflow adds a key, including when its text is empty.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [hashtable] Setup text indexed by repository-relative path.
+    # [hashtable] Setup text indexed by repository-relative path. An absent
+    # optional workflow contributes no key. Required and present optional text
+    # values are strings, including empty text where admitted. Read failures throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 2.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)][string] $RepositoryRootPath,
         [Parameter(Mandatory)][AllowEmptyString()][string] $Revision,
-        [Parameter(Mandatory)][AllowEmptyCollection()]
-        [Collections.Generic.HashSet[string]] $StagedInputPaths
+        [Parameter()][switch] $RequireStagedInputMatch,
+        [Parameter()][AllowNull()][AllowEmptyCollection()]
+        [Collections.Generic.SortedDictionary[string, pscustomobject]] $StagedEntry,
+        [Parameter()][Alias('StagedInputPaths')][AllowNull()][AllowEmptyCollection()]
+        [Collections.Generic.HashSet[string]] $StagedInputPath
     )
     $hashtableContent = @{}
-    foreach ($objSpec in @(Get-AgentSetupInputSpec)) {
-        if ($objSpec.Optional) {
+    foreach ($objSpecification in @(Get-AgentSetupInputSpec)) {
+        $boolMatchStagedInput = if ($null -eq $StagedInputPath) {
+            $RequireStagedInputMatch
+        } else {
+            $StagedInputPath.Contains($objSpecification.Path)
+        }
+        $strInputPath = Get-WindowsSafeRepositoryPath `
+            -RepositoryRootPath $RepositoryRootPath `
+            -RepositoryRelativePath $objSpecification.Path
+        if ($objSpecification.Optional) {
             $strOptionalBlob = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
-                -RepositoryRelativePath $objSpec.Path -Revision $Revision -AllowMissing
+                -RepositoryRelativePath $objSpecification.Path -Revision $Revision -AllowMissing `
+                -RequireStagedTreeMembership:($boolMatchStagedInput -or $null -ne $StagedEntry) -StagedEntry $StagedEntry
             if ([string]::IsNullOrEmpty($strOptionalBlob)) {
-                if (-not [string]::IsNullOrEmpty($Revision)) { continue }
-                if ($StagedInputPaths.Contains($objSpec.Path)) {
-                    throw 'Staged optional setup input is absent from the Git index.'
+                if (-not [string]::IsNullOrEmpty($Revision)) {
+                    continue
+                }
+                if ($boolMatchStagedInput) {
+                    if ($null -ne $StagedInputPath) {
+                        throw 'Staged optional setup input is absent from the Git index.'
+                    }
+                    continue
+                }
+                $arrPathComponents = $objSpecification.Path.Split('/')
+                $intParentCount = $arrPathComponents.Count - 1
+                if ($intParentCount -lt 1) {
+                    throw 'The optional setup path requires a repository-relative parent directory.'
+                }
+                $hashtableOptionalParents = @{
+                    RepositoryRootPath = $RepositoryRootPath
+                    Components = $arrPathComponents[0 .. ($intParentCount - 1)]
+                    DisplayName = $objSpecification.Path
+                }
+                $arrParentBefore = @(Get-RepositoryPathComponentObservation @hashtableOptionalParents)
+                if ($arrParentBefore.Count -ne $intParentCount -or
+                    @($arrParentBefore.Where({
+                                $_.Item -isnot [IO.DirectoryInfo]
+                            })).Count -ne 0) {
+                    throw 'The optional setup input requires ordinary parent directories.'
                 }
                 try {
-                    $null = Get-Item -Force -LiteralPath (Join-Path $RepositoryRootPath $objSpec.Path) `
+                    $null = Get-Item -Force -LiteralPath $strInputPath `
                         -ErrorAction Stop
                 } catch [System.Management.Automation.ItemNotFoundException] {
-                    # Only an exact missing item and an empty successful index
-                    # lookup permit omission. Present untracked items are read.
-                    continue
+                    # The provider report alone does not confirm worktree absence.
+                    $objInputProvider = $null
+                    $objInputDrive = $null
+                    $strProviderInputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+                        $strInputPath, [ref]$objInputProvider, [ref]$objInputDrive)
+                    if ($null -eq $objInputProvider -or
+                        -not [string]::Equals($objInputProvider.Name, 'FileSystem', [StringComparison]::Ordinal) -or
+                        -not [IO.Path]::IsPathFullyQualified($strProviderInputPath)) {
+                        throw 'An optional setup input requires an absolute FileSystem path.'
+                    }
+                    try {
+                        [void][IO.File]::GetAttributes($strProviderInputPath)
+                    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+                        $arrParentAfter = @(Get-RepositoryPathComponentObservation @hashtableOptionalParents)
+                        if ($arrParentAfter.Count -ne $arrParentBefore.Count) {
+                            throw 'The optional setup parent directories changed during the absence check.'
+                        }
+                        for ($intParent = 0; $intParent -lt $arrParentBefore.Count; $intParent++) {
+                            $objBefore = $arrParentBefore[$intParent]
+                            $objAfter = $arrParentAfter[$intParent]
+                            if ($objAfter.Item -isnot [IO.DirectoryInfo] -or
+                                -not [string]::Equals($objBefore.Path, $objAfter.Path, [StringComparison]::Ordinal) -or
+                                $objBefore.CreationTimeUtcTicks -ne $objAfter.CreationTimeUtcTicks) {
+                                throw 'The optional setup parent directories changed during the absence check.'
+                            }
+                        }
+                        continue
+                    }
+                    throw
                 }
             }
         }
-        $hashtableContent[$objSpec.Path] = if ([string]::IsNullOrEmpty($Revision)) {
+        $hashtableContent[$objSpecification.Path] = if ([string]::IsNullOrEmpty($Revision)) {
             ConvertFrom-StrictUtf8Data -Bytes (Read-RepositoryInputData `
-                    -Path (Join-Path $RepositoryRootPath $objSpec.Path) `
-                    -RepositoryRootPath $RepositoryRootPath -RepositoryRelativePath $objSpec.Path `
-                    -DisplayName $objSpec.Path -MaximumBytes $objSpec.MaximumBytes `
-                    -RequireIndexContentMatch:($StagedInputPaths.Contains($objSpec.Path))) `
-                -DisplayName $objSpec.Path
+                    -Path $strInputPath `
+                    -RepositoryRootPath $RepositoryRootPath -RepositoryRelativePath $objSpecification.Path `
+                    -DisplayName $objSpecification.Path -MaximumBytes $objSpecification.MaximumBytes `
+                    -RequireIndexContentMatch:$boolMatchStagedInput -StagedEntry $StagedEntry) `
+                -DisplayName $objSpecification.Path
         } else {
             Read-GitRevisionText -RepositoryRootPath $RepositoryRootPath -Revision $Revision `
-                -RepositoryRelativePath $objSpec.Path -MaximumBytes $objSpec.MaximumBytes -RequireRegularFile
+                -RepositoryRelativePath $objSpecification.Path -MaximumBytes $objSpecification.MaximumBytes -RequireRegularFile
         }
     }
     return $hashtableContent
@@ -597,6 +1025,7 @@ function Get-AgentSetupPackageFailure {
     #
     # .DESCRIPTION
     # Uses the strict JSON decoder and exact string properties, without coercion.
+    # Reports invalid JSON input. Other decoder errors terminate validation.
     #
     # .PARAMETER Content
     # The safely read setup content map.
@@ -605,6 +1034,11 @@ function Get-AgentSetupPackageFailure {
     # Get-AgentSetupPackageFailure -Content $hashtableSetup
     #
     # # Emits failures for changed package commands or root lint dependencies.
+    #
+    # .EXAMPLE
+    # @(Get-AgentSetupPackageFailure -Content $hashtableValidSetup).Count
+    #
+    # # Returns 0 when both package files satisfy the setup rules.
     #
     # .INPUTS
     # None. No pipeline input.
@@ -616,23 +1050,30 @@ function Get-AgentSetupPackageFailure {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][hashtable] $Content)
     foreach ($strPath in @('package.json', '.github/workflows/package.json')) {
         try {
-            $objPackage = ConvertFrom-ParserJsonContext -Content $Content[$strPath] -MaximumBytes 16384
-        } catch {
+            $objPackage = ConvertFrom-ParserJsonContext -Content $Content[$strPath] -MaximumBytes 16384 -ErrorAction Stop
+        } catch [System.Text.Json.JsonException], [IO.InvalidDataException] {
+            Write-Debug ("Setup package decoding failed with {0}." -f $_.Exception.GetType().Name)
             Write-Output "Setup package must be strict unambiguous JSON: $strPath"
             continue
         }
-        $arrScripts = @($objPackage.PSObject.Properties | Where-Object { $_.Name -ceq 'scripts' })
+        $arrScripts = @($objPackage.PSObject.Properties | Where-Object {
+                [string]::Equals($_.Name, 'scripts', [StringComparison]::Ordinal)
+            })
         if ($arrScripts.Count -ne 1 -or $arrScripts[0].Value -isnot [pscustomobject]) {
             Write-Output "Setup package requires an exact scripts object: $strPath"
             continue
         }
-        $hashtableExpected = if ($strPath -ceq 'package.json') {
+        $hashtableExpected = if ([string]::Equals(
+                $strPath,
+                'package.json',
+                [StringComparison]::Ordinal
+            )) {
             @{
                 'bootstrap:agent-instructions' = 'node .github/workflows/NpmTools.mjs install'
                 'lint:md' = 'npm --prefix .github/workflows run lint:md'
@@ -647,20 +1088,36 @@ function Get-AgentSetupPackageFailure {
             }
         }
         foreach ($strName in $hashtableExpected.Keys) {
-            $arrProperty = @($arrScripts[0].Value.PSObject.Properties | Where-Object { $_.Name -ceq $strName })
+            $arrProperty = @($arrScripts[0].Value.PSObject.Properties | Where-Object {
+                    [string]::Equals($_.Name, $strName, [StringComparison]::Ordinal)
+                })
             if ($arrProperty.Count -ne 1 -or $arrProperty[0].Value -isnot [string] -or
-                $arrProperty[0].Value -cne $hashtableExpected[$strName]) {
+                -not [string]::Equals(
+                    $arrProperty[0].Value,
+                    $hashtableExpected[$strName],
+                    [StringComparison]::Ordinal
+                )) {
                 Write-Output "Setup package command must match the reviewed caller: $strPath scripts.$strName"
             }
         }
-        if ($strPath -ceq 'package.json') {
-            $arrDependencies = @($objPackage.PSObject.Properties | Where-Object { $_.Name -ceq 'devDependencies' })
+        if ([string]::Equals(
+                $strPath,
+                'package.json',
+                [StringComparison]::Ordinal
+            )) {
+            $arrDependencies = @($objPackage.PSObject.Properties | Where-Object {
+                    [string]::Equals($_.Name, 'devDependencies', [StringComparison]::Ordinal)
+                })
             if ($arrDependencies.Count -ne 1 -or $arrDependencies[0].Value -isnot [pscustomobject]) {
                 Write-Output 'Root package requires an exact devDependencies object.'
             } else {
                 foreach ($strForbidden in @('markdownlint', 'markdownlint-cli2')) {
                     if (@($arrDependencies[0].Value.PSObject.Properties | Where-Object {
-                                $_.Name -ieq $strForbidden
+                                [string]::Equals(
+                                    $_.Name,
+                                    $strForbidden,
+                                    [StringComparison]::OrdinalIgnoreCase
+                                )
                             }).Count -ne 0) {
                         Write-Output "Root package must not declare direct $strForbidden."
                     }
@@ -689,6 +1146,12 @@ function Get-AgentBootstrapCommandFailure {
     #
     # # Emits no output for a valid document; otherwise emits missing-command diagnostics.
     #
+    # .EXAMPLE
+    # $objEmptyProse = [pscustomobject]@{ ProseBlocks = [pscustomobject]@{ Code = [string[]]@() } }
+    # Get-AgentBootstrapCommandFailure -Name 'AGENTS.md' -MarkdownContext $objEmptyProse
+    #
+    # # Emits five diagnostics because the fixture contains no operative commands.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -699,7 +1162,7 @@ function Get-AgentBootstrapCommandFailure {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -716,7 +1179,9 @@ function Get-AgentBootstrapCommandFailure {
         'python3.12 -m pre_commit run --all-files'
     )
     foreach ($strCommand in $arrCommands) {
-        if (@($MarkdownContext.ProseBlocks.Code | Where-Object { $_ -ceq $strCommand }).Count -ne 1) {
+        if (@($MarkdownContext.ProseBlocks.Code | Where-Object {
+                [string]::Equals($_, $strCommand, [StringComparison]::Ordinal)
+            }).Count -ne 1) {
             Write-Output "$Name must contain this setup command exactly once: $strCommand"
         }
     }
@@ -737,22 +1202,42 @@ function Get-AgentPreCommitHookContext {
     # The safely read bounded pre-commit configuration.
     #
     # .EXAMPLE
-    # Get-AgentPreCommitHookContext -Content $strConfig
+    # $objContext = Get-AgentPreCommitHookContext -Content $strReviewedConfiguration
+    # $objContext | Select-Object Failure, HookBodies
     #
-    # # Returns active hook bodies or a finite-envelope failure.
+    # # An admitted configuration returns $null in Failure and a hashtable
+    # # containing one entry per admitted hook ID in HookBodies.
+    #
+    # .EXAMPLE
+    # $objContext = Get-AgentPreCommitHookContext -Content ('repos:' + [char]13)
+    # $objContext | Select-Object Failure, HookBodies
+    #
+    # # A bare carriage return returns a line-ending diagnostic in Failure and
+    # # an empty HookBodies hashtable.
+    #
+    # .EXAMPLE
+    # $strConfig = "repos:" + [char]10 + "  - repo: local" + [char]10 +
+    #     "    hooks:" + [char]10 + "      - id: check-json" + [char]10 +
+    #     "        name: check json" + [char]10 + "      - id: check-yaml"
+    # $objContext = Get-AgentPreCommitHookContext -Content $strConfig
+    #
+    # # Failure contains an envelope diagnostic. HookBodies has the earlier
+    # # check-json body, which must not be used after failure.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [pscustomobject] Failure is null for an admitted envelope, otherwise one
-    # diagnostic. HookBodies maps each unique admitted ID to its active body.
+    # [pscustomobject] Failure is $null for an admitted envelope or one
+    # diagnostic [string]. HookBodies is a [hashtable] of hook IDs and body
+    # strings collected before the return. Use the bodies only when Failure
+    # is $null. Early line-ending rejection returns an empty hashtable.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261007.0
+    # Version: 1.1.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)][string] $Content)
@@ -797,26 +1282,40 @@ function Get-AgentPreCommitHookContext {
             break
         }
         if ([string]::IsNullOrWhiteSpace($strLine)) {
-            if ($strBodyForm -ceq 'block' -or $strBodyForm -ceq 'array-block') { $listPendingBlankLines.Add($strLine) }
+            if ($strBodyForm -ceq 'block' -or $strBodyForm -ceq 'array-block') {
+                $listPendingBlankLines.Add($strLine)
+            }
             continue
         }
         if ($listPendingBlankLines.Count -gt 0) {
             if (($strBodyForm -ceq 'block' -and $strLine.StartsWith('          ', [StringComparison]::Ordinal)) -or
                 ($strBodyForm -ceq 'array-block' -and $strLine.StartsWith('            ', [StringComparison]::Ordinal))) {
-                foreach ($strBlankLine in $listPendingBlankLines) { $listBodyLines.Add($strBlankLine) }
+                foreach ($strBlankLine in $listPendingBlankLines) {
+                    $listBodyLines.Add($strBlankLine)
+                }
             }
             $listPendingBlankLines.Clear()
         }
         if ($strLine -cmatch '^ *#') {
-            $intScalarIndent = if ($strBodyForm -ceq 'block') { 10 } elseif ($strBodyForm -ceq 'array-block') { 12 } else { 0 }
+            $intScalarIndent = if ($strBodyForm -ceq 'block') {
+                10
+            } elseif ($strBodyForm -ceq 'array-block') {
+                12
+            } else {
+                0
+            }
             if ($intScalarIndent -eq 0 -or -not $strLine.StartsWith((' ' * $intScalarIndent), [StringComparison]::Ordinal)) {
-                if ($strBodyForm -ceq 'block') { $strBodyForm = '' }
-                if ($strBodyForm -ceq 'array-block') { $strBodyForm = 'array' }
+                if ($strBodyForm -ceq 'block') {
+                    $strBodyForm = ''
+                }
+                if ($strBodyForm -ceq 'array-block') {
+                    $strBodyForm = 'array'
+                }
                 continue
             }
         }
         if (-not $boolRootSeen) {
-            if ($strLine -cne 'repos:') {
+            if (-not [string]::Equals($strLine, 'repos:', [StringComparison]::Ordinal)) {
                 $strFailure = 'Pre-commit requires the reviewed finite active-hook envelope.'
                 break
             }
@@ -835,7 +1334,11 @@ function Get-AgentPreCommitHookContext {
             }
             $intGroup++
             if ($intGroup -ge $arrRepositoryNames.Count -or
-                $objRepository.Groups['Name'].Value -cne $arrRepositoryNames[$intGroup]) {
+                -not [string]::Equals(
+                    $objRepository.Groups['Name'].Value,
+                    $arrRepositoryNames[$intGroup],
+                    [StringComparison]::Ordinal
+                )) {
                 $strFailure = 'Pre-commit requires the reviewed finite active-hook envelope.'
                 break
             }
@@ -853,7 +1356,7 @@ function Get-AgentPreCommitHookContext {
             $strFailure = 'Pre-commit requires the reviewed finite active-hook envelope.'
             break
         }
-        if ($strLine -ceq '    hooks:') {
+        if ([string]::Equals($strLine, '    hooks:', [StringComparison]::Ordinal)) {
             if ($boolHooksSeen -or ($intGroup -eq 1 -and -not $boolRevisionSeen)) {
                 $strFailure = 'Pre-commit requires the reviewed finite active-hook envelope.'
                 break
@@ -894,31 +1397,72 @@ function Get-AgentPreCommitHookContext {
                 $strKey = $objField.Groups['Key'].Value
                 $strValue = $objField.Groups['Value'].Value
                 $boolAdmitted = switch ($strKey) {
-                    'name' { $strValue -cmatch '^ [A-Za-z][A-Za-z0-9 ()/-]*$' }
-                    'entry' { $strValue -ceq ' >-' -or $strValue -ceq ' node .github/workflows/lint-staged-markdown.mjs' }
-                    'language' { $strValue -ceq ' system' }
-                    'files' { $strValue -ceq ' >-' -or $strValue -cmatch '^ \^[^\r\n]+$' }
-                    'types' { $strValue.Length -eq 0 }
-                    'stages' { $strValue.Length -eq 0 }
-                    'args' { $strValue.Length -eq 0 }
-                    'minimum_pre_commit_version' { $strValue -cmatch '^ "[0-9]+\.[0-9]+\.[0-9]+"$' }
-                    'pass_filenames' { $strValue -cmatch '^ (?:true|false)$' }
-                    'always_run' { $strValue -cmatch '^ (?:true|false)$' }
+                    'name' {
+                        $strValue -cmatch '^ [A-Za-z][A-Za-z0-9 ()/-]*$'
+                    }
+                    'entry' {
+                        [string]::Equals($strValue, ' >-', [StringComparison]::Ordinal) -or
+                        [string]::Equals(
+                            $strValue,
+                            ' node .github/workflows/lint-staged-markdown.mjs',
+                            [StringComparison]::Ordinal
+                        )
+                    }
+                    'language' {
+                        [string]::Equals($strValue, ' system', [StringComparison]::Ordinal)
+                    }
+                    'files' {
+                        [string]::Equals($strValue, ' >-', [StringComparison]::Ordinal) -or
+                        $strValue -cmatch '^ \^[^\r\n]+$'
+                    }
+                    'types' {
+                        $strValue.Length -eq 0
+                    }
+                    'stages' {
+                        $strValue.Length -eq 0
+                    }
+                    'args' {
+                        $strValue.Length -eq 0
+                    }
+                    'minimum_pre_commit_version' {
+                        $strValue -cmatch '^ "[0-9]+\.[0-9]+\.[0-9]+"$'
+                    }
+                    'pass_filenames' {
+                        $strValue -cmatch '^ (?:true|false)$'
+                    }
+                    'always_run' {
+                        $strValue -cmatch '^ (?:true|false)$'
+                    }
                 }
                 if ($boolAdmitted -and $setHookFields.Add($strKey)) {
                     $strBodyField = $strKey
-                    $strBodyForm = if ($strValue -ceq ' >-') { 'block' } elseif (
-                        $strKey -cin @('types', 'stages', 'args')) { 'array' } else { '' }
+                    $strBodyForm = if ([string]::Equals($strValue, ' >-', [StringComparison]::Ordinal)) {
+                        'block'
+                    } elseif (
+                        $strKey -cin @('types', 'stages', 'args')) {
+                        'array'
+                    } else {
+                        ''
+                    }
                     $listBodyLines.Add($strLine)
                     continue
                 }
             } elseif (($strBodyForm -ceq 'array' -or $strBodyForm -ceq 'array-block') -and
                 $strLine -cmatch '^          - (?:[-a-z0-9][a-z0-9.,=_-]*|\|)$') {
-                if ($strLine -ceq '          - |' -and $strBodyField -cne 'args') {
+                if ([string]::Equals($strLine, '          - |', [StringComparison]::Ordinal) -and
+                    -not [string]::Equals($strBodyField, 'args', [StringComparison]::Ordinal)) {
                     $strFailure = 'Pre-commit requires the reviewed finite active-hook envelope.'
                     break
                 }
-                $strBodyForm = if ($strLine -ceq '          - |') { 'array-block' } else { 'array' }
+                $strBodyForm = if ([string]::Equals(
+                        $strLine,
+                        '          - |',
+                        [StringComparison]::Ordinal
+                    )) {
+                        'array-block'
+                    } else {
+                        'array'
+                    }
                 $listBodyLines.Add($strLine)
                 continue
             } elseif (($strBodyForm -ceq 'block' -and $strLine -cmatch '^ {10,}\S') -or
@@ -935,7 +1479,9 @@ function Get-AgentPreCommitHookContext {
             $setHookIds.Count -ne $hashtableHookGroups.Count)) {
         $strFailure = 'Pre-commit requires the reviewed finite active-hook envelope.'
     }
-    if ($null -eq $strFailure) { $hashtableHookBodies[$strHookId] = $listBodyLines -join "`n" }
+    if ($null -eq $strFailure) {
+        $hashtableHookBodies[$strHookId] = $listBodyLines -join "`n"
+    }
     return [pscustomobject]@{ Failure = $strFailure; HookBodies = $hashtableHookBodies }
 }
 
@@ -958,16 +1504,24 @@ function Get-AgentPreCommitBehaviorFailure {
     #
     # # Emits hook-specific failures for missing, extra or changed fields.
     #
+    # .EXAMPLE
+    # $objContext = Get-AgentPreCommitHookContext -Content $strReviewedPreCommitConfig
+    # $arrFailures = @(Get-AgentPreCommitBehaviorFailure -HookBodies $objContext.HookBodies)
+    #
+    # # For the reviewed hook configuration, Count is 0.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [string] One diagnostic for each invalid behavior field.
+    # [string] One diagnostic for each invalid behavior field. Emits no
+    # objects when every required hook behavior matches the reviewed contract.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261007.0
+    # Version: 1.1.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][hashtable] $HookBodies)
@@ -1161,7 +1715,8 @@ function Get-AgentPreCommitBehaviorFailure {
         foreach ($strKey in $hashtableFields.Keys) {
             # Name grammar is already finite. The instruction guard retains its
             # separate exact body/name check in Get-AgentSetupContractFailure.
-            if ($strKey -cne 'name' -and -not $hashtableExpected.ContainsKey($strKey)) {
+            if (-not [string]::Equals($strKey, 'name', [StringComparison]::Ordinal) -and
+                -not $hashtableExpected.ContainsKey($strKey)) {
                 Write-Output "Pre-commit hook must retain its reviewed behavior: $strId (extra $strKey)"
             }
         }
@@ -1174,7 +1729,11 @@ function Get-AgentPreCommitBehaviorFailure {
             if ($strKey -cin @('types', 'stages')) {
                 $arrLines = $hashtableFields[$strKey] -split "`n"
                 $setValues = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-                $boolMatches = $arrLines[0] -ceq ('        ' + $strKey + ':')
+                $boolMatches = [string]::Equals(
+                    $arrLines[0],
+                    ('        ' + $strKey + ':'),
+                    [StringComparison]::Ordinal
+                )
                 for ($intIndex = 1; $intIndex -lt $arrLines.Count; $intIndex++) {
                     $objValue = [regex]::Match($arrLines[$intIndex], '^          - (?<Value>[-a-z0-9][a-z0-9.,=_-]*)$')
                     if (-not $objValue.Success -or -not $setValues.Add($objValue.Groups['Value'].Value)) {
@@ -1183,7 +1742,11 @@ function Get-AgentPreCommitBehaviorFailure {
                 }
                 $boolMatches = $boolMatches -and $setValues.SetEquals([string[]]$hashtableExpected[$strKey])
             } else {
-                $boolMatches = $hashtableFields[$strKey] -ceq $hashtableExpected[$strKey]
+                $boolMatches = [string]::Equals(
+                    $hashtableFields[$strKey],
+                    $hashtableExpected[$strKey],
+                    [StringComparison]::Ordinal
+                )
             }
             if (-not $boolMatches) {
                 Write-Output "Pre-commit hook must retain its reviewed behavior: $strId (changed $strKey)"
@@ -1251,17 +1814,24 @@ function Get-AgentSetupContractFailure {
     #
     # # Emits setup contract violations without installing or executing hooks.
     #
+    # .EXAMPLE
+    # $hashtableSetup = Read-AgentSetupInputContent -RepositoryRootPath $strReviewedRoot -Revision $strReviewedRevision
+    # $arrFailures = @(Get-AgentSetupContractFailure -Content $hashtableSetup)
+    #
+    # # For reviewed setup inputs, Count is 0.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [string] One record for each invalid setup contract.
+    # [string] One record for each invalid setup contract. Emits no objects
+    # when the setup inputs satisfy every checked contract.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.3.20261007.0
+    # Version: 1.3.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][hashtable] $Content)
@@ -1278,24 +1848,36 @@ function Get-AgentSetupContractFailure {
         $arrMatches = @([regex]::Matches($strHook, '(?m)^' + [regex]::Escape($strCommand) + '$'))
         if ($arrMatches.Count -ne 1 -or $arrMatches[0].Index -le $intPrevious) {
             Write-Output "Husky must run each reviewed guard/lint phase once in order: $strCommand"
-        } else { $intPrevious = $arrMatches[0].Index }
+        } else {
+            $intPrevious = $arrMatches[0].Index
+        }
     }
     $strConfig = $Content['.pre-commit-config.yaml'].Replace("`r`n", "`n")
     $objHookContext = Get-AgentPreCommitHookContext -Content $strConfig
-    if ($null -ne $objHookContext.Failure) { Write-Output $objHookContext.Failure }
+    if ($null -ne $objHookContext.Failure) {
+        Write-Output $objHookContext.Failure
+    }
     if ([regex]::Matches($strConfig, '(?m)^repos:$').Count -ne 1 -or
         $strConfig -cmatch '(?m)^(?!#|repos:$)[^\s]') {
         Write-Output 'Pre-commit must retain only the reviewed root mapping without global selectors or stage overrides.'
     }
     $arrRepositories = @([regex]::Matches($strConfig,
             '(?ms)^  - repo: (?<Name>[^\n]+)\n(?<Body>.*?)(?=^  - repo:|\z)'))
-    $arrLocal = @($arrRepositories | Where-Object { $_.Groups['Name'].Value -ceq 'local' })
-    $arrRemote = @($arrRepositories | Where-Object { $_.Groups['Name'].Value -cne 'local' })
+    $arrLocal = @($arrRepositories | Where-Object {
+            [string]::Equals($_.Groups['Name'].Value, 'local', [StringComparison]::Ordinal)
+        })
+    $arrRemote = @($arrRepositories | Where-Object {
+            -not [string]::Equals($_.Groups['Name'].Value, 'local', [StringComparison]::Ordinal)
+        })
     if ($arrRepositories.Count -ne 3 -or $arrLocal.Count -ne 2 -or $arrRemote.Count -ne 1) {
         Write-Output 'Pre-commit requires two local groups and one immutable actionlint group.'
     }
     if ($arrRemote.Count -ne 1 -or
-        $arrRemote[0].Groups['Name'].Value -cne 'https://github.com/rhysd/actionlint' -or
+        -not [string]::Equals(
+            $arrRemote[0].Groups['Name'].Value,
+            'https://github.com/rhysd/actionlint',
+            [StringComparison]::Ordinal
+        ) -or
         [regex]::Matches($arrRemote[0].Groups['Body'].Value, '(?m)^    rev: "[0-9a-f]{40}"(?: # [^\n]+)?$').Count -ne 1 -or
         [regex]::Matches($arrRemote[0].Groups['Body'].Value, '(?m)^      - id: actionlint$').Count -ne 1 -or
         [regex]::Matches($arrRemote[0].Groups['Body'].Value, '(?m)^      - id:').Count -ne 1) {
@@ -1371,7 +1953,11 @@ function Get-AgentSetupContractFailure {
         '        pass_filenames: false'
         '        always_run: true'
     ) -join "`n"
-    if ($hashtableHookBodies['agent-instruction-contract'] -cne $strExpectedInstructionHookBody) {
+    if (-not [string]::Equals(
+            $hashtableHookBodies['agent-instruction-contract'],
+            $strExpectedInstructionHookBody,
+            [StringComparison]::Ordinal
+        )) {
         Write-Output 'Pre-commit requires the exact active always-run instruction guard without extra fields or overrides.'
     }
     $strIgnore = ([string]$Content['.gitignore']).Replace("`r`n", "`n")
@@ -1389,13 +1975,16 @@ function Get-AgentSetupContractFailure {
         })
     $arrExpectedIgnoreSuffix = @($arrCompiledIgnoreRules) + @('CLAUDE.local.md')
     if ($arrOperativeIgnoreRules.Count -lt 4 -or
-        ($arrOperativeIgnoreRules[($arrOperativeIgnoreRules.Count - 4)..($arrOperativeIgnoreRules.Count - 1)] -join "`n") -cne
-        ($arrExpectedIgnoreSuffix -join "`n")) {
+        -not (Test-OrdinalStringArraySequenceEqual `
+            -Left $arrOperativeIgnoreRules[($arrOperativeIgnoreRules.Count - 4) .. ($arrOperativeIgnoreRules.Count - 1)] `
+            -Right $arrExpectedIgnoreSuffix)) {
         Write-Output 'Git ignore must end with the reviewed compiled-artifact rules and personal-memory rule.'
     }
     foreach ($strSetupPath in @('.github/workflows/copilot-setup-steps.yml',
             '.github/workflows/copilot-code-review.yml')) {
-        if (-not $Content.ContainsKey($strSetupPath)) { continue }
+        if (-not $Content.ContainsKey($strSetupPath)) {
+            continue
+        }
         $strSetup = $Content[$strSetupPath]
         if ($strSetup -match '(?m)^[ \t]+(?:-[ \t]*)?uses[ \t]*:') {
             Write-Output 'Copilot setup must not execute an action.'
@@ -1416,7 +2005,11 @@ function Get-AgentSetupContractFailure {
     $strRequirements = $Content['requirements-dev.txt'].Replace("`r`n", "`n").Replace("`r", "`n")
     $strPreamble = "--only-binary=:all:`n--require-hashes`n`n"
     $boolLockValid = $strRequirements.StartsWith($strPreamble, [StringComparison]::Ordinal)
-    $strBody = if ($boolLockValid) { $strRequirements.Substring($strPreamble.Length) } else { $strRequirements }
+    $strBody = if ($boolLockValid) {
+        $strRequirements.Substring($strPreamble.Length)
+    } else {
+        $strRequirements
+    }
     $arrPackages = @([regex]::Matches($strBody,
             '(?m)^(?<Name>[a-z][a-z0-9-]*)==(?<Version>[^\s\\]+) \\\n' +
             '(?<Hashes>    --hash=sha256:[0-9a-f]{64}(?: \\\n    --hash=sha256:[0-9a-f]{64})*)\n'))
@@ -1429,7 +2022,9 @@ function Get-AgentSetupContractFailure {
         }
     }
     foreach ($strRequired in @('pre-commit', 'pre-commit-hooks', 'yamllint', 'check-jsonschema')) {
-        if (-not $setNames.Contains($strRequired)) { $boolLockValid = $false }
+        if (-not $setNames.Contains($strRequired)) {
+            $boolLockValid = $false
+        }
     }
     if (-not $boolLockValid -or $strBody.Length -ne 0) {
         Write-Output 'Python requirements must have binary/hash flags, unique pinned packages and complete SHA-256 records.'
@@ -1457,21 +2052,33 @@ function Test-InitialMetadataCoveragePath {
     # The exact candidate document path validated by the bounded input reader.
     #
     # .EXAMPLE
-    # Test-InitialMetadataCoveragePath @hashtableArguments
+    # Test-InitialMetadataCoveragePath -HasTrustedBaselineManifest $true `
+    #     -TrustedBaselineExemptPath @('docs/Guidance.md') `
+    #     -RepositoryRelativePath 'docs/Guidance.md'
     #
     # # Returns true only for a proved previously ungoverned path.
+    #
+    # .EXAMPLE
+    # $strLookalikePath = 'docs/Guida' + [char]0x200B + 'nce.md'
+    # Test-InitialMetadataCoveragePath -HasTrustedBaselineManifest $true `
+    #     -TrustedBaselineExemptPath @('docs/Guidance.md') `
+    #     -RepositoryRelativePath $strLookalikePath
+    #
+    # # Returns false because exemption matching uses ordinal path identity.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Boolean] True when the path was outside proved prior coverage.
+    # [bool] $true when the exact path is in the trusted prior exemptions
+    # and is not a known governed path. $false for previously governed paths,
+    # missing trusted classification, and paths without an exact exemption.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261002.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -1480,17 +2087,17 @@ function Test-InitialMetadataCoveragePath {
         [Parameter(Mandatory)][string] $RepositoryRelativePath
     )
 
-    $arrProvedPriorGovernedPaths = @(
+    [string[]] $arrProvedPriorGovernedPaths = @(
         'AGENTS.md', 'CLAUDE.md', '.github/copilot-instructions.md',
         '.github/instructions/docs.instructions.md', '.github/instructions/yaml.instructions.md',
         'docs/ISSUE_EVALUATION_PROMPT.md', 'STYLE_GUIDE_RATIONALE.md',
         '.github/workflows/MARKDOWN-LINTING-IMPLEMENTATION.md', '.github/workflows/scripts-README.md')
-    if ($arrProvedPriorGovernedPaths -ccontains $RepositoryRelativePath -or
+    if ([Array]::IndexOf($arrProvedPriorGovernedPaths, $RepositoryRelativePath) -ge 0 -or
         $RepositoryRelativePath -cmatch '^docs/decisions/[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$') {
         return $false
     }
     if ($HasTrustedBaselineManifest) {
-        return $TrustedBaselineExemptPath -ccontains $RepositoryRelativePath
+        return [Array]::IndexOf($TrustedBaselineExemptPath, $RepositoryRelativePath) -ge 0
     }
     return $false
 }
@@ -1500,33 +2107,54 @@ function ConvertFrom-StrictUtf8Data {
     # Decodes trusted bytes as strict UTF-8 without a byte-order mark.
     #
     # .DESCRIPTION
-    # Rejects recognized byte-order marks or malformed UTF-8 before decoding.
+    # Rejects recognized byte-order marks or malformed UTF-8 before decoding. An
+    # empty byte sequence decodes to an empty string.
     #
     # .PARAMETER Bytes
-    # Trusted bytes to decode.
+    # Trusted bytes to decode. An empty array is accepted.
     #
     # .PARAMETER DisplayName
     # Input name for invalid-data diagnostics.
     #
     # .EXAMPLE
     # ConvertFrom-StrictUtf8Data -Bytes ([byte[]] @(0x4F, 0x4B)) `
-    #     -DisplayName 'fixture' # Returns System.String 'OK'.
+    #     -DisplayName 'fixture'
+    #
+    # # Returns the string 'OK'.
+    #
+    # .EXAMPLE
+    # ConvertFrom-StrictUtf8Data -Bytes ([byte[]] @()) -DisplayName 'empty fixture'
+    #
+    # # Returns the empty string.
+    #
+    # .EXAMPLE
+    # ConvertFrom-StrictUtf8Data -Bytes ([byte[]] @(0xFF)) -DisplayName 'malformed fixture'
+    #
+    # # Throws System.IO.InvalidDataException for malformed UTF-8.
+    #
+    # .EXAMPLE
+    # ConvertFrom-StrictUtf8Data -Bytes ([byte[]] @(0xEF, 0xBB, 0xBF)) -DisplayName 'BOM fixture'
+    #
+    # # Throws System.IO.InvalidDataException for a UTF-8 byte-order mark.
     #
     # .INPUTS
     # None. Pipeline input is not supported.
     #
     # .OUTPUTS
-    # System.String.
+    # [string] The decoded text, or an empty string when Bytes is empty.
+    # Malformed UTF-8 and recognized byte-order marks throw
+    # System.IO.InvalidDataException.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
         [byte[]] $Bytes,
 
         [Parameter(Mandatory)]
@@ -1588,6 +2216,12 @@ function Assert-EncodingMutationRejected {
     #
     # # Returns no output when the fixture is rejected as expected.
     #
+    # .EXAMPLE
+    # $arrMalformedUtf8 = [byte[]]@(0xC3, 0x28)
+    # Assert-EncodingMutationRejected -Name 'Invalid continuation byte' -Bytes $arrMalformedUtf8
+    #
+    # # Emits no output after confirming that the invalid continuation byte is refused.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
@@ -1598,7 +2232,7 @@ function Assert-EncodingMutationRejected {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param(
@@ -1610,11 +2244,11 @@ function Assert-EncodingMutationRejected {
     )
 
     try {
-        [void](ConvertFrom-StrictUtf8Data -Bytes $Bytes -DisplayName $Name)
+        [void](ConvertFrom-StrictUtf8Data -ErrorAction Stop -Bytes $Bytes -DisplayName $Name)
         throw "Self-test '$Name' was accepted."
     } catch [System.IO.InvalidDataException] {
         $strExpectedMessage = "$Name must contain valid UTF-8 without a BOM."
-        if ($_.Exception.Message -cne $strExpectedMessage) {
+        if (-not [string]::Equals($_.Exception.Message, $strExpectedMessage, [StringComparison]::Ordinal)) {
             throw "Self-test '$Name' returned an unexpected failure: $($_.Exception.Message)"
         }
     }
@@ -1625,13 +2259,13 @@ function Get-RepositoryInputMetadataFailure {
     # Finds unsafe repository-input metadata.
     #
     # .DESCRIPTION
-    # Validates Git index and file-system metadata for one repository input.
+    # Validates file-system metadata and, when supplied, Git index fixture metadata.
     #
     # .PARAMETER DisplayName
     # The trusted label to use in diagnostics.
     #
     # .PARAMETER GitIndexEntryCount
-    # The number of exact Git index entries for the path.
+    # The number of exact Git index entries in a fixture. Omit when using a validated blob identity.
     #
     # .PARAMETER GitMode
     # The exact Git mode recorded for the path.
@@ -1652,28 +2286,35 @@ function Get-RepositoryInputMetadataFailure {
     # The Unix file mode recorded for the path.
     #
     # .EXAMPLE
-    # Get-RepositoryInputMetadataFailure @hashtableArguments
+    # Get-RepositoryInputMetadataFailure -DisplayName 'fixture.md' -GitIndexEntryCount 1 `
+    #     -GitMode '100644' -GitStage '0' -IsFileInfo $true -Attributes Normal
+    # # A regular stage-0 file with the expected mode produces no output.
     #
-    # # Runs with validated named arguments.
+    # .EXAMPLE
+    # Get-RepositoryInputMetadataFailure -DisplayName 'fixture.md' -GitIndexEntryCount 1 `
+    #     -GitMode '100755' -GitStage '0' -IsFileInfo $true -Attributes Normal
+    # # Writes 'fixture.md must be a stage-0 regular file with Git mode 100644.'
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] One diagnostic for each rejected metadata condition. Conditions
+    # include entry count, index mode or stage, worktree file type, link or reparse
+    # status, and regular Unix file type. Admitted input returns no output.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261228.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)]
         [string] $DisplayName,
 
-        [Parameter(Mandatory)]
+        [Parameter()]
         [int] $GitIndexEntryCount,
 
         [Parameter()]
@@ -1699,10 +2340,13 @@ function Get-RepositoryInputMetadataFailure {
         [string] $UnixMode = ''
     )
 
-    if ($GitIndexEntryCount -ne 1) {
-        Write-Output "$DisplayName must have exactly one Git index entry."
-    } elseif (($GitMode -cne '100644') -or ($GitStage -cne '0')) {
-        Write-Output "$DisplayName must be a stage-0 regular file with Git mode 100644."
+    if ($PSBoundParameters.ContainsKey('GitIndexEntryCount')) {
+        if ($GitIndexEntryCount -ne 1) {
+            Write-Output "$DisplayName must have exactly one Git index entry."
+        } elseif (-not [string]::Equals($GitMode, '100644', [StringComparison]::Ordinal) -or
+            -not [string]::Equals($GitStage, '0', [StringComparison]::Ordinal)) {
+            Write-Output "$DisplayName must be a stage-0 regular file with Git mode 100644."
+        }
     }
 
     if (-not $IsFileInfo) {
@@ -1754,21 +2398,31 @@ function Assert-RepositoryInputMetadataMutationRejected {
     # The exact diagnostic that the fixture must produce.
     #
     # .EXAMPLE
-    # Assert-RepositoryInputMetadataMutationRejected @hashtableArguments
+    # Assert-RepositoryInputMetadataMutationRejected -Name 'non-file worktree item mutation' `
+    #     -IsFileInfo $false `
+    #     -Failure 'non-file worktree item mutation must be a regular worktree file.'
     #
-    # # Runs with validated named arguments.
+    # # With the prepared invalid metadata and expected diagnostic, returns no output
+    # # on the expected refusal. Acceptance or a missing expected diagnostic throws.
+    #
+    # .EXAMPLE
+    # Assert-RepositoryInputMetadataMutationRejected -Name 'Unix device mutation' `
+    #     -UnixMode 'crw-rw-rw-' `
+    #     -Failure 'Unix device mutation must have a regular Unix file type.'
+    # # A matching refusal produces no pipeline output. Accepting the device
+    # # or omitting the expected diagnostic throws.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # None.
+    # None. Acceptance or a missing expected diagnostic throws.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261230.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param(
@@ -1816,7 +2470,7 @@ function Assert-RepositoryInputMetadataMutationRejected {
     if ($arrFailures.Count -eq 0) {
         throw "Self-test '$Name' was accepted."
     }
-    if (-not ($arrFailures -ccontains $Failure)) {
+    if (-not (Test-OrdinalStringArrayMembership -Value $arrFailures -Candidate $Failure)) {
         throw "Self-test '$Name' returned an unexpected failure: $($arrFailures -join '; ')"
     }
 }
@@ -1832,7 +2486,7 @@ function Read-BoundedStreamData {
     # The readable stream to consume.
     #
     # .PARAMETER MaximumBytes
-    # The maximum permitted output size in bytes.
+    # The maximum permitted size in bytes. Zero requires immediate end-of-stream.
     #
     # .PARAMETER DisplayName
     # The trusted label to use in diagnostics.
@@ -1843,27 +2497,33 @@ function Read-BoundedStreamData {
     # .EXAMPLE
     # Read-BoundedStreamData @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # Returns one byte array after the complete read succeeds.
+    #
+    # .EXAMPLE
+    # Read-BoundedStreamData -Stream $objInputStream -MaximumBytes 4096 -DisplayName 'Package input'
+    #
+    # # Returns one array of up to 4096 bytes. Throws if the stream is longer.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Byte] Zero or more bytes read from the stream.
+    # [System.Byte[]] One array with all validated bytes, including an empty array.
+    # Read or validation failure throws before any byte array is emitted.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 2.0.20261227.0
     [CmdletBinding(PositionalBinding = $false)]
-    [OutputType([byte])]
+    [OutputType([byte[]])]
     param(
         [Parameter(Mandatory)]
         [System.IO.Stream] $Stream,
 
         [Parameter(Mandatory)]
-        [ValidateRange(1, 2147483646)]
+        [ValidateRange(0, 2147483646)]
         [int] $MaximumBytes,
 
         [Parameter(Mandatory)]
@@ -1884,9 +2544,11 @@ function Read-BoundedStreamData {
                 ))
             try {
                 $intReadBytes = if ($CancellationToken.CanBeCanceled) {
-                    $Stream.ReadAsync(
-                        $arrBuffer, 0, $intRemainingBytes, $CancellationToken
-                    ).GetAwaiter().GetResult()
+                    $objReadTask = $Stream.ReadAsync(
+                        $arrBuffer, 0, $intRemainingBytes, $CancellationToken)
+                    [void][Threading.Tasks.Task]::WaitAny(
+                        [Threading.Tasks.Task[]]@($objReadTask), $CancellationToken)
+                    $objReadTask.GetAwaiter().GetResult()
                 } else {
                     $Stream.Read($arrBuffer, 0, $intRemainingBytes)
                 }
@@ -1905,18 +2567,160 @@ function Read-BoundedStreamData {
             )
         }
 
-        return $objOutputStream.ToArray()
+        return ,$objOutputStream.ToArray()
     } finally {
         $objOutputStream.Dispose()
     }
 }
+
+function Close-AgentInstructionProcessResource {
+    # .SYNOPSIS
+    # Disposes resources owned by a bounded process reader.
+    #
+    # .DESCRIPTION
+    # Attempts each non-null resource independently and returns cleanup
+    # exceptions so the caller can preserve its primary failure.
+    # Debug output reports the caught exception type without its text.
+    # A terminating Debug diagnostic is stored, when possible, in the original
+    # exception's Data under DisposalDebugDeliveryFailure. A successful
+    # attachment replaces that key. Repeated disposal attempts preserve the
+    # existing entry unless another diagnostic is successfully attached.
+    # An attachment failure leaves the original disposal exception in the result.
+    #
+    # .PARAMETER Resource
+    # Owned resources in disposal order. An unacquired resource can be null.
+    #
+    # .EXAMPLE
+    # $arrCleanupFailures = @(Close-AgentInstructionProcessResource -Resource @($objReader, $objProcess))
+    #
+    # # Returns any failures after attempting both disposals.
+    #
+    # .EXAMPLE
+    # Close-AgentInstructionProcessResource -Resource @($null)
+    #
+    # # Returns no output because no resource was acquired.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [System.Exception] Zero or more disposal exceptions.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled for internal callers.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([Exception])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [AllowNull()]
+        [IDisposable[]] $Resource
+    )
+
+    foreach ($objResource in $Resource) {
+        if ($null -ne $objResource) {
+            try {
+                $objResource.Dispose()
+            } catch {
+                $objDisposalException = $_.Exception
+                try {
+                    Write-Debug -ErrorAction Stop -Message (
+                        'Disposal failed with exception type {0}.' -f $objDisposalException.GetType().FullName)
+                } catch {
+                    # A caller's stopping Debug preference must not stop cleanup.
+                    $objDiagnosticFailure = $_.Exception
+                    try {
+                        $objDisposalException.Data['DisposalDebugDeliveryFailure'] = $objDiagnosticFailure
+                    } catch {
+                        # This secondary error cannot replace the original.
+                        Write-Output $objDisposalException
+                        continue
+                    }
+                }
+                Write-Output $objDisposalException
+            }
+        }
+    }
+}
+
+
+function Write-AgentInstructionFailureDetail {
+    # .SYNOPSIS
+    # Attaches an available secondary detail to an existing exception.
+    #
+    # .DESCRIPTION
+    # Assigns one value in the caller-owned exception's Data dictionary.
+    # A repeated key replaces its previous value. If the store rejects an
+    # assignment, this best-effort action returns without throwing.
+    #
+    # .PARAMETER Failure
+    # The original exception that remains responsible for the failure.
+    #
+    # .PARAMETER Name
+    # The fixed diagnostic key for the secondary detail.
+    #
+    # .PARAMETER Value
+    # The available secondary detail. Its type and content are preserved.
+    #
+    # .EXAMPLE
+    # Write-AgentInstructionFailureDetail -Failure $objPrimaryFailure -Name 'CleanupFailure' -Value $objCleanupFailure
+    #
+    # # Stores the cleanup exception when the primary Data dictionary permits it.
+    #
+    # .EXAMPLE
+    # Write-AgentInstructionFailureDetail -Failure $objPrimaryFailure -Name 'CleanupFailure' -Value $arrCleanupFailures
+    #
+    # # Stores the complete array as one value and emits no output.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. Failure to access or update the Data dictionary is non-throwing.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers pass named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)][Exception] $Failure,
+        [Parameter(Mandatory)][string] $Name,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object] $Value
+    )
+
+    try {
+        $Failure.Data[$Name] = $Value
+    } catch {
+        # An unavailable diagnostic store cannot replace the original failure.
+        return
+    }
+}
+
 
 function Read-BoundedProcessData {
     # .SYNOPSIS
     # Reads bounded data from a child process.
     #
     # .DESCRIPTION
-    # Starts one shell-free child process, reads its standard output through a strict byte cap, waits through a strict timeout, and always reaps and disposes the process.
+    # Caps standard output. By default drains standard error without keeping
+    # its text. Callers can reject the first stderr byte or capture the stream
+    # within a separate finite limit.
+    # One deadline covers output collection, child exit and error-stream completion.
+    # On failure, cancel the reads and allow up to five seconds to reap the child.
+    # For a Git child, sets GIT_NO_REPLACE_OBJECTS to 1 in the supplied start
+    # information, replacing any prior value. It does not alter the parent
+    # environment. This assignment happens after the configuration check and
+    # before the protected run takes process ownership. If intervening setup
+    # fails, the caller still owns the process and any completed assignment
+    # remains. Another call repeats the assignment if it reaches that step.
+    # After ownership transfers, the protected run disposes the process on
+    # success or failure. A later call requires a fresh process.
     #
     # .PARAMETER Process
     # The configured shell-free process to start.
@@ -1925,30 +2729,63 @@ function Read-BoundedProcessData {
     # The maximum permitted output size in bytes.
     #
     # .PARAMETER TimeoutMilliseconds
-    # The maximum elapsed time in milliseconds.
+    # The deadline in milliseconds for collecting the process result. The
+    # reader checks this deadline before accepting completed bytes.
+    # The reap wait is separate. The deadline does not preempt synchronous work.
     #
     # .PARAMETER DisplayName
     # The trusted label to use in diagnostics.
     #
     # .PARAMETER RejectStandardError
-    # Rejects any stderr output from an application identity probe.
+    # Rejects a stderr byte immediately when observed during a small application
+    # identity probe, including when output or exit is also ready.
+    #
+    # .PARAMETER MaximumStandardErrorBytes
+    # An optional, independent stderr capture limit. Cannot combine with
+    # RejectStandardError. The same deadline applies to both streams.
     #
     # .EXAMPLE
     # Read-BoundedProcessData @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # A prepared child that exceeds MaximumBytes causes the read to throw.
+    # # The helper returns no result for that child.
+    #
+    # .EXAMPLE
+    # $objProcessResult = Read-BoundedProcessData @hashtableArguments
+    # $objProcessResult | Select-Object Bytes, ExitCode
+    #
+    # # A quiet child that writes one byte and exits 0 returns that byte in
+    # # Bytes and 0 in ExitCode. A quiet child may return an empty Bytes array.
+    #
+    # .EXAMPLE
+    # $objProcessResult = Read-BoundedProcessData @hashtableArguments
+    # $objProcessResult | Select-Object Bytes, ExitCode
+    #
+    # # With a prepared quiet child that writes no stdout and exits 7,
+    # # Bytes is an empty byte array and ExitCode is 7. The read succeeds.
+    #
+    # .EXAMPLE
+    # $objProcessResult = Read-BoundedProcessData @hashtableArguments -MaximumStandardErrorBytes 1024
+    # $objProcessResult.StandardErrorBytes
+    #
+    # # With redirected standard error, returns the complete bounded byte array.
+    # # If the prepared child writes no error bytes, this array is empty.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Management.Automation.PSCustomObject] One object with Bytes and ExitCode properties.
+    # [pscustomobject] One object with Bytes ([byte[]]), the bounded stdout
+    # bytes, and ExitCode ([int]), the child's native status. The child
+    # defines the meaning of its exit code. When capture is requested,
+    # StandardErrorBytes ([byte[]]) also contains the complete stderr stream.
+    # A reader failure throws.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261003.0
+    # Version: 1.2.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -1956,67 +2793,195 @@ function Read-BoundedProcessData {
         [Parameter(Mandatory)][ValidateRange(1, 2147483646)][int] $MaximumBytes,
         [Parameter(Mandatory)][ValidateRange(1, 60000)][int] $TimeoutMilliseconds,
         [Parameter(Mandatory)][string] $DisplayName,
-        [Parameter()][switch] $RejectStandardError
+        [Parameter()][switch] $RejectStandardError,
+        [Parameter()][ValidateRange(1, 16777216)][int] $MaximumStandardErrorBytes
     )
     if ($Process.StartInfo.UseShellExecute -or
         -not $Process.StartInfo.RedirectStandardOutput -or
         -not $Process.StartInfo.RedirectStandardError) {
         throw "$DisplayName requires shell-free redirected process streams."
     }
-    $objCancel = [Threading.CancellationTokenSource]::new($TimeoutMilliseconds)
+    $boolCaptureError = $PSBoundParameters.ContainsKey('MaximumStandardErrorBytes')
+    if ($boolCaptureError -and $RejectStandardError) {
+        throw "$DisplayName cannot capture and reject error output in the same invocation."
+    }
+    Write-Verbose 'Starting bounded process execution.'
+    if ([string]::Equals(
+            [IO.Path]::GetFileNameWithoutExtension($Process.StartInfo.FileName),
+            'git',
+            [StringComparison]::OrdinalIgnoreCase)) {
+        $Process.StartInfo.Environment['GIT_NO_REPLACE_OBJECTS'] = '1'
+    }
+    $objCancellationTokenSource = [Threading.CancellationTokenSource]::new($TimeoutMilliseconds)
     $objTimer = [Diagnostics.Stopwatch]::StartNew()
     $boolRan = $false
-    $objErrorTask = $null
+    $objOutputReader = $null
+    $objErrorReader = $null
+    $objPrimaryFailure = $null
+    $listCleanupFailures = [Collections.Generic.List[Exception]]::new()
     try {
         if (-not $Process.Start()) {
             throw "Could not start $DisplayName."
         }
         $boolRan = $true
-        $objErrorTask = if ($RejectStandardError) {
-            $Process.StandardError.BaseStream.ReadAsync([byte[]]::new(1), 0, 1)
+        $objErrorReader = $Process.StandardError
+        $objErrorStream = $objErrorReader.BaseStream
+        $objOutputReader = $Process.StandardOutput
+        $objOutputStream = $objOutputReader.BaseStream
+        if ($RejectStandardError -or $boolCaptureError) {
+            $arrProbeBytes = [byte[]]::new($MaximumBytes + 1)
+            $arrErrorProbeBytes = [byte[]]::new($MaximumStandardErrorBytes + 1)
+            $intOutputLength = 0
+            $intErrorLength = 0
+            $objOutputTask = $objOutputStream.ReadAsync($arrProbeBytes, 0, $arrProbeBytes.Length, $objCancellationTokenSource.Token)
+            $objErrorTask = $objErrorStream.ReadAsync(
+                $arrErrorProbeBytes, 0, $arrErrorProbeBytes.Length, $objCancellationTokenSource.Token)
+            while ($null -ne $objErrorTask -or $null -ne $objOutputTask) {
+                if ($null -ne $objErrorTask -and $objErrorTask.IsCompletedSuccessfully) {
+                    $intReadErrorBytes = $objErrorTask.Result
+                    $intErrorLength += $intReadErrorBytes
+                    if ($intErrorLength -gt $MaximumStandardErrorBytes) {
+                        if ($RejectStandardError) {
+                            throw "$DisplayName returned unexpected error output."
+                        }
+                        throw [IO.InvalidDataException]::new(
+                            "$DisplayName standard error must not exceed $MaximumStandardErrorBytes bytes.")
+                    }
+                    $objErrorTask = if ($intReadErrorBytes -eq 0) {
+                        $null
+                    } else {
+                        $objErrorStream.ReadAsync($arrErrorProbeBytes, $intErrorLength,
+                            $arrErrorProbeBytes.Length - $intErrorLength, $objCancellationTokenSource.Token)
+                    }
+                }
+                if ($null -ne $objOutputTask -and $objOutputTask.IsCompletedSuccessfully) {
+                    $intReadBytes = $objOutputTask.Result
+                    $intOutputLength += $intReadBytes
+                    if ($intOutputLength -gt $MaximumBytes) {
+                        throw [IO.InvalidDataException]::new("$DisplayName must not exceed $MaximumBytes bytes.")
+                    }
+                    $objOutputTask = if ($intReadBytes -eq 0) {
+                        $null
+                    } else {
+                        $objOutputStream.ReadAsync(
+                            $arrProbeBytes, $intOutputLength, $arrProbeBytes.Length - $intOutputLength, $objCancellationTokenSource.Token)
+                    }
+                }
+                $arrPendingTasks = [Threading.Tasks.Task[]]@(
+                    foreach ($objTask in @($objErrorTask, $objOutputTask)) {
+                        if ($null -ne $objTask) {
+                            if ($objTask.IsFaulted) {
+                                [void]$objTask.GetAwaiter().GetResult()
+                            }
+                            $objTask
+                        }
+                    }
+                )
+                if ($arrPendingTasks.Count -eq 0) {
+                    break
+                }
+                $intRemaining = [Math]::Max(0, $TimeoutMilliseconds - [int]$objTimer.ElapsedMilliseconds)
+                if ($intRemaining -eq 0 -or $objCancellationTokenSource.IsCancellationRequested) {
+                    if ($null -ne $objErrorTask -and $objErrorTask.IsCompletedSuccessfully -and
+                        $intErrorLength + $objErrorTask.Result -gt $MaximumStandardErrorBytes) {
+                        if ($RejectStandardError) {
+                            throw "$DisplayName returned unexpected error output."
+                        }
+                        throw [IO.InvalidDataException]::new(
+                            "$DisplayName standard error must not exceed $MaximumStandardErrorBytes bytes.")
+                    }
+                    if ($null -ne $objOutputTask -and $objOutputTask.IsCompletedSuccessfully -and
+                        $intOutputLength + $objOutputTask.Result -gt $MaximumBytes) {
+                        throw [IO.InvalidDataException]::new("$DisplayName must not exceed $MaximumBytes bytes.")
+                    }
+                    throw [TimeoutException]::new("$DisplayName timed out.")
+                }
+                [void][Threading.Tasks.Task]::WaitAny($arrPendingTasks, $intRemaining)
+            }
+            $intRemaining = [Math]::Max(0, $TimeoutMilliseconds - [int]$objTimer.ElapsedMilliseconds)
+            if (-not $Process.WaitForExit($intRemaining)) {
+                throw [TimeoutException]::new("$DisplayName timed out.")
+            }
+            $arrBytes = [byte[]]::new($intOutputLength)
+            [Array]::Copy($arrProbeBytes, $arrBytes, $intOutputLength)
         } else {
-            $Process.StandardError.ReadToEndAsync()
+            $objErrorTask = $objErrorStream.CopyToAsync([IO.Stream]::Null, 8192, $objCancellationTokenSource.Token)
+            $arrBytes = Read-BoundedStreamData -ErrorAction Stop `
+                -Stream $objOutputStream `
+                -MaximumBytes $MaximumBytes `
+                -DisplayName $DisplayName `
+                -CancellationToken $objCancellationTokenSource.Token
+            $intRemaining = [Math]::Max(
+                0, $TimeoutMilliseconds - [int]$objTimer.ElapsedMilliseconds)
+            if (-not $Process.WaitForExit($intRemaining)) {
+                throw [TimeoutException]::new("$DisplayName timed out.")
+            }
+            try {
+                [void][Threading.Tasks.Task]::WaitAny(
+                    [Threading.Tasks.Task[]]@($objErrorTask), $objCancellationTokenSource.Token)
+                [void]$objErrorTask.GetAwaiter().GetResult()
+            } catch [OperationCanceledException] {
+                throw [TimeoutException]::new("$DisplayName timed out.", $_.Exception)
+            }
         }
-        $arrBytes = Read-BoundedStreamData `
-            -Stream $Process.StandardOutput.BaseStream `
-            -MaximumBytes $MaximumBytes `
-            -DisplayName $DisplayName `
-            -CancellationToken $objCancel.Token
-        $arrBytes = [byte[]] @($arrBytes)
-        $intRemaining = [Math]::Max(
-            0, $TimeoutMilliseconds - [int]$objTimer.ElapsedMilliseconds)
-        if (-not $Process.WaitForExit($intRemaining)) {
+        $intExitCode = $Process.ExitCode
+        if ($objTimer.Elapsed -ge [TimeSpan]::FromMilliseconds($TimeoutMilliseconds)) {
             throw [TimeoutException]::new("$DisplayName timed out.")
         }
-        $objStandardError = $objErrorTask.GetAwaiter().GetResult()
-        if ($RejectStandardError -and [int]$objStandardError -ne 0) {
-            throw "$DisplayName returned unexpected error output."
+        $hashtableResult = [ordered]@{ Bytes = $arrBytes; ExitCode = $intExitCode }
+        if ($boolCaptureError) {
+            $arrStandardErrorBytes = [byte[]]::new($intErrorLength)
+            [Array]::Copy($arrErrorProbeBytes, $arrStandardErrorBytes, $intErrorLength)
+            $hashtableResult.StandardErrorBytes = $arrStandardErrorBytes
         }
-        return [pscustomobject]@{Bytes = $arrBytes;ExitCode = $Process.ExitCode}
+        $objResult = [pscustomobject]$hashtableResult
     } catch {
-        $objFailure = $_.Exception
+        $objPrimaryFailure = $_.Exception
+        try {
+            $objCancellationTokenSource.Cancel()
+        } catch {
+            $listCleanupFailures.Add($_.Exception)
+        }
         if ($boolRan) {
-            if (-not $Process.HasExited) {
-                $Process.Kill($true)
-            }
-            if (-not $Process.WaitForExit(5000)) {
-                throw "$DisplayName could not be reaped after failure."
-            }
-            if ($null -ne $objErrorTask) {
-                try {
-                    [void]$objErrorTask.GetAwaiter().GetResult()
-                } catch {
-                    [void]$_
+            try {
+                if (-not $Process.HasExited) {
+                    try {
+                        $Process.Kill($true)
+                    } catch [InvalidOperationException] {
+                        if (-not $Process.HasExited) {
+                            throw
+                        }
+                    }
                 }
+                if (-not $Process.WaitForExit(5000)) {
+                    throw "$DisplayName could not be reaped after failure."
+                }
+            } catch {
+                $listCleanupFailures.Add($_.Exception)
             }
         }
-        throw $objFailure
+        throw
     } finally {
         $objTimer.Stop()
-        $objCancel.Dispose()
-        $Process.Dispose()
+        $listCleanupFailures.AddRange([Exception[]] @(Close-AgentInstructionProcessResource -Resource @(
+                    $objOutputReader, $objErrorReader, $objCancellationTokenSource, $Process)))
+        if ($listCleanupFailures.Count -gt 0) {
+            if ($null -eq $objPrimaryFailure) {
+                throw [AggregateException]::new('Bounded process cleanup failed.', $listCleanupFailures.ToArray())
+            }
+            $arrCleanupFailureTypes = [string[]]@(
+                foreach ($objCleanupError in $listCleanupFailures) {
+                    $objCleanupError.GetType().FullName
+                }
+            )
+            Write-AgentInstructionFailureDetail -Failure $objPrimaryFailure -Name 'CleanupFailureTypes' `
+                -Value $arrCleanupFailureTypes
+        }
     }
+    Write-Verbose 'Finished bounded process execution.'
+    return $objResult
 }
+
 
 function ConvertFrom-GitPathListData {
     # .SYNOPSIS
@@ -2053,7 +3018,7 @@ function ConvertFrom-GitPathListData {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261005.0
+    # Version: 1.2.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -2066,7 +3031,7 @@ function ConvertFrom-GitPathListData {
     )
 
     if ($Bytes.Length -eq 0) {
-        return [string[]] @()
+        return
     }
     if ($Bytes[-1] -ne 0) {
         throw [IO.InvalidDataException]::new('Git path list must end with a NUL byte.')
@@ -2083,7 +3048,7 @@ function ConvertFrom-GitPathListData {
         if ($intByteIndex -eq $intRecordStart) {
             throw [IO.InvalidDataException]::new('Git path list contains an empty path.')
         }
-        $arrPathBytes = $Bytes[$intRecordStart..($intByteIndex - 1)]
+        $arrPathBytes = $Bytes[$intRecordStart .. ($intByteIndex - 1)]
         $strPath = ConvertFrom-StrictUtf8Data `
             -Bytes $arrPathBytes -DisplayName 'Git path'
         if (-not $setPaths.Add($strPath) -and -not $AllowDuplicatePath) {
@@ -2096,7 +3061,7 @@ function ConvertFrom-GitPathListData {
     for ($intByteIndex = 0; $intByteIndex -lt $Bytes.Length; $intByteIndex++) {
         if ($Bytes[$intByteIndex] -eq 0) {
             ConvertFrom-StrictUtf8Data `
-                -Bytes $Bytes[$intRecordStart..($intByteIndex - 1)] `
+                -Bytes $Bytes[$intRecordStart .. ($intByteIndex - 1)] `
                 -DisplayName 'Git path'
             $intRecordStart = $intByteIndex + 1
         }
@@ -2105,36 +3070,45 @@ function ConvertFrom-GitPathListData {
 
 function Read-GitTrackedPath {
     # .SYNOPSIS
-    # Reads a bounded tracked path list from one Git revision.
+    # Lists bounded tracked paths from the Git index or a revision.
     #
     # .DESCRIPTION
-    # Runs Git against one revision and returns its decoded, NUL-delimited tracked paths.
+    # Lists tracked paths from the index or from the tree at the supplied revision.
     #
     # .PARAMETER RepositoryRootPath
     # The absolute path of the trusted Git repository.
     #
     # .PARAMETER Revision
-    # The exact Git revision to inspect.
+    # The exact Git revision to inspect. Omit or pass an empty string to read the index.
     #
     # .PARAMETER MaximumBytes
     # The maximum permitted output size in bytes.
     #
-    # .EXAMPLE
-    # Read-GitTrackedPath @hashtableArguments
+    # .PARAMETER RequireStagedTreeMembership
+    # Lists actual staged paths for admitted exact self-test inputs. Ignores
+    # intent-to-add placeholders and rejects unmerged paths before listing.
     #
-    # # Runs with validated named arguments.
+    # .EXAMPLE
+    # Read-GitTrackedPath -RepositoryRootPath $strRepositoryRootPath -Revision 'HEAD' -MaximumBytes 1048576
+    #
+    # # If HEAD contains README.md and docs/guide.md, emits one string for each path.
+    #
+    # .EXAMPLE
+    # Read-GitTrackedPath -RepositoryRootPath $strEmptyRepositoryPath -MaximumBytes 4096
+    #
+    # # If the repository index has no tracked files, emits no strings.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] One string per decoded tracked path. Listing and decoding failures throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261230.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -2147,13 +3121,64 @@ function Read-GitTrackedPath {
 
         [Parameter(Mandatory)]
         [ValidateRange(1, 2147483646)]
-        [int] $MaximumBytes
+        [int] $MaximumBytes,
+        [Parameter()][switch] $RequireStagedTreeMembership
     )
 
-    $arrArguments = if ([string]::IsNullOrEmpty($Revision)) {
-        @('-C', $RepositoryRootPath, 'ls-files', '--cached', '-z')
+    if ($RequireStagedTreeMembership) {
+        if (-not [string]::IsNullOrEmpty($Revision)) {
+            throw 'A staged-tree listing cannot use a committed revision argument.'
+        }
+        $arrStagedInventoryArguments = @(
+            @('ls-files', '--unmerged', '-z'),
+            @('rev-parse', '--show-object-format=storage')
+        )
+        $intStageInventoryProbe = 0
+        $listStagedInventoryResult = [Collections.Generic.List[pscustomobject]]::new()
+        foreach ($arrProbeArguments in $arrStagedInventoryArguments) {
+            $objStageInventoryStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+            $objStageInventoryStartInfo.UseShellExecute = $false
+            $objStageInventoryStartInfo.CreateNoWindow = $true
+            $objStageInventoryStartInfo.RedirectStandardOutput = $true
+            $objStageInventoryStartInfo.RedirectStandardError = $true
+            foreach ($strArgument in (@('--no-optional-locks', '-C', $RepositoryRootPath) + $arrProbeArguments)) {
+                $objStageInventoryStartInfo.ArgumentList.Add($strArgument)
+            }
+            $objStageInventoryProcess = [Diagnostics.Process]::new()
+            $objStageInventoryProcess.StartInfo = $objStageInventoryStartInfo
+            $intStageProbeLimit = if ($intStageInventoryProbe -eq 0) {
+                $MaximumBytes
+            } else {
+                16
+            }
+            $objStageInventoryResult = Read-BoundedProcessData -Process $objStageInventoryProcess `
+                -MaximumBytes $intStageProbeLimit -TimeoutMilliseconds 10000 `
+                -DisplayName 'Git staged inventory preflight' -RejectStandardError
+            if ($objStageInventoryResult.ExitCode -ne 0) {
+                throw 'Could not verify the staged Git inventory.'
+            }
+            $listStagedInventoryResult.Add($objStageInventoryResult)
+            $intStageInventoryProbe++
+        }
+        if ($listStagedInventoryResult[0].Bytes.Length -ne 0) {
+            throw 'The staged Git inventory has unresolved index entries.'
+        }
+        $strObjectFormat = [Text.Encoding]::ASCII.GetString($listStagedInventoryResult[1].Bytes)
+        # Canonical empty tree IDs for Git's supported repository object formats.
+        $strEmptyTreeId = if ([string]::Equals($strObjectFormat, "sha1`n", [StringComparison]::Ordinal)) {
+            '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+        } elseif ([string]::Equals($strObjectFormat, "sha256`n", [StringComparison]::Ordinal)) {
+            '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'
+        } else {
+            throw 'Git returned an unsupported staged inventory object format.'
+        }
+        $arrArguments = @('--no-optional-locks', '-C', $RepositoryRootPath, 'diff-index', '--cached',
+            '--ita-invisible-in-index', '--ignore-submodules=none', '--name-only', '--no-renames',
+            '--no-ext-diff', '--no-textconv', '-z', $strEmptyTreeId, '--')
+    } elseif ([string]::IsNullOrEmpty($Revision)) {
+        $arrArguments = @('-C', $RepositoryRootPath, 'ls-files', '--cached', '-z')
     } else {
-        @('-C', $RepositoryRootPath, 'ls-tree', '-r', '-z', '--name-only', $Revision)
+        $arrArguments = @('-C', $RepositoryRootPath, 'ls-tree', '-r', '-z', '--name-only', $Revision)
     }
     $objStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
     $objStartInfo.UseShellExecute = $false
@@ -2177,42 +3202,328 @@ function Read-GitTrackedPath {
     return ConvertFrom-GitPathListData -Bytes $objProcessResult.Bytes
 }
 
-function Read-GitPublishedEndpointChangedPath {
+function Get-StagedCandidateEntryMap {
     # .SYNOPSIS
-    # Reads bounded paths changed between the published baseline and final state.
+    # Captures an exact read-only Git path, mode and object map.
     #
     # .DESCRIPTION
-    # Uses exact baseline and final endpoint trees. It does not reconstruct
-    # remote publication events or intermediate topic history.
+    # Uses the bounded name inventory only to size a native raw query.
+    # The complete raw query supplies all selected paths, modes and object IDs.
+    # Excludes intent-only entries and rejects unresolved or malformed input.
+    # Does not write an index or a Git tree object.
     #
     # .PARAMETER RepositoryRootPath
-    # The absolute path of the trusted Git repository.
+    # The actual repository containing the staged or committed entries.
     #
-    # .PARAMETER BaselineRevision
-    # The authenticated published baseline commit, or the zero object ID.
+    # .PARAMETER Revision
+    # Optional exact checkout commit. An omitted value selects the staged index.
     #
-    # .PARAMETER FinalRevision
-    # The authenticated published final commit.
-    #
-    # .PARAMETER MaximumBytes
-    # The maximum permitted Git path-list output size.
+    # .PARAMETER MaximumPathBytes
+    # The maximum total UTF-8 bytes in NUL-delimited path records.
     #
     # .EXAMPLE
-    # Read-GitPublishedEndpointChangedPath @hashtableArguments
+    # $objStaged = Get-StagedCandidateEntryMap -RepositoryRootPath $strRoot -MaximumPathBytes 1048576
+    # $objStaged['README.md'].Mode
     #
-    # # Returns the paths whose final state differs from the baseline.
+    # # In an index with a regular README.md, returns 100644.
+    #
+    # .EXAMPLE
+    # Get-StagedCandidateEntryMap -RepositoryRootPath $strUnmergedRoot -MaximumPathBytes 1048576
+    #
+    # # Throws when the staged inventory has an unresolved index entry.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [string] Zero or more changed repository-relative paths.
+    # [Collections.Generic.SortedDictionary[string, pscustomobject]] One ordinal dictionary.
+    # Each [string] key is an exact staged path. Each value has a [string] Mode
+    # from the Git index and a [string] ObjectId in the repository's object format.
+    # An empty source returns an empty dictionary. Admission failures throw.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([Collections.Generic.SortedDictionary[string, pscustomobject]])]
+    param(
+        [Parameter(Mandatory)][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][ValidateRange(1, 1048576)][int] $MaximumPathBytes,
+        [Parameter()][ValidatePattern('\A[0-9a-f]{40}\z')][string] $Revision
+    )
+
+    $boolReadStaged = [string]::IsNullOrEmpty($Revision)
+    $arrSizingPaths = @(Read-GitTrackedPath -RepositoryRootPath $RepositoryRootPath `
+            -MaximumBytes $MaximumPathBytes -Revision $Revision -RequireStagedTreeMembership:$boolReadStaged)
+    # At most 147 bytes for each complete SHA-256 raw record header.
+    $intMaximumRawBytes = $MaximumPathBytes + (147 * $arrSizingPaths.Count)
+    $dictionaryEntries = [Collections.Generic.SortedDictionary[string, pscustomobject]]::new(
+        [StringComparer]::Ordinal)
+    $objFormatStart = [Diagnostics.ProcessStartInfo]::new('git')
+    $objFormatStart.UseShellExecute = $false
+    $objFormatStart.CreateNoWindow = $true
+    $objFormatStart.RedirectStandardOutput = $true
+    $objFormatStart.RedirectStandardError = $true
+    foreach ($strArgument in @('--no-optional-locks', '-C', $RepositoryRootPath, 'rev-parse', '--show-object-format=storage')) {
+        $objFormatStart.ArgumentList.Add($strArgument)
+    }
+    $objFormatProcess = [Diagnostics.Process]::new()
+    $objFormatProcess.StartInfo = $objFormatStart
+    $objFormatResult = Read-BoundedProcessData -Process $objFormatProcess -MaximumBytes 16 `
+        -TimeoutMilliseconds 10000 -DisplayName 'Git staged object format' -RejectStandardError
+    if ($objFormatResult.ExitCode -ne 0) {
+        throw 'Could not determine the staged candidate Git object format.'
+    }
+    $strObjectFormat = [Text.Encoding]::ASCII.GetString($objFormatResult.Bytes)
+    if ([string]::Equals($strObjectFormat, "sha1`n", [StringComparison]::Ordinal)) {
+        $strEmptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+        $intObjectLength = 40
+    } elseif ([string]::Equals($strObjectFormat, "sha256`n", [StringComparison]::Ordinal)) {
+        $strEmptyTree = '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'
+        $intObjectLength = 64
+    } else {
+        throw 'Git returned an unsupported staged candidate object format.'
+    }
+
+    $objStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+    $objStartInfo.UseShellExecute = $false
+    $objStartInfo.CreateNoWindow = $true
+    $objStartInfo.RedirectStandardOutput = $true
+    $objStartInfo.RedirectStandardError = $true
+    $arrArguments = @('--no-optional-locks', '-C', $RepositoryRootPath)
+    $arrArguments += if ($boolReadStaged) {
+        @('diff-index', '--cached', '--ita-invisible-in-index')
+    } else {
+        @('diff-tree', '--no-commit-id')
+    }
+    $arrArguments += @('--ignore-submodules=none', '--raw', '--no-abbrev', '--no-renames',
+        '--no-ext-diff', '--no-textconv', '-r', '-z', $strEmptyTree)
+    if (-not $boolReadStaged) {
+        $arrArguments += $Revision
+    }
+    foreach ($strArgument in ($arrArguments + '--')) {
+        $objStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objProcess = [Diagnostics.Process]::new()
+    $objProcess.StartInfo = $objStartInfo
+    $objResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes $intMaximumRawBytes `
+        -TimeoutMilliseconds 10000 -DisplayName 'Git staged candidate entries' -RejectStandardError
+    if ($objResult.ExitCode -ne 0) {
+        throw 'Could not read the staged candidate entries.'
+    }
+    if ($objResult.Bytes.Length -eq 0) {
+        return ,$dictionaryEntries
+    }
+    $strRawEntries = ConvertFrom-StrictUtf8Data -Bytes $objResult.Bytes -DisplayName 'Git staged candidate entries'
+    $arrFields = $strRawEntries.Split([char]0)
+    if (($arrFields.Length -lt 3) -or ($arrFields.Length % 2 -ne 1) -or $arrFields[-1].Length -ne 0) {
+        throw 'The staged candidate entries are not complete NUL-delimited records.'
+    }
+    $strPattern = '\A:000000 (?<mode>100644|100755|120000|160000) 0{' + $intObjectLength +
+        '} (?<id>[0-9a-f]{' + $intObjectLength + '}) A\z'
+    $objEntryPattern = [regex]::new($strPattern, [Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $intPathBytes = 0
+    for ($intField = 0; $intField -lt ($arrFields.Length - 1); $intField += 2) {
+        $objHeader = $objEntryPattern.Match($arrFields[$intField])
+        $strPath = $arrFields[$intField + 1]
+        $strObjectId = $objHeader.Groups['id'].Value
+        if (-not $objHeader.Success -or [string]::IsNullOrEmpty($strPath) -or
+            [string]::Equals($strObjectId, ('0' * $intObjectLength), [StringComparison]::Ordinal) -or
+            $dictionaryEntries.ContainsKey($strPath)) {
+            throw 'The staged candidate index changed or has unsupported or unresolved entries.'
+        }
+        $intPathBytes += [Text.Encoding]::UTF8.GetByteCount($strPath) + 1
+        if ($intPathBytes -gt $MaximumPathBytes) {
+            throw 'The staged candidate path list exceeds its byte limit.'
+        }
+        $dictionaryEntries.Add($strPath, [pscustomobject]@{
+                Mode = $objHeader.Groups['mode'].Value
+                ObjectId = $strObjectId
+            })
+    }
+    return ,$dictionaryEntries
+}
+
+
+function Assert-StagedCandidateEntryMap {
+    # .SYNOPSIS
+    # Confirms that the current logical Git index still matches the captured map.
+    #
+    # .DESCRIPTION
+    # Compares every staged path, mode and object ID. Ignores index metadata
+    # that cannot change the candidate tree. A mismatch throws.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The actual repository containing the normal Git index.
+    #
+    # .PARAMETER Expected
+    # The ordinal entry map captured before validation.
+    #
+    # .PARAMETER MaximumPathBytes
+    # The original staged path budget in bytes.
+    #
+    # .EXAMPLE
+    # Assert-StagedCandidateEntryMap -RepositoryRootPath $strRoot -Expected $objStaged -MaximumPathBytes 1048576
+    #
+    # # Returns no output if every staged entry is unchanged.
+    #
+    # .EXAMPLE
+    # Assert-StagedCandidateEntryMap -RepositoryRootPath $strChangedRoot -Expected $objPrior -MaximumPathBytes 1048576
+    #
+    # # Throws if a staged object changes even when all paths are unchanged.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. Admission or comparison failure throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][AllowEmptyCollection()]
+        [Collections.Generic.SortedDictionary[string, pscustomobject]] $Expected,
+        [Parameter(Mandatory)][int] $MaximumPathBytes
+    )
+
+    $dictionaryCurrent = Get-StagedCandidateEntryMap -RepositoryRootPath $RepositoryRootPath `
+        -MaximumPathBytes $MaximumPathBytes
+    if ($dictionaryCurrent.psbase.Count -ne $Expected.psbase.Count) {
+        throw 'The staged candidate changed during validation.'
+    }
+    foreach ($objEntry in $Expected.GetEnumerator()) {
+        $objCurrent = $null
+        if (-not $dictionaryCurrent.TryGetValue($objEntry.Key, [ref]$objCurrent) -or
+            -not [string]::Equals($objCurrent.Mode, $objEntry.Value.Mode, [StringComparison]::Ordinal) -or
+            -not [string]::Equals($objCurrent.ObjectId, $objEntry.Value.ObjectId, [StringComparison]::Ordinal)) {
+            throw 'The staged candidate changed during validation.'
+        }
+    }
+}
+
+
+function Get-OrdinalUniqueString {
+    # .SYNOPSIS
+    # Returns exact distinct strings in ordinal order.
+    #
+    # .DESCRIPTION
+    # Uses an ordinal comparer for both identity and ordering. Case variants and
+    # Unicode-normalization variants remain distinct.
+    #
+    # .PARAMETER Value
+    # The nonempty strings to sort and deduplicate by ordinal identity.
+    #
+    # .EXAMPLE
+    # Get-OrdinalUniqueString -Value @('docs/Foo.md', 'docs/foo.md', 'docs/Foo.md')
+    #
+    # # Returns both case variants once in ordinal order.
+    #
+    # .EXAMPLE
+    # Get-OrdinalUniqueString -Value ([string[]]@())
+    #
+    # # Returns no strings for an empty input array.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] Each exact distinct string in ordinal order.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261223.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]] $Value
+    )
+
+    $setOrdinalValues = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($strValue in $Value) {
+        if ([string]::IsNullOrEmpty($strValue)) {
+            throw [IO.InvalidDataException]::new(
+                'Ordinal string ordering requires nonempty strings.')
+        }
+        [void]$setOrdinalValues.Add($strValue)
+    }
+    foreach ($strValue in $setOrdinalValues) {
+        $strValue
+    }
+}
+
+function Read-GitPublishedEndpointChangedPath {
+    # .SYNOPSIS
+    # Reads bounded paths changed between the published baseline and final state.
+    #
+    # .DESCRIPTION
+    # Uses the complete exact baseline and final trees without a path filter.
+    # Includes changed Git submodule entries regardless of ignore settings.
+    # Preserves exact spelling and returns ordinally sorted distinct paths.
+    # For published validation, the caller authenticates both commit IDs and
+    # the required checkout before calling. Private Git fixtures can pass tree IDs.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the trusted Git repository.
+    #
+    # .PARAMETER BaselineRevision
+    # The existing baseline commit or tree as a full lowercase 40-character Git object ID.
+    #
+    # .PARAMETER FinalRevision
+    # The existing final commit or tree as a full lowercase 40-character Git object ID.
+    #
+    # .PARAMETER MaximumBytes
+    # The maximum permitted Git path-list output size.
+    #
+    # .EXAMPLE
+    # # $strBefore and $strAfter are authenticated commits where only docs/profile.md changed.
+    # Read-GitPublishedEndpointChangedPath -RepositoryRootPath $strRoot `
+    #     -BaselineRevision $strBefore -FinalRevision $strAfter -MaximumBytes 1048576
+    #
+    # # Returns docs/profile.md because that path differs between the endpoint trees.
+    #
+    # .EXAMPLE
+    # Read-GitPublishedEndpointChangedPath -RepositoryRootPath $strRoot `
+    #     -BaselineRevision $strRevision -FinalRevision $strRevision `
+    #     -MaximumBytes 1048576
+    #
+    # # Returns no paths when both endpoints are identical.
+    #
+    # .EXAMPLE
+    # Read-GitPublishedEndpointChangedPath -RepositoryRootPath $strRoot `
+    #     -BaselineRevision ('0' * 40) -FinalRevision $strAfter -MaximumBytes 1048576
+    #
+    # # Throws because the all-zero object ID does not resolve to an endpoint tree.
+    #
+    # .EXAMPLE
+    # Read-GitPublishedEndpointChangedPath -RepositoryRootPath $strFixtureRoot `
+    #     -BaselineRevision $strGitlinkBaselineTree -FinalRevision $strGitlinkFinalTree -MaximumBytes 4096
+    #
+    # # Returns link-fixture when that gitlink is the only changed tree entry.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] Zero or more changed repository-relative paths. An unavailable
+    # endpoint, invalid path data, or a failed or oversized Git read throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -2223,13 +3534,13 @@ function Read-GitPublishedEndpointChangedPath {
     )
 
     foreach ($strRevision in @($BaselineRevision, $FinalRevision)) {
-        if ($strRevision -cnotmatch '^[0-9a-f]{40}$') {
-            throw 'The document comparison requires two full commit hashes.'
+        if ($strRevision -cnotmatch '\A[0-9a-f]{40}\z') {
+            throw 'The document comparison requires two full lowercase Git object IDs.'
         }
     }
     $arrArguments = @('-C', $RepositoryRootPath, 'diff', '--name-only', '-z',
-        '--no-renames', '--no-ext-diff', '--no-textconv',
-        $BaselineRevision, $FinalRevision, '--', ':(top)**')
+        '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none',
+        $BaselineRevision, $FinalRevision, '--')
     $objStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
     $objStartInfo.UseShellExecute = $false
     $objStartInfo.CreateNoWindow = $true
@@ -2247,7 +3558,7 @@ function Read-GitPublishedEndpointChangedPath {
         throw 'Could not enumerate paths changed between published endpoints.'
     }
     $arrPaths = @(ConvertFrom-GitPathListData -Bytes $objResult.Bytes)
-    return @($arrPaths | Sort-Object -Unique)
+    Get-OrdinalUniqueString -Value $arrPaths
 }
 
 function Read-GitStagedInputPath {
@@ -2255,7 +3566,7 @@ function Read-GitStagedInputPath {
     # Reads the bounded staged ACMR path set.
     #
     # .DESCRIPTION
-    # Uses NUL Git output and the existing strict path decoder. Native failures,
+    # Uses NUL Git output regardless of local submodule-ignore settings. Native failures,
     # malformed paths, incomplete records and oversized output are rejected.
     #
     # .PARAMETER RepositoryRootPath
@@ -2269,6 +3580,12 @@ function Read-GitStagedInputPath {
     #
     # # Returns exact staged paths without reading their bodies.
     #
+    # .EXAMPLE
+    # $arrStagedPaths = @(Read-GitStagedInputPath -RepositoryRootPath $strCleanRoot -MaximumBytes 1024)
+    # $arrStagedPaths.Count
+    #
+    # # With an unchanged index, the command emits no paths and the captured array count is 0.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -2279,7 +3596,7 @@ function Read-GitStagedInputPath {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261003.0
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -2292,15 +3609,366 @@ function Read-GitStagedInputPath {
     $objStartInfo.RedirectStandardOutput = $true
     $objStartInfo.RedirectStandardError = $true
     foreach ($strArgument in @('-C', $RepositoryRootPath, 'diff', '--cached',
-            '--name-only', '--diff-filter=ACMR', '--no-ext-diff', '--no-textconv', '-z', '--')) {
+            '--ita-invisible-in-index', '--ignore-submodules=none', '--name-only', '--diff-filter=ACMR',
+            '--no-ext-diff', '--no-textconv', '-z', '--')) {
         $objStartInfo.ArgumentList.Add($strArgument)
     }
     $objProcess = [Diagnostics.Process]::new()
     $objProcess.StartInfo = $objStartInfo
     $objResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes $MaximumBytes `
         -TimeoutMilliseconds 10000 -DisplayName 'staged validator input paths'
-    if ($objResult.ExitCode -ne 0) { throw 'Could not inspect staged validator input paths.' }
+    if ($objResult.ExitCode -ne 0) {
+        throw 'Could not inspect staged validator input paths.'
+    }
     ConvertFrom-GitPathListData -Bytes $objResult.Bytes
+}
+
+function Format-RepositoryPathDiagnostic {
+    # .SYNOPSIS
+    # Formats an original repository path for use in diagnostics.
+    #
+    # .DESCRIPTION
+    # Quotes the path as JSON and escapes control characters remaining in
+    # that representation. It does not interpret the path.
+    #
+    # .PARAMETER Path
+    # The original path to display, including empty strings.
+    #
+    # .EXAMPLE
+    # Format-RepositoryPathDiagnostic -Path 'docs/example.md'
+    #
+    # # Returns the literal quoted path.
+    #
+    # .EXAMPLE
+    # Format-RepositoryPathDiagnostic -Path "docs/odd$([char]10)name.md"
+    #
+    # # Returns "docs/odd\nname.md" as one string with an escaped newline.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The control-escaped path representation.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Path)
+
+    $strPathJson = ConvertTo-Json -InputObject $Path -Compress
+    return [regex]::Replace($strPathJson, '\p{Cc}', {
+            param([Text.RegularExpressions.Match] $Control)
+            '\u' + ([int][char]$Control.Value).ToString('x4', [Globalization.CultureInfo]::InvariantCulture)
+        })
+}
+
+function Assert-WindowsSafeRepositoryRelativePath {
+    # .SYNOPSIS
+    # Validates an original repository-relative path before resolution.
+    #
+    # .DESCRIPTION
+    # Checks each unnormalized component for Windows aliases and invalid names.
+    # Uses culture-invariant case rules for reserved device names.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The original Git repository-relative path to validate.
+    #
+    # .EXAMPLE
+    # Assert-WindowsSafeRepositoryRelativePath @hashtableArguments
+    #
+    # # Returns no output when every original path component is safe.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'docs/NUL.md'
+    # Assert-WindowsSafeRepositoryRelativePath @hashtableArguments
+    #
+    # # Reports the JSON-escaped original name before resolving the alias.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [void] No output. Throws when the original relative path is unsafe.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $RepositoryRelativePath
+    )
+
+    $strOriginalPathDisplay = Format-RepositoryPathDiagnostic -Path $RepositoryRelativePath
+    $strUnsafePathMessage = (
+        "The original Windows repository-relative path $strOriginalPathDisplay is unsafe."
+    )
+    $arrPathComponents = $RepositoryRelativePath.Split('/')
+    $strReservedDevicePattern = (
+        '(?i)^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|' +
+        'COM(?:[1-9]|\u00B9|\u00B2|\u00B3)|' +
+        'LPT(?:[1-9]|\u00B9|\u00B2|\u00B3))(?: *\..*)?$'
+    )
+    foreach ($strPathComponent in $arrPathComponents) {
+        if ([string]::IsNullOrEmpty($strPathComponent) -or
+            [string]::Equals($strPathComponent, '.', [StringComparison]::Ordinal) -or
+            [string]::Equals($strPathComponent, '..', [StringComparison]::Ordinal) -or
+            $strPathComponent.EndsWith('.', [StringComparison]::Ordinal) -or
+            $strPathComponent.EndsWith(' ', [StringComparison]::Ordinal) -or
+            $strPathComponent -match '[<>:"|?*\p{Cc}]' -or
+            [regex]::IsMatch(
+                $strPathComponent,
+                $strReservedDevicePattern,
+                [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+            )) {
+            throw [IO.InvalidDataException]::new($strUnsafePathMessage)
+        }
+    }
+    if ($RepositoryRelativePath.Contains('\', [StringComparison]::Ordinal)) {
+        throw [IO.InvalidDataException]::new($strUnsafePathMessage)
+    }
+}
+
+function Get-WindowsSafeRepositoryPath {
+    # .SYNOPSIS
+    # Joins a root with a validated original Git path.
+    #
+    # .DESCRIPTION
+    # Validates every original component before Join-Path touches the input.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The trusted repository root path.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The original Git repository-relative path to validate and join.
+    #
+    # .EXAMPLE
+    # Get-WindowsSafeRepositoryPath @hashtableArguments
+    #
+    # # Returns the resolved path after every original component passes checks.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'docs/NUL.md'
+    # Get-WindowsSafeRepositoryPath @hashtableArguments
+    #
+    # # Throws before Join-Path can normalize an unsafe Windows name.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The absolute path under the repository root.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $RepositoryRelativePath
+    )
+
+    Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $RepositoryRelativePath
+    return Join-Path -Path $RepositoryRootPath -ChildPath $RepositoryRelativePath
+}
+
+function Test-UnixRepositoryRegularInput {
+    # .SYNOPSIS
+    # Establishes regular Unix worktree input type before opening a path.
+    #
+    # .DESCRIPTION
+    # Uses typed nonfollowing filesystem metadata when available. On older
+    # PowerShell hosts uses a bounded literal Node lstat probe. This proves
+    # type when observed. It does not make a later separate file open atomic.
+    #
+    # .PARAMETER FileSystemItem
+    # The exact item from the module-qualified filesystem provider.
+    #
+    # .PARAMETER Path
+    # The validated absolute path supplied to the older-host type probe.
+    #
+    # .PARAMETER UseNativeProbe
+    # Requests the bounded lstat path directly for portable fixture coverage.
+    #
+    # .EXAMPLE
+    # # On Unix, $objFile comes from the FileSystem provider for this regular file.
+    # Test-UnixRepositoryRegularInput -FileSystemItem $objFile -Path $objFile.FullName
+    #
+    # # Returns true when this exact item is a regular file.
+    #
+    # .EXAMPLE
+    # # On Unix, $objDirectory is an existing directory from the FileSystem provider.
+    # Test-UnixRepositoryRegularInput -FileSystemItem $objDirectory -Path $objDirectory.FullName
+    #
+    # # Returns false because the verified item is a directory.
+    #
+    # .EXAMPLE
+    # Test-UnixRepositoryRegularInput -FileSystemItem $objFile -Path 'relative.md'
+    #
+    # # Throws because the supplied path is not the absolute path of that exact item.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [bool] True for a positively classified regular file. False for a positively
+    # classified nonregular item. Invalid input or unavailable classification throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261228.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][IO.FileSystemInfo] $FileSystemItem,
+        [Parameter(Mandatory)][string] $Path,
+        [Parameter()][switch] $UseNativeProbe
+    )
+    if ($IsWindows -or -not [IO.Path]::IsPathFullyQualified($Path) -or
+        -not [string]::Equals($FileSystemItem.FullName, $Path, [StringComparison]::Ordinal) -or
+        -not [string]::Equals($FileSystemItem.PSProvider.Name, 'FileSystem', [StringComparison]::Ordinal)) {
+        throw 'Unix worktree type classification requires the exact filesystem item.'
+    }
+    if (-not $UseNativeProbe) {
+        $objUnixStatProperty = $FileSystemItem.PSObject.Properties['UnixStat']
+        if ($null -ne $objUnixStatProperty -and $null -ne $objUnixStatProperty.Value -and
+            [string]::Equals($objUnixStatProperty.Value.GetType().FullName,
+                'System.Management.Automation.Platform+Unix+CommonStat', [StringComparison]::Ordinal)) {
+            $objItemType = $objUnixStatProperty.Value.ItemType
+            if ($objItemType -is [Enum] -and [Enum]::IsDefined($objItemType.GetType(), $objItemType)) {
+                return [string]::Equals($objItemType.ToString(), 'File', [StringComparison]::Ordinal)
+            }
+        }
+    }
+    $objNode = Get-NodeApplicationContext
+    if ($null -eq $objNode) {
+        throw 'Unix worktree file type is unavailable. The verifier requires a supported Node application.'
+    }
+    $objStartInfo = [Diagnostics.ProcessStartInfo]::new($objNode.Path)
+    $objStartInfo.UseShellExecute = $false
+    $objStartInfo.CreateNoWindow = $true
+    $objStartInfo.RedirectStandardOutput = $true
+    $objStartInfo.RedirectStandardError = $true
+    [void]$objStartInfo.Environment.Remove('NODE_OPTIONS')
+    [void]$objStartInfo.Environment.Remove('NODE_PATH')
+    $strProbeSource = 'const fs=require("node:fs");process.stdout.write(fs.lstatSync(process.argv[1]).isFile() ? "1" : "0");'
+    foreach ($strArgument in @('-e', $strProbeSource, '--', $Path)) {
+        $objStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objProbe = [Diagnostics.Process]::new()
+    $objProbe.StartInfo = $objStartInfo
+    $objProbeResult = Read-BoundedProcessData -Process $objProbe -MaximumBytes 1 -TimeoutMilliseconds 2500 `
+        -DisplayName 'Unix worktree file type' -RejectStandardError
+    if ($objProbeResult.ExitCode -ne 0 -or $null -eq $objProbeResult.Bytes -or
+        $objProbeResult.Bytes.Length -ne 1 -or $objProbeResult.Bytes -isnot [byte[]] -or
+        $objProbeResult.Bytes[0] -notin @(48, 49)) {
+        throw 'Unix worktree type classification returned no valid type record.'
+    }
+    return $objProbeResult.Bytes[0] -eq 49
+}
+
+function Get-RepositoryPathComponentObservation {
+    # .SYNOPSIS
+    # Observes the exact names of components beneath a trusted root.
+    #
+    # .DESCRIPTION
+    # Enumerates the actual entries and requires ordinal name matches.
+    # Rejects linked components and returns each observed item and its identity fields.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the trusted directory.
+    #
+    # .PARAMETER Components
+    # The validated literal names in repository-relative order.
+    #
+    # .PARAMETER DisplayName
+    # The trusted label to use in diagnostics.
+    #
+    # .EXAMPLE
+    # Get-RepositoryPathComponentObservation -RepositoryRootPath $strRoot -Components @('docs', 'profile.md') -DisplayName 'Reader profile'
+    #
+    # # Returns two exact path observations from root to leaf.
+    #
+    # .EXAMPLE
+    # Get-RepositoryPathComponentObservation -RepositoryRootPath $strRoot -Components @('missing.md') -DisplayName 'Optional document'
+    #
+    # # Throws when the listed entry is absent.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [pscustomobject] One observation per component, in root-to-leaf order.
+    # Path is the [string] absolute path. Type is the [string] full runtime type name.
+    # CreationTimeUtcTicks is the [long] creation time in UTC ticks. Item is
+    # the [System.IO.FileSystemInfo] instance returned by the FileSystem provider.
+    # An absent or unsafe component throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][string[]] $Components,
+        [Parameter(Mandatory)][string] $DisplayName
+    )
+
+    $strParentPath = $RepositoryRootPath
+    $objOptions = [IO.EnumerationOptions]::new()
+    $objOptions.AttributesToSkip = [IO.FileAttributes] 0
+    $objOptions.IgnoreInaccessible = $false
+    foreach ($strName in $Components) {
+        $objDirectory = [IO.DirectoryInfo]::new($strParentPath)
+        $objMatchingEntry = $null
+        foreach ($objCandidateEntry in $objDirectory.EnumerateFileSystemInfos($strName, $objOptions)) {
+            if ([string]::Equals($objCandidateEntry.Name, $strName, [StringComparison]::Ordinal)) {
+                if ($null -ne $objMatchingEntry) {
+                    throw "$DisplayName is unsafe: more than one exact directory entry for '$strName'."
+                }
+                $objMatchingEntry = $objCandidateEntry
+            }
+        }
+        if ($null -eq $objMatchingEntry) {
+            throw "$DisplayName does not exist as an exact directory entry for '$strName'."
+        }
+
+        $strParentPath = $objMatchingEntry.FullName
+        $objItem = Microsoft.PowerShell.Management\Get-Item -Force -LiteralPath $strParentPath -ErrorAction Stop
+        $objItemLinkType = $objItem.PSObject.Properties['LinkType']
+        if (($objMatchingEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+            ($objItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+            ($null -ne $objItemLinkType -and -not [string]::IsNullOrEmpty($objItemLinkType.Value))) {
+            throw "$DisplayName has an unsafe linked path component: $strName."
+        }
+        [pscustomobject]@{
+            Path = $strParentPath
+            Type = $objItem.GetType().FullName
+            CreationTimeUtcTicks = $objItem.CreationTimeUtc.Ticks
+            Item = $objItem
+        }
+    }
 }
 
 function Read-RepositoryInputData {
@@ -2309,6 +3977,11 @@ function Read-RepositoryInputData {
     #
     # .DESCRIPTION
     # Reads one worktree file only after exact repository metadata validation.
+    # Verifies each original directory name before the read and checks it again
+    # afterward. The separate checks do not make the file open atomic.
+    # An initial Git index I/O failure includes this input's context and
+    # keeps the original exception as its cause. Other lookup failures
+    # retain their own diagnostics.
     #
     # .PARAMETER Path
     # The absolute worktree path to read.
@@ -2328,24 +4001,35 @@ function Read-RepositoryInputData {
     # .PARAMETER RequireIndexContentMatch
     # Requires this staged input to equal its bounded strict UTF-8 index content.
     #
+    # .PARAMETER StagedEntry
+    # The optional exact staged path/mode/object map from the parent validator.
+    # A null map preserves the standalone helper's ordinary index behavior.
+    #
     # .EXAMPLE
     # Read-RepositoryInputData @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # Returns one byte array after input validation succeeds.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RequireIndexContentMatch = $true
+    # $arrBytes = Read-RepositoryInputData @hashtableArguments
+    #
+    # # Returns one array after staged and worktree bytes match.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Byte] Zero or more validated bytes described in the function description.
+    # [System.Byte[]] One array with all validated bytes, including an empty array.
+    # Read or validation failure throws before any byte array is emitted.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261003.0
+    # Version: 2.0.20261230.0
     [CmdletBinding(PositionalBinding = $false)]
-    [OutputType([byte])]
+    [OutputType([byte[]])]
     param(
         [Parameter(Mandatory)]
         [string] $Path,
@@ -2363,40 +4047,42 @@ function Read-RepositoryInputData {
         [ValidateRange(1, 2147483646)]
         [int] $MaximumBytes,
 
-        [Parameter()][switch] $RequireIndexContentMatch
+        [Parameter()][switch] $RequireIndexContentMatch,
+        [Parameter()][AllowNull()][AllowEmptyCollection()]
+        [Collections.Generic.SortedDictionary[string, pscustomobject]] $StagedEntry
     )
 
-    $arrGitIndexEntries = @(& git -C $RepositoryRootPath ls-files --stage -- $RepositoryRelativePath 2>&1)
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not inspect the Git index entry for $DisplayName`: $($arrGitIndexEntries -join ' ')"
+    Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $RepositoryRelativePath
+    $hashtableIndexArguments = @{
+        RepositoryRootPath = $RepositoryRootPath
+        RepositoryRelativePath = $RepositoryRelativePath
+        RequireStagedTreeMembership = $RequireIndexContentMatch -or $null -ne $StagedEntry
+        StagedEntry = $StagedEntry
+    }
+    try {
+        $strOriginalIndexBlob = Get-GitRegularFileBlobId @hashtableIndexArguments -ErrorAction Stop
+    } catch [IO.IOException] {
+        throw [IO.IOException]::new(
+            "Could not inspect the Git index entry for $DisplayName`: $($_.Exception.Message)",
+            $_.Exception)
     }
 
-    $strGitMode = $null
-    $strGitStage = $null
-    if ($arrGitIndexEntries.Count -eq 1) {
-        $objGitIndexMatch = [regex]::Match(
-            [string] $arrGitIndexEntries[0],
-            '^(?<Mode>[0-7]{6}) [0-9a-f]+ (?<Stage>[0-3])\t'
-        )
-        if ($objGitIndexMatch.Success) {
-            $strGitMode = $objGitIndexMatch.Groups['Mode'].Value
-            $strGitStage = $objGitIndexMatch.Groups['Stage'].Value
-        }
+    $objRootProvider = $null
+    $objRootDrive = $null
+    $strProviderRootPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $RepositoryRootPath, [ref]$objRootProvider, [ref]$objRootDrive)
+    $objInputProvider = $null
+    $objInputDrive = $null
+    $strProviderInputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path, [ref]$objInputProvider, [ref]$objInputDrive)
+    if ($null -eq $objRootProvider -or $null -eq $objInputProvider -or
+        -not [string]::Equals($objRootProvider.Name, 'FileSystem', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objInputProvider.Name, 'FileSystem', [StringComparison]::Ordinal)) {
+        throw "$DisplayName requires FileSystem paths for the repository root and worktree input."
     }
-
-    if ([IO.Path]::IsPathRooted($RepositoryRelativePath) -or
-        $RepositoryRelativePath.Contains('\', [StringComparison]::Ordinal) -or
-        $RepositoryRelativePath -match '(^|/)\.\.?(/|$)') {
-        throw "$DisplayName has an invalid repository-relative input path."
-    }
-    $strRepositoryRootFullPath = [IO.Path]::GetFullPath(
-        $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-            $RepositoryRootPath
-        )
-    ).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-    $strResolvedInputPath = [IO.Path]::GetFullPath(
-        $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
-    )
+    $strRepositoryRootFullPath = [IO.Path]::GetFullPath($strProviderRootPath).TrimEnd(
+        [IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    $strResolvedInputPath = [IO.Path]::GetFullPath($strProviderInputPath)
     $strExpectedInputPath = [IO.Path]::GetFullPath(
         [IO.Path]::Combine(
             $strRepositoryRootFullPath,
@@ -2422,115 +4108,82 @@ function Read-RepositoryInputData {
         throw "$DisplayName must resolve to its exact path beneath the repository root."
     }
 
-    $listComponentSnapshots = [Collections.Generic.List[pscustomobject]]::new()
-    $strComponentPath = $strRepositoryRootFullPath
-    foreach ($strPathComponent in $RepositoryRelativePath.Split('/')) {
-        $strComponentPath = [IO.Path]::Combine($strComponentPath, $strPathComponent)
-        $objComponentItem = Get-Item -Force -LiteralPath $strComponentPath
-        $objComponentLinkTypeProperty =
-            $objComponentItem.PSObject.Properties['LinkType']
-        $strComponentLinkType = if ($null -eq $objComponentLinkTypeProperty) {
-            ''
-        } else {
-            [string]$objComponentLinkTypeProperty.Value
-        }
-        if (($objComponentItem.Attributes -band
-                [IO.FileAttributes]::ReparsePoint) -ne 0 -or
-            -not [string]::IsNullOrEmpty($strComponentLinkType)) {
-            throw (
-                "$DisplayName has an unsafe linked path component: " +
-                "$strPathComponent."
-            )
-        }
-        $listComponentSnapshots.Add([pscustomobject]@{
-                Path = $strComponentPath
-                Type = $objComponentItem.GetType().FullName
-                CreationTimeUtcTicks = $objComponentItem.CreationTimeUtc.Ticks
-            })
+    $arrExpectedComponents = $RepositoryRelativePath.Split('/')
+    $hashtableComponentArguments = @{
+        RepositoryRootPath = $strRepositoryRootFullPath
+        Components = $arrExpectedComponents
+        DisplayName = $DisplayName
     }
-
-    $objInputItem = Get-Item -Force -LiteralPath $strResolvedInputPath
+    $arrBefore = @(Get-RepositoryPathComponentObservation @hashtableComponentArguments)
+    if ($arrBefore.Count -ne $arrExpectedComponents.Count) {
+        throw "$DisplayName did not return the expected path component count before the read."
+    }
+    $objInputItem = $arrBefore[-1].Item
+    $strResolvedInputPath = $arrBefore[-1].Path
     $objLinkTypeProperty = $objInputItem.PSObject.Properties['LinkType']
     $strLinkType = if ($null -eq $objLinkTypeProperty) {
         ''
     } else {
         [string] $objLinkTypeProperty.Value
     }
-    $objUnixModeProperty = $objInputItem.PSObject.Properties['UnixMode']
-    $strUnixMode = if ($null -eq $objUnixModeProperty) {
-        ''
-    } else {
-        [string] $objUnixModeProperty.Value
-    }
     $arrMetadataFailures = @(Get-RepositoryInputMetadataFailure `
             -DisplayName $DisplayName `
-            -GitIndexEntryCount $arrGitIndexEntries.Count `
-            -GitMode $strGitMode `
-            -GitStage $strGitStage `
             -IsFileInfo ($objInputItem -is [System.IO.FileInfo]) `
             -Attributes $objInputItem.Attributes `
-            -LinkType $strLinkType `
-            -UnixMode $strUnixMode)
+            -LinkType $strLinkType)
     if ($arrMetadataFailures.Count -gt 0) {
         throw "Repository input is unsafe:`n- $($arrMetadataFailures -join "`n- ")"
     }
 
+    if (-not $IsWindows -and
+        -not (Test-UnixRepositoryRegularInput -FileSystemItem $objInputItem -Path $strResolvedInputPath)) {
+        throw "$DisplayName must have a regular Unix file type."
+    }
+
+    # A one-byte buffer disables managed read-ahead beyond the cap probe.
     $objInputStream = [System.IO.FileStream]::new(
         $strResolvedInputPath,
         [System.IO.FileMode]::Open,
         [System.IO.FileAccess]::Read,
-        [System.IO.FileShare]::Read
+        [System.IO.FileShare]::Read,
+        1
     )
     try {
-        $arrInputBytes = [byte[]]@(Read-BoundedStreamData `
+        $arrInputBytes = Read-BoundedStreamData `
             -Stream $objInputStream `
             -MaximumBytes $MaximumBytes `
-            -DisplayName $DisplayName)
+            -DisplayName $DisplayName
     } finally {
         $objInputStream.Dispose()
     }
-    foreach ($objComponentSnapshot in $listComponentSnapshots) {
-        $objComponentItem = Get-Item -Force -LiteralPath $objComponentSnapshot.Path
-        $objComponentLinkTypeProperty =
-            $objComponentItem.PSObject.Properties['LinkType']
-        $strComponentLinkType = if ($null -eq $objComponentLinkTypeProperty) {
-            ''
-        } else {
-            [string]$objComponentLinkTypeProperty.Value
-        }
-        if (($objComponentItem.Attributes -band
-                [IO.FileAttributes]::ReparsePoint) -ne 0 -or
-            -not [string]::IsNullOrEmpty($strComponentLinkType) -or
-            $objComponentItem.GetType().FullName -cne $objComponentSnapshot.Type -or
-            $objComponentItem.CreationTimeUtc.Ticks -ne
-                $objComponentSnapshot.CreationTimeUtcTicks) {
+    $arrAfter = @(Get-RepositoryPathComponentObservation @hashtableComponentArguments)
+    if ($arrAfter.Count -ne $arrExpectedComponents.Count) {
+        throw "$DisplayName did not return the expected path component count after the read."
+    }
+    for ($intComponent = 0; $intComponent -lt $arrBefore.Count; $intComponent++) {
+        $objBefore = $arrBefore[$intComponent]
+        $objAfter = $arrAfter[$intComponent]
+        if (-not [string]::Equals($objBefore.Path, $objAfter.Path, [StringComparison]::Ordinal) -or
+            -not [string]::Equals($objBefore.Type, $objAfter.Type, [StringComparison]::Ordinal) -or
+            $objBefore.CreationTimeUtcTicks -ne $objAfter.CreationTimeUtcTicks) {
             throw "$DisplayName path components changed during the bounded read."
         }
     }
     if ($RequireIndexContentMatch) {
-        $strIndexBlob = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
-            -RepositoryRelativePath $RepositoryRelativePath
-        $objIndexStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
-        $objIndexStartInfo.UseShellExecute = $false
-        $objIndexStartInfo.CreateNoWindow = $true
-        $objIndexStartInfo.RedirectStandardOutput = $true
-        $objIndexStartInfo.RedirectStandardError = $true
-        foreach ($strArgument in @('-C', $RepositoryRootPath, 'cat-file', 'blob', $strIndexBlob)) {
-            $objIndexStartInfo.ArgumentList.Add($strArgument)
+        $strIndexBlob = Get-GitRegularFileBlobId @hashtableIndexArguments
+        if (-not [string]::Equals($strOriginalIndexBlob, $strIndexBlob, [StringComparison]::Ordinal)) {
+            throw "$DisplayName Git index identity changed during the bounded read."
         }
-        $objIndexProcess = [Diagnostics.Process]::new()
-        $objIndexProcess.StartInfo = $objIndexStartInfo
-        $objIndexResult = Read-BoundedProcessData -Process $objIndexProcess `
-            -MaximumBytes $MaximumBytes -TimeoutMilliseconds 10000 `
-            -DisplayName "staged $DisplayName"
-        if ($objIndexResult.ExitCode -ne 0) { throw "Could not read staged $DisplayName." }
-        $strWorktreeContent = ConvertFrom-StrictUtf8Data -Bytes $arrInputBytes -DisplayName $DisplayName
-        $strIndexContent = ConvertFrom-StrictUtf8Data -Bytes $objIndexResult.Bytes -DisplayName "staged $DisplayName"
-        if (-not [string]::Equals($strWorktreeContent, $strIndexContent, [StringComparison]::Ordinal)) {
+        $arrIndexBytes = Read-ExactGitBlobData -RepositoryRootPath $RepositoryRootPath `
+            -BlobId $strIndexBlob -MaximumBytes $MaximumBytes -DisplayName "staged $DisplayName" `
+            -ReadFailureMessage "Could not read staged $DisplayName."
+        $null = ConvertFrom-StrictUtf8Data -Bytes $arrInputBytes -DisplayName $DisplayName
+        $null = ConvertFrom-StrictUtf8Data -Bytes $arrIndexBytes -DisplayName "staged $DisplayName"
+        if (-not [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($arrInputBytes, $arrIndexBytes)) {
             throw "$DisplayName worktree content must match its staged Git index blob."
         }
     }
-    return $arrInputBytes
+    return ,$arrInputBytes
 }
 
 function Get-GitRegularFileBlobId {
@@ -2538,11 +4191,12 @@ function Get-GitRegularFileBlobId {
     # Gets one exact regular Git entry identity without reading its content.
     #
     # .DESCRIPTION
-    # Uses bounded literal NUL Git metadata. Requires one100644 blob in a
-    # revision, or one100644 stage0 index entry for a local candidate.
-    # Does not inspect worktree file-system types or open generated bodies.
-    # Missing entries fail unless the caller explicitly selects AllowMissing.
-    # Native, malformed and nonregular entry failures always throw.
+    # Uses bounded literal NUL Git metadata. Requires one 100644 blob in a
+    # revision or a single stage-zero 100644 record for an actual local member.
+    # It does not inspect worktree types or read blob content.
+    # A nonzero exit from either Git lookup throws IOException. Launch,
+    # timeout, output and transport failures propagate from the bounded reader.
+    # Malformed, conflicted or nonregular admitted entries throw.
     #
     # .PARAMETER RepositoryRootPath
     # The absolute path of the trusted Git repository.
@@ -2554,13 +4208,35 @@ function Get-GitRegularFileBlobId {
     # The exact Git revision. Empty selects the current index.
     #
     # .PARAMETER AllowMissing
-    # Returns no object only for successful empty Git metadata output. The
-    # default still requires one regular entry; errors never indicate absence.
+    # Returns no object after a successful exact lookup establishes absence.
+    # With RequireStagedTreeMembership, intent-only records are absent.
+    # The default requires a regular entry. Errors never establish absence.
+    #
+    # .PARAMETER RequireStagedTreeMembership
+    # For index reads, independently checks that the exact path is a member
+    # of the staged tree rather than an intent-to-add placeholder.
+    # With AllowMissing, an intent-only entry returns no output.
+    #
+    # .PARAMETER StagedEntry
+    # The optional exact staged path/mode/object map from the parent validator.
+    # A null map preserves the standalone helper's ordinary index behavior.
     #
     # .EXAMPLE
     # Get-GitRegularFileBlobId @hashtableArguments
     #
     # # Returns a validated blob identity without a content read.
+    #
+    # .EXAMPLE
+    # $hashtableArguments = @{
+    #     RepositoryRootPath = $strRepositoryRootPath
+    #     RepositoryRelativePath = 'docs/optional.md'
+    #     Revision = $strRevision
+    #     AllowMissing = $true
+    # }
+    # $arrBlobIds = @(Get-GitRegularFileBlobId @hashtableArguments)
+    #
+    # # If the Git listing succeeds and the path is absent at that revision,
+    # # $arrBlobIds.Count is 0. If Git cannot list the revision, the call throws.
     #
     # .INPUTS
     # None. No pipeline input.
@@ -2573,15 +4249,35 @@ function Get-GitRegularFileBlobId {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 2.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
         [Parameter(Mandatory)][string] $RepositoryRootPath,
         [Parameter(Mandatory)][string] $RepositoryRelativePath,
         [Parameter()][AllowEmptyString()][string] $Revision = '',
-        [Parameter()][switch] $AllowMissing
+        [Parameter()][switch] $AllowMissing,
+        [Parameter()][switch] $RequireStagedTreeMembership,
+        [Parameter()][AllowNull()][AllowEmptyCollection()]
+        [Collections.Generic.SortedDictionary[string, pscustomobject]] $StagedEntry
     )
+
+    if ($null -ne $StagedEntry) {
+        if (-not $RequireStagedTreeMembership -or -not [string]::IsNullOrEmpty($Revision)) {
+            throw 'A captured staged map requires an exact local staged entry lookup.'
+        }
+        $objEntry = $null
+        if (-not $StagedEntry.TryGetValue($RepositoryRelativePath, [ref]$objEntry)) {
+            if ($AllowMissing) {
+                return
+            }
+            throw "Git revision input is not one regular 100644 blob: $Revision`:$RepositoryRelativePath"
+        }
+        if (-not [string]::Equals($objEntry.Mode, '100644', [StringComparison]::Ordinal)) {
+            throw "Git revision input is not one regular 100644 blob: $Revision`:$RepositoryRelativePath"
+        }
+        return $objEntry.ObjectId
+    }
 
     $longTreeMaximumBytes = [long][Text.Encoding]::UTF8.GetByteCount($RepositoryRelativePath) + 78
     if ($longTreeMaximumBytes -gt 2147483646) {
@@ -2607,14 +4303,18 @@ function Get-GitRegularFileBlobId {
         -MaximumBytes ([int]$longTreeMaximumBytes) -TimeoutMilliseconds 10000 `
         -DisplayName "Git revision entry $Revision`:$RepositoryRelativePath"
     if ($objTreeResult.ExitCode -ne 0) {
-        throw "Could not inspect $Revision`:$RepositoryRelativePath in Git."
+        throw [IO.IOException]::new("Could not inspect $Revision`:$RepositoryRelativePath in Git.")
     }
-    if ($AllowMissing -and $objTreeResult.Bytes.Length -eq 0) { return }
-    $strTreeRecord = if ($objTreeResult.Bytes.Length -eq 0) { '' } else {
+    if ($AllowMissing -and $objTreeResult.Bytes.Length -eq 0) {
+        return
+    }
+    $strTreeRecord = if ($objTreeResult.Bytes.Length -eq 0) {
+        ''
+    } else {
         ConvertFrom-StrictUtf8Data -Bytes $objTreeResult.Bytes -DisplayName 'Git revision entry'
     }
     $strEntryPattern = if ([string]::IsNullOrEmpty($Revision)) {
-        '\A100644 (?<ObjectId>[0-9a-fA-F]{40}|[0-9a-fA-F]{64}) 0\t(?<Path>[^\x00]+)\x00\z'
+        '\A(?<Mode>100644|100755|120000|160000|040000) (?<ObjectId>[0-9a-fA-F]{40}|[0-9a-fA-F]{64}) 0\t(?<Path>[^\x00]+)\x00\z'
     } else {
         '\A100644 blob (?<ObjectId>[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\t(?<Path>[^\x00]+)\x00\z'
     }
@@ -2624,7 +4324,160 @@ function Get-GitRegularFileBlobId {
             $RepositoryRelativePath, [StringComparison]::Ordinal)) {
         throw "Git revision input is not one regular 100644 blob: $Revision`:$RepositoryRelativePath"
     }
-    return $objTreeMatch.Groups['ObjectId'].Value
+
+    $strObjectId = $objTreeMatch.Groups['ObjectId'].Value
+    if ($RequireStagedTreeMembership -and [string]::Equals($Revision, '', [StringComparison]::Ordinal)) {
+        # Project committed index membership independently of the blob ID.
+        # The length identifies the Git object format for the empty-tree input.
+        $strEmptyTreeId = if ($strObjectId.Length -eq 40) {
+            '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+        } else {
+            '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'
+        }
+        $objMembershipStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+        $objMembershipStartInfo.UseShellExecute = $false
+        $objMembershipStartInfo.CreateNoWindow = $true
+        $objMembershipStartInfo.RedirectStandardOutput = $true
+        $objMembershipStartInfo.RedirectStandardError = $true
+        foreach ($strArgument in @('--no-optional-locks', '--literal-pathspecs', '-C', $RepositoryRootPath,
+                'diff-index', '--cached', '--ita-invisible-in-index', '--ignore-submodules=none',
+                '--name-only', '--no-renames', '--no-ext-diff', '--no-textconv',
+                '-z', $strEmptyTreeId, '--', $RepositoryRelativePath)) {
+            $objMembershipStartInfo.ArgumentList.Add($strArgument)
+        }
+        $objMembershipProcess = [Diagnostics.Process]::new()
+        $objMembershipProcess.StartInfo = $objMembershipStartInfo
+        $objMembershipResult = Read-BoundedProcessData -Process $objMembershipProcess `
+            -MaximumBytes ([int]$longTreeMaximumBytes) -TimeoutMilliseconds 10000 `
+            -DisplayName 'Git staged-tree path membership' -RejectStandardError
+        if ($objMembershipResult.ExitCode -ne 0) {
+            throw [IO.IOException]::new('Could not verify staged Git tree membership.')
+        }
+        $arrMembershipPaths = @(ConvertFrom-GitPathListData -Bytes $objMembershipResult.Bytes)
+        if ($AllowMissing -and $arrMembershipPaths.Count -eq 0) {
+            return
+        }
+        if ($arrMembershipPaths.Count -ne 1 -or -not [string]::Equals(
+                $arrMembershipPaths[0], $RepositoryRelativePath, [StringComparison]::Ordinal)) {
+            throw 'The exact Git index path is absent from the staged tree.'
+        }
+    }
+    if ([string]::IsNullOrEmpty($Revision) -and
+        -not [string]::Equals($objTreeMatch.Groups['Mode'].Value, '100644', [StringComparison]::Ordinal)) {
+        throw "Git revision input is not one regular 100644 blob: $Revision`:$RepositoryRelativePath"
+    }
+    return $strObjectId
+}
+
+function Read-ExactGitBlobData {
+    # .SYNOPSIS
+    # Reads bounded bytes from one exact Git blob object.
+    #
+    # .DESCRIPTION
+    # Verifies the stored type by full object ID before reading the same ID.
+    # The bounded process reader disables Git replacement objects.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the trusted repository.
+    #
+    # .PARAMETER BlobId
+    # The full object ID from a validated regular-file tree or index record.
+    #
+    # .PARAMETER MaximumBytes
+    # Maximum content size, separate from the type probe.
+    #
+    # .PARAMETER DisplayName
+    # Identifies the input in diagnostics.
+    #
+    # .PARAMETER ReadFailureMessage
+    # The caller's diagnostic for an unavailable or unreadable object.
+    #
+    # .PARAMETER TypeOnly
+    # Verifies only that the available stored object is a blob. Reads no body
+    # and writes no output when successful.
+    #
+    # .EXAMPLE
+    # $arrBytes = Read-ExactGitBlobData @hashtableArguments
+    #
+    # # Returns raw bytes or an empty array for an empty blob.
+    #
+    # .EXAMPLE
+    # $hashtableRead = @{
+    #     RepositoryRootPath = $strRepositoryRootPath
+    #     BlobId = $strFixtureBlob
+    #     MaximumBytes = 16
+    #     DisplayName = 'fixture document'
+    #     ReadFailureMessage = 'Fixture blob is unavailable.'
+    # }
+    # Read-ExactGitBlobData @hashtableRead
+    #
+    # # Throws if the identified regular blob contains more than sixteen bytes.
+    #
+    # .EXAMPLE
+    # Read-ExactGitBlobData @hashtableRead -TypeOnly
+    #
+    # # With an existing blob, writes no output and does not read its content.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [byte[]] One byte array when reading content, or no output for TypeOnly.
+    # Throws when the stored object is unavailable, non-blob or invalid.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261230.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([byte[]])]
+    param(
+        [Parameter(Mandatory)][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][ValidatePattern('\A[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?\z')][string] $BlobId,
+        [Parameter(Mandatory)][ValidateRange(1, 2147483646)][int] $MaximumBytes,
+        [Parameter(Mandatory)][string] $DisplayName,
+        [Parameter(Mandatory)][string] $ReadFailureMessage,
+        [Parameter()][switch] $TypeOnly
+    )
+
+    foreach ($strOperand in @('-t', 'blob')) {
+        $objStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+        $objStartInfo.UseShellExecute = $false
+        $objStartInfo.CreateNoWindow = $true
+        $objStartInfo.RedirectStandardOutput = $true
+        $objStartInfo.RedirectStandardError = $true
+        foreach ($strArgument in @('-C', $RepositoryRootPath, 'cat-file', $strOperand, $BlobId)) {
+            $objStartInfo.ArgumentList.Add($strArgument)
+        }
+        $objProcess = [Diagnostics.Process]::new()
+        $objProcess.StartInfo = $objStartInfo
+        $boolTypeProbe = [string]::Equals($strOperand, '-t', [StringComparison]::Ordinal)
+        $intLimit = if ($boolTypeProbe) {
+            16
+        } else {
+            $MaximumBytes
+        }
+        $objResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes $intLimit `
+            -TimeoutMilliseconds 10000 -DisplayName $DisplayName
+        if ($objResult.ExitCode -ne 0) {
+            throw $ReadFailureMessage
+        }
+        if (-not $boolTypeProbe) {
+            return ,$objResult.Bytes
+        }
+        $strReportedType = [Text.Encoding]::ASCII.GetString($objResult.Bytes)
+        if ([string]::Equals($strReportedType, "blob`n", [StringComparison]::Ordinal)) {
+            if ($TypeOnly) {
+                return
+            }
+            continue
+        }
+        if ($strReportedType -cmatch '\A(?:commit|tag|tree)\n\z') {
+            throw "$DisplayName points to a stored Git object that is not a blob."
+        }
+        throw "$DisplayName received an invalid Git object type response."
+    }
 }
 
 function Read-GitRevisionText {
@@ -2633,7 +4486,8 @@ function Read-GitRevisionText {
     #
     # .DESCRIPTION
     # Reads one file from an exact Git revision as strict UTF-8. Required regular
-    # files use a bounded NUL-delimited tree record and exact ordinal path.
+    # files use a bounded NUL-delimited tree record, mode 100644, and an
+    # exact ordinal path.
     #
     # .PARAMETER RepositoryRootPath
     # The absolute path of the trusted Git repository.
@@ -2648,24 +4502,34 @@ function Read-GitRevisionText {
     # The maximum permitted output size in bytes.
     #
     # .PARAMETER RequireRegularFile
-    # Requires the Git object to have a regular-file mode.
+    # Requires one regular non-executable Git blob with mode 100644.
+    # Rejects executable blobs with mode 100755.
     #
     # .EXAMPLE
     # Read-GitRevisionText @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # Returns the decoded file text, or an empty string for an empty blob.
+    # # Throws if it cannot read or decode the file.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'docs/missing.md'
+    # $hashtableArguments.RequireRegularFile = $true
+    # Read-GitRevisionText @hashtableArguments
+    #
+    # # Throws when the named document is absent from the selected revision.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [System.String] Exactly one strict UTF-8 string, including an empty string for an empty blob.
+    # Throws on read or validation failure.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261005.0
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -2690,6 +4554,11 @@ function Read-GitRevisionText {
     if ($RequireRegularFile) {
         $strBlobObject = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
             -Revision $Revision -RepositoryRelativePath $RepositoryRelativePath
+        $strDisplayName = "$Revision`:$RepositoryRelativePath"
+        $arrBlobBytes = Read-ExactGitBlobData -RepositoryRootPath $RepositoryRootPath `
+            -BlobId $strBlobObject -MaximumBytes $MaximumBytes -DisplayName $strDisplayName `
+            -ReadFailureMessage "Could not read $strDisplayName from Git."
+        return ConvertFrom-StrictUtf8Data -Bytes $arrBlobBytes -DisplayName $strDisplayName
     }
 
     $objStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
@@ -2744,10 +4613,20 @@ function Read-PublishedBaselineDocumentText {
     # .PARAMETER CurrentMaximumBytes
     # The current document read limit, retained for all other parent paths.
     #
+    # .PARAMETER VerifiedBlobId
+    # Optional regular blob identity already admitted for this exact path and revision.
+    #
     # .EXAMPLE
     # Read-PublishedBaselineDocumentText @hashtableArguments
     #
     # # Reads only a metadata parent through the regular strict UTF-8 reader.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'AGENTS.md'
+    # $hashtableArguments.CurrentMaximumBytes = 32768
+    # Read-PublishedBaselineDocumentText @hashtableArguments
+    #
+    # # Reads a regular 40000-byte historical AGENTS.md through the parent-only 65536-byte allowance.
     #
     # .INPUTS
     # None. No pipeline input.
@@ -2757,8 +4636,9 @@ function Read-PublishedBaselineDocumentText {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -2767,26 +4647,106 @@ function Read-PublishedBaselineDocumentText {
         [Parameter(Mandatory)][string] $RepositoryRelativePath,
         [Parameter(Mandatory)]
         [ValidateRange(1, 2147483646)]
-        [int] $CurrentMaximumBytes
+        [int] $CurrentMaximumBytes,
+        [Parameter()][ValidatePattern('\A[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?\z')][string] $VerifiedBlobId
     )
 
-    $intParentMaximumBytes = if ($RepositoryRelativePath -ceq 'AGENTS.md') {
+    $boolIsAgentsPath = [string]::Equals(
+        $RepositoryRelativePath,
+        'AGENTS.md',
+        [StringComparison]::Ordinal
+    )
+    $intParentMaximumBytes = if ($boolIsAgentsPath) {
         65536
     } else {
         $CurrentMaximumBytes
     }
-    return Read-GitRevisionText -RepositoryRootPath $RepositoryRootPath `
+    $strBlobId = if ([string]::IsNullOrEmpty($VerifiedBlobId)) {
+        Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
+            -Revision $Revision -RepositoryRelativePath $RepositoryRelativePath
+    } else {
+        $VerifiedBlobId
+    }
+    $strBaselineName = "$Revision`:$RepositoryRelativePath"
+    $arrBaselineBytes = Read-ExactGitBlobData -RepositoryRootPath $RepositoryRootPath `
+        -BlobId $strBlobId -MaximumBytes $intParentMaximumBytes -DisplayName $strBaselineName `
+        -ReadFailureMessage "Could not read $strBaselineName from Git."
+    return ConvertFrom-StrictUtf8Data -Bytes $arrBaselineBytes -DisplayName $strBaselineName
+}
+
+function Read-OptionalPublishedBaselineDocumentText {
+    # .SYNOPSIS
+    # Reads an optional published document with fail-closed presence checks.
+    #
+    # .DESCRIPTION
+    # Returns null only when a successful bounded Git tree listing proves that
+    # the exact path is absent. A listed entry must pass the strict blob reader.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the repository containing the baseline commit.
+    #
+    # .PARAMETER Revision
+    # The exact validated baseline commit.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The exact repository-relative path to inspect.
+    #
+    # .PARAMETER CurrentMaximumBytes
+    # The current bounded read size for the document.
+    #
+    # .EXAMPLE
+    # $strContent = Read-OptionalPublishedBaselineDocumentText @hashtableArguments
+    #
+    # # Returns strict UTF-8 content or null only for a successful absent path.
+    #
+    # .EXAMPLE
+    # $strContent = Read-OptionalPublishedBaselineDocumentText `
+    #     -RepositoryRootPath $strRoot -Revision $strBase -RepositoryRelativePath 'docs/item.md' `
+    #     -CurrentMaximumBytes 131072
+    #
+    # # Throws when a listed baseline entry cannot be read safely.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The complete content, or no object only for an absent baseline path.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Revision,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRelativePath,
+        [Parameter(Mandatory)][ValidateRange(1, 2147483646)][int] $CurrentMaximumBytes
+    )
+
+    $strBaselineBlobId = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
+        -Revision $Revision -RepositoryRelativePath $RepositoryRelativePath -AllowMissing
+    if ($null -eq $strBaselineBlobId) {
+        return
+    }
+    return Read-PublishedBaselineDocumentText -RepositoryRootPath $RepositoryRootPath `
         -Revision $Revision -RepositoryRelativePath $RepositoryRelativePath `
-        -MaximumBytes $intParentMaximumBytes -RequireRegularFile
+        -CurrentMaximumBytes $CurrentMaximumBytes -VerifiedBlobId $strBaselineBlobId
 }
 
 function Get-PublishedBaselineDocumentContext {
     # .SYNOPSIS
-    # Gets the local HEAD baseline for one governed worktree document.
+    # Gets the published baseline context for one governed worktree document.
     #
     # .DESCRIPTION
-    # Reads the published local baseline from HEAD and reports whether the
-    # worktree content differs from it.
+    # Reads BaselineRevision when supplied or local HEAD otherwise. Compares the
+    # candidate document with that baseline. Staged validation compares the Git
+    # index through a bounded Git process. Ordinary local validation compares
+    # the candidate text it validates. A failed or timed-out Git operation throws.
+    # ParentContent is null when the baseline has no file. ExpectedUtcDate is set
+    # only for a transition and uses the UTC date captured for this invocation.
     #
     # .PARAMETER RepositoryRootPath
     # The absolute path of the trusted Git repository.
@@ -2797,66 +4757,749 @@ function Get-PublishedBaselineDocumentContext {
     # .PARAMETER MaximumBytes
     # The maximum permitted output size in bytes.
     #
+    # .PARAMETER BaselineRevision
+    # An already validated exact baseline commit; empty means local HEAD.
+    #
+    # .PARAMETER UseIndexForWorkingTreeTransition
+    # Compares the candidate index with the selected baseline during staged validation.
+    #
+    # .PARAMETER CurrentContent
+    # The previously read candidate text for ordinary local validation. When
+    # omitted, read it with the bounded repository input reader.
+    #
+    # .PARAMETER StagedEntry
+    # The optional exact staged path/mode/object map from the parent validator.
+    # A null map preserves the standalone helper's ordinary index behavior.
+    #
     # .EXAMPLE
+    # $hashtableArguments = @{
+    #     RepositoryRootPath = $strRepositoryRootPath
+    #     RepositoryRelativePath = 'docs/profile.md'
+    #     MaximumBytes = 131072
+    #     CurrentContent = $strDocumentContent
+    # }
+    # $objContext = Get-PublishedBaselineDocumentContext @hashtableArguments
+    #
+    # # Output: one context object with the baseline content, expected date,
+    # # baseline revision and transition flag.
+    # # Reads local HEAD when BaselineRevision is empty.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.BaselineRevision = $strValidatedPullRequestBaseRevision
     # Get-PublishedBaselineDocumentContext @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # Output: the same context object, now based on the supplied exact commit.
+    # # Use only after the caller validates the full commit SHA and ancestry.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Management.Automation.PSCustomObject] One validated context object described in the function description.
+    # [System.Management.Automation.PSCustomObject] ParentContent is a string or
+    # null; ExpectedUtcDate and ParentRevision are strings; IsWorktreeTransition
+    # is a Boolean.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string] $RepositoryRootPath,
 
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string] $RepositoryRelativePath,
 
         [Parameter(Mandatory)]
         [ValidateRange(1, 2147483646)]
-        [int] $MaximumBytes
+        [int] $MaximumBytes,
+
+        [Parameter()][AllowEmptyString()][string] $BaselineRevision = '',
+
+        [Parameter()][switch] $UseIndexForWorkingTreeTransition,
+
+        [Parameter()][AllowEmptyString()][string] $CurrentContent,
+        [Parameter()][AllowNull()][AllowEmptyCollection()]
+        [Collections.Generic.SortedDictionary[string, pscustomobject]] $StagedEntry
     )
 
-    & git -C $RepositoryRootPath diff --quiet HEAD -- $RepositoryRelativePath
-    $intDiffExitCode = $LASTEXITCODE
-    if ($intDiffExitCode -notin @(0, 1)) {
-        throw "Could not compare $RepositoryRelativePath with HEAD."
+    $strParentRevision = if ([string]::IsNullOrEmpty($BaselineRevision)) {
+        'HEAD'
+    } else {
+        $BaselineRevision
     }
-
-    $strParentRevision = 'HEAD'
-    $strExpectedUtcDate = if ($intDiffExitCode -eq 1) {
-        [DateTimeOffset]::UtcNow.ToString('yyyy-MM-dd')
+    $hashtableBaselineReadArguments = @{
+        RepositoryRootPath = $RepositoryRootPath
+        Revision = $strParentRevision
+        RepositoryRelativePath = $RepositoryRelativePath
+        CurrentMaximumBytes = $MaximumBytes
+    }
+    $strParentContent = Read-OptionalPublishedBaselineDocumentText @hashtableBaselineReadArguments
+    if ($null -ne $StagedEntry) {
+        if (-not $UseIndexForWorkingTreeTransition) {
+            throw 'A captured staged map requires staged date-transition validation.'
+        }
+        $strCandidateBlob = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
+            -RepositoryRelativePath $RepositoryRelativePath -RequireStagedTreeMembership -StagedEntry $StagedEntry -AllowMissing
+        $strBaselineBlob = Get-GitRegularFileBlobId -RepositoryRootPath $RepositoryRootPath `
+            -RepositoryRelativePath $RepositoryRelativePath -Revision $strParentRevision -AllowMissing
+        $boolTransition = -not [string]::Equals($strCandidateBlob, $strBaselineBlob, [StringComparison]::Ordinal)
+    } elseif ($UseIndexForWorkingTreeTransition) {
+        $objGitStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+        $objGitStartInfo.UseShellExecute = $false
+        $objGitStartInfo.CreateNoWindow = $true
+        $objGitStartInfo.RedirectStandardOutput = $true
+        $objGitStartInfo.RedirectStandardError = $true
+        $arrGitArguments = @(
+            '--literal-pathspecs', '-C', $RepositoryRootPath, 'diff', '--cached', '--quiet',
+            '--no-ext-diff', '--no-textconv', $strParentRevision, '--', $RepositoryRelativePath
+        )
+        foreach ($strGitArgument in $arrGitArguments) {
+            $objGitStartInfo.ArgumentList.Add($strGitArgument)
+        }
+        $objGitProcess = [Diagnostics.Process]::new()
+        $objGitProcess.StartInfo = $objGitStartInfo
+        $objGitResult = Read-BoundedProcessData -Process $objGitProcess -MaximumBytes 1 `
+            -TimeoutMilliseconds 10000 -DisplayName 'Git staged baseline comparison'
+        $intDiffExitCode = $objGitResult.ExitCode
+        if ($intDiffExitCode -notin @(0, 1)) {
+            throw "Could not compare $RepositoryRelativePath with $strParentRevision."
+        }
+        $boolTransition = $intDiffExitCode -eq 1
+    } else {
+        if (-not $PSBoundParameters.ContainsKey('CurrentContent')) {
+            $strPath = Get-WindowsSafeRepositoryPath -RepositoryRootPath $RepositoryRootPath `
+                -RepositoryRelativePath $RepositoryRelativePath
+            $hashtableCandidateReadArguments = @{
+                Path = $strPath
+                RepositoryRootPath = $RepositoryRootPath
+                RepositoryRelativePath = $RepositoryRelativePath
+                DisplayName = $RepositoryRelativePath
+                MaximumBytes = $MaximumBytes
+            }
+            $arrCandidateBytes = Read-RepositoryInputData @hashtableCandidateReadArguments
+            $CurrentContent = ConvertFrom-StrictUtf8Data `
+                -Bytes $arrCandidateBytes -DisplayName $RepositoryRelativePath
+        }
+        $boolTransition = -not [string]::Equals(
+            $strParentContent, $CurrentContent, [StringComparison]::Ordinal)
+    }
+    $strExpectedUtcDate = if ($boolTransition) {
+        $script:strMaximumMetadataUtcDate
     } else {
         ''
-    }
-
-    & git -C $RepositoryRootPath cat-file -e `
-        "$strParentRevision`:$RepositoryRelativePath" 2>$null
-    $strParentContent = if ($LASTEXITCODE -eq 0) {
-        Read-PublishedBaselineDocumentText `
-            -RepositoryRootPath $RepositoryRootPath `
-            -Revision $strParentRevision `
-            -RepositoryRelativePath $RepositoryRelativePath `
-            -CurrentMaximumBytes $MaximumBytes
-    } else {
-        $null
     }
     return [pscustomobject]@{
         ParentContent = $strParentContent
         ExpectedUtcDate = $strExpectedUtcDate
         ParentRevision = $strParentRevision
-        IsWorktreeTransition = $intDiffExitCode -eq 1
+        IsWorktreeTransition = $boolTransition
     }
+}
+
+
+function ConvertFrom-GitGraftPathOutput {
+    # .SYNOPSIS
+    # Parses one terminated absolute Git graft-path output record.
+    #
+    # .DESCRIPTION
+    # Rejects empty, relative, malformed, or multi-record Git output before a
+    # filesystem check can treat an unrelated path as absent.
+    #
+    # .PARAMETER OutputBytes
+    # The exact bounded UTF-8 bytes written by Git for the graft path.
+    #
+    # .EXAMPLE
+    # ConvertFrom-GitGraftPathOutput -OutputBytes $arrGitPathOutputBytes
+    #
+    # # Returns the fully qualified graft path from one LF-terminated record.
+    # # Rejects extra records and relative paths.
+    #
+    # .EXAMPLE
+    # $strGraftPath = ConvertFrom-GitGraftPathOutput @hashtableArguments
+    #
+    # # Preserves spaces in the path while rejecting embedded line breaks.
+    # # Throws when the output is empty, malformed, or unterminated.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] One fully qualified path from the framed Git output.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [byte[]] $OutputBytes
+    )
+
+    if ($OutputBytes.Count -lt 2 -or $OutputBytes[$OutputBytes.Count - 1] -ne 10) {
+        throw 'Git did not return one nonempty LF-terminated graft path.'
+    }
+    $intGitGraftPathByteCount = $OutputBytes.Count - 1
+    for ($intByteIndex = 0; $intByteIndex -lt $intGitGraftPathByteCount; $intByteIndex++) {
+        if ($OutputBytes[$intByteIndex] -eq 10 -or $OutputBytes[$intByteIndex] -eq 13) {
+            throw 'Git returned multiple graft-path records or an embedded line break.'
+        }
+    }
+    $arrGitGraftPathBytes = $OutputBytes[0 .. ($intGitGraftPathByteCount - 1)]
+    $strGitGraftPath = ConvertFrom-StrictUtf8Data `
+        -Bytes $arrGitGraftPathBytes `
+        -DisplayName 'Git graft path'
+    if ($strGitGraftPath -cmatch '[\u000B\u000C\u0085\u2028\u2029]') {
+        throw 'Git returned multiple graft-path records or an embedded line break.'
+    }
+    if ([string]::IsNullOrEmpty($strGitGraftPath) -or
+        $strGitGraftPath.Contains([char]0) -or
+        -not [IO.Path]::IsPathFullyQualified($strGitGraftPath)) {
+        throw 'Git returned an empty or non-absolute graft path.'
+    }
+    return $strGitGraftPath
+}
+
+function Get-GitGraftPath {
+    # .SYNOPSIS
+    # Resolves one repository-local Git graft path.
+    #
+    # .DESCRIPTION
+    # Uses a bounded Git process and strict output parsing to return the
+    # repository's absolute info/grafts path.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute Git repository path to inspect.
+    #
+    # .EXAMPLE
+    # Get-GitGraftPath -RepositoryRootPath $strRepositoryRootPath
+    #
+    # # Returns one absolute info/grafts path for an ordinary checkout.
+    # # Throws if Git fails or emits malformed output.
+    #
+    # .EXAMPLE
+    # $strGitGraftPath = Get-GitGraftPath @hashtableArguments
+    #
+    # # Resolves the linked-worktree Git directory through Git itself.
+    # # Rejects multiple, relative, or malformed output records.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] One fully qualified repository-local info/grafts path.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath
+    )
+
+    $objGitGraftPathStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+    $objGitGraftPathStartInfo.UseShellExecute = $false
+    $objGitGraftPathStartInfo.CreateNoWindow = $true
+    $objGitGraftPathStartInfo.RedirectStandardOutput = $true
+    $objGitGraftPathStartInfo.RedirectStandardError = $true
+    foreach ($strArgument in @(
+            '-C', $RepositoryRootPath,
+            'rev-parse', '--path-format=absolute', '--git-path', 'info/grafts'
+        )) {
+        $objGitGraftPathStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objGitGraftPathProcess = [Diagnostics.Process]::new()
+    $objGitGraftPathProcess.StartInfo = $objGitGraftPathStartInfo
+    $objGitGraftPathResult = Read-BoundedProcessData `
+        -Process $objGitGraftPathProcess `
+        -MaximumBytes 32768 `
+        -TimeoutMilliseconds 10000 `
+        -DisplayName 'Git graft path'
+    if ($objGitGraftPathResult.ExitCode -ne 0) {
+        throw 'The repository-local Git graft path could not be resolved.'
+    }
+    return ConvertFrom-GitGraftPathOutput -OutputBytes $objGitGraftPathResult.Bytes
+}
+
+function Assert-NoActiveGitGraftFile {
+    # .SYNOPSIS
+    # Rejects a repository-local Git graft file before ancestry validation.
+    #
+    # .DESCRIPTION
+    # Resolves the repository's info/grafts path through Git and fails closed if
+    # the file exists, because it can change reported commit ancestry.
+    # FileNotFoundException and DirectoryNotFoundException mean the path is
+    # absent. All other attribute lookup failures propagate.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute repository path whose Git directory is checked.
+    #
+    # .EXAMPLE
+    # Assert-NoActiveGitGraftFile -RepositoryRootPath $strRepositoryRootPath
+    #
+    # # Completes when the repository has no info/grafts file.
+    # # Throws before a graft can change a PR-base ancestry decision.
+    #
+    # .EXAMPLE
+    # $null = Assert-NoActiveGitGraftFile -RepositoryRootPath $strFixtureRoot
+    #
+    # # Uses Git's resolved info/grafts path for a linked or ordinary worktree.
+    # # Does not remove or modify repository metadata.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [void] No output. Throws if path resolution fails or grafts are present.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261230.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath
+    )
+
+    $strGitGraftPath = Get-GitGraftPath -RepositoryRootPath $RepositoryRootPath
+    $strGraftProviderPath = Resolve-ExactFixtureFileSystemPath -Path $strGitGraftPath
+    try {
+        $objGitGraftPathAttributes = [IO.File]::GetAttributes($strGraftProviderPath)
+    } catch [IO.FileNotFoundException] {
+        return
+    } catch [IO.DirectoryNotFoundException] {
+        return
+    }
+    if (($objGitGraftPathAttributes -band [IO.FileAttributes]::Directory) -ne 0) {
+        throw 'The repository-local Git graft path is a directory, not an absent file.'
+    }
+    throw 'A repository-local Git graft file prevents trusted PR-base ancestry validation.'
+}
+
+function Resolve-LocalPullRequestBaseRevision {
+    # .SYNOPSIS
+    # Resolves the optional local pull request base revision.
+    #
+    # .DESCRIPTION
+    # Requires an exact available commit that is an ancestor of the task branch.
+    # The caller supplies mode and CI state. Only a local SelfTest is eligible.
+    # Requires a checked-out local branch. Verifies its exact reference and
+    # checks the requested commit's ancestry with bounded Git processes.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the trusted Git repository.
+    #
+    # .PARAMETER Revision
+    # The optional full lowercase commit hash from the process environment.
+    #
+    # .PARAMETER RevisionIsPresent
+    # Whether the process setting was present, including an empty value.
+    #
+    # .PARAMETER SelfTest
+    # Whether the validator is running its local self-test mode.
+    #
+    # .PARAMETER HasOtherMode
+    # Whether another endpoint or finalization mode is also active.
+    #
+    # .PARAMETER CheckedOutRevision
+    # The captured exact commit whose attached branch must contain the PR base.
+    # If omitted, the helper captures the attached branch commit itself.
+    #
+    # .PARAMETER ReferenceToCheckedOutBranch
+    # Optional output reference for the verified attached branch name. Once
+    # populated, subsequent validation must observe that same branch.
+    #
+    # .PARAMETER IsCIEnvironment
+    # Whether a CI environment marker is present.
+    #
+    # .EXAMPLE
+    # $hashtableArguments = @{
+    #     RepositoryRootPath = $strRepositoryRootPath
+    #     Revision = $strRequestedPullRequestBaseRevision
+    #     SelfTest = $true
+    #     HasOtherMode = $false
+    #     IsCIEnvironment = $false
+    # }
+    # $strRevision = Resolve-LocalPullRequestBaseRevision @hashtableArguments
+    #
+    # # Returns the validated commit hash for a local SelfTest outside CI.
+    #
+    # .EXAMPLE
+    # Resolve-LocalPullRequestBaseRevision -RepositoryRootPath $strRepositoryRootPath `
+    #     -RevisionIsPresent $false -SelfTest $true -HasOtherMode $false -IsCIEnvironment $false
+    #
+    # # Returns an empty string when the process setting is absent.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.IsCIEnvironment = $true
+    # $strRevision = Resolve-LocalPullRequestBaseRevision @hashtableArguments
+    # # Output: a terminating error when a PR-base override is set in CI.
+    # # Rejects an override that could change CI validation.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The validated exact commit, or an empty string when unset.
+    # An invalid or unavailable base, detached HEAD, invalid branch lookup,
+    # Git timeout, or failed ancestry throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRootPath,
+
+        [Parameter()][AllowEmptyString()][string] $Revision = '',
+
+        [Parameter()][bool] $RevisionIsPresent = $true,
+
+        [Parameter(Mandatory)]
+        [bool] $SelfTest,
+
+        [Parameter(Mandatory)]
+        [bool] $HasOtherMode,
+
+        [Parameter(Mandatory)]
+        [bool] $IsCIEnvironment,
+
+        [Parameter()][AllowEmptyString()][ValidatePattern('\A(?:[0-9a-f]{40})?\z')]
+        [string] $CheckedOutRevision = '',
+
+        [Parameter()][AllowNull()][ref] $ReferenceToCheckedOutBranch
+    )
+
+    if (-not $RevisionIsPresent) {
+        return ''
+    }
+    if ([string]::IsNullOrEmpty($Revision)) {
+        throw 'The local PR-base revision must not be empty when the process variable is present.'
+    }
+    if (-not $SelfTest -or $HasOtherMode -or $IsCIEnvironment) {
+        throw 'The local PR-base revision is available only to a local SelfTest outside CI.'
+    }
+    if ($Revision -cnotmatch '\A[0-9a-f]{40}\z') {
+        throw 'The local PR-base revision must be a full lowercase commit hash.'
+    }
+    $arrRevisionResolveArguments = @(
+        '-C', $RepositoryRootPath,
+        'rev-parse', '--quiet', '--verify', "$Revision`^{commit}"
+    )
+    $objResolveGitStart = [Diagnostics.ProcessStartInfo]::new('git')
+    $objResolveGitStart.UseShellExecute = $false
+    $objResolveGitStart.CreateNoWindow = $true
+    $objResolveGitStart.RedirectStandardOutput = $true
+    $objResolveGitStart.RedirectStandardError = $true
+    foreach ($strGitArgument in $arrRevisionResolveArguments) {
+        $objResolveGitStart.ArgumentList.Add($strGitArgument)
+    }
+    $objResolveGitProcess = [Diagnostics.Process]::new()
+    $objResolveGitProcess.StartInfo = $objResolveGitStart
+    $objResolveResult = Read-BoundedProcessData -Process $objResolveGitProcess -MaximumBytes 128 `
+        -TimeoutMilliseconds 10000 -DisplayName 'Git local PR-base commit resolution'
+    if ($objResolveResult.ExitCode -ne 0) {
+        throw "The local PR-base revision is unavailable: $Revision"
+    }
+    $strResolvedRevision = (ConvertFrom-StrictUtf8Data -Bytes $objResolveResult.Bytes `
+        -DisplayName 'Git local PR-base commit resolution').Trim()
+    if (-not [string]::Equals($strResolvedRevision, $Revision, [StringComparison]::Ordinal)) {
+        throw "The local PR-base revision is unavailable: $Revision"
+    }
+    Assert-NoActiveGitGraftFile -RepositoryRootPath $RepositoryRootPath
+    $objBranchGitStart = [Diagnostics.ProcessStartInfo]::new('git')
+    $objBranchGitStart.UseShellExecute = $false
+    $objBranchGitStart.CreateNoWindow = $true
+    $objBranchGitStart.RedirectStandardOutput = $true
+    $objBranchGitStart.RedirectStandardError = $true
+    foreach ($strGitArgument in @('-C', $RepositoryRootPath, 'symbolic-ref', '--quiet', 'HEAD')) {
+        $objBranchGitStart.ArgumentList.Add($strGitArgument)
+    }
+    $objBranchGitProcess = [Diagnostics.Process]::new()
+    $objBranchGitProcess.StartInfo = $objBranchGitStart
+    $objBranchResult = Read-BoundedProcessData -Process $objBranchGitProcess -MaximumBytes 4096 `
+        -TimeoutMilliseconds 10000 -DisplayName 'Git local PR-base branch' -RejectStandardError
+    if ($objBranchResult.ExitCode -eq 1 -and $objBranchResult.Bytes.Length -eq 0) {
+        throw 'The local PR-base revision requires a checked-out local branch.'
+    }
+    if ($objBranchResult.ExitCode -ne 0) {
+        throw [IO.IOException]::new('Could not verify the checked-out local branch for PR-base validation.')
+    }
+    $strBranchRecord = ConvertFrom-StrictUtf8Data -Bytes $objBranchResult.Bytes -DisplayName 'Git local PR-base branch'
+    $objBranchMatch = [regex]::Match($strBranchRecord, '\A(?<Branch>refs/heads/[^\p{Cc} ]+)\r?\n\z')
+    if (-not $objBranchMatch.Success) {
+        throw 'Git did not report one exact checked-out local branch for PR-base validation.'
+    }
+    $strBranchReference = $objBranchMatch.Groups['Branch'].Value
+    if ($null -ne $ReferenceToCheckedOutBranch -and
+        -not [string]::IsNullOrEmpty($ReferenceToCheckedOutBranch.Value) -and
+        -not [string]::Equals($strBranchReference, $ReferenceToCheckedOutBranch.Value, [StringComparison]::Ordinal)) {
+        throw 'The attached checkout changed to another branch during local validation.'
+    }
+    $strObservedBranchCommit = Resolve-GitCommitRevision -RepositoryRootPath $RepositoryRootPath `
+        -Revision $strBranchReference
+    if ([string]::IsNullOrEmpty($CheckedOutRevision)) {
+        $CheckedOutRevision = $strObservedBranchCommit
+    } elseif (-not [string]::Equals($strObservedBranchCommit, $CheckedOutRevision, [StringComparison]::Ordinal)) {
+        throw 'The checked-out branch changed before local PR-base ancestry validation.'
+    }
+    $arrAncestryArguments = @('-C', $RepositoryRootPath, 'merge-base', '--is-ancestor', $Revision, $CheckedOutRevision)
+    $objAncestryGitStart = [Diagnostics.ProcessStartInfo]::new('git')
+    $objAncestryGitStart.UseShellExecute = $false
+    $objAncestryGitStart.CreateNoWindow = $true
+    $objAncestryGitStart.RedirectStandardOutput = $true
+    $objAncestryGitStart.RedirectStandardError = $true
+    foreach ($strGitArgument in $arrAncestryArguments) {
+        $objAncestryGitStart.ArgumentList.Add($strGitArgument)
+    }
+    $objAncestryGitProcess = [Diagnostics.Process]::new()
+    $objAncestryGitProcess.StartInfo = $objAncestryGitStart
+    $objAncestryResult = Read-BoundedProcessData -Process $objAncestryGitProcess -MaximumBytes 1 `
+        -TimeoutMilliseconds 10000 -DisplayName 'Git local PR-base ancestry'
+    if ($objAncestryResult.ExitCode -ne 0) {
+        throw 'The local PR-base revision must be an ancestor of the checked-out task branch.'
+    }
+    $objCurrentBranchProcess = [Diagnostics.Process]::new()
+    $objCurrentBranchProcess.StartInfo = $objBranchGitStart
+    $objCurrentBranchResult = Read-BoundedProcessData -Process $objCurrentBranchProcess -MaximumBytes 4096 `
+        -TimeoutMilliseconds 10000 -DisplayName 'Git local PR-base branch recheck' -RejectStandardError
+    if ($objCurrentBranchResult.ExitCode -ne 0 -or
+        -not [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals(
+            $objCurrentBranchResult.Bytes, $objBranchResult.Bytes)) {
+        throw 'The checked-out branch changed during local PR-base ancestry validation.'
+    }
+    $strCurrentCheckout = Resolve-GitCommitRevision -RepositoryRootPath $RepositoryRootPath -Revision 'HEAD'
+    if (-not [string]::Equals($strCurrentCheckout, $CheckedOutRevision, [StringComparison]::Ordinal)) {
+        throw 'The checked-out commit changed during local PR-base ancestry validation.'
+    }
+    if ($null -ne $ReferenceToCheckedOutBranch) {
+        $ReferenceToCheckedOutBranch.Value = $strBranchReference
+    }
+    Write-Verbose 'Using the verified explicit local PR base for SelfTest metadata validation.'
+    return $Revision
+}
+
+function Get-LocalPullRequestBaseRevisionFromEnvironment {
+    # .SYNOPSIS
+    # Reads and validates the optional local pull request base setting.
+    #
+    # .DESCRIPTION
+    # Distinguishes an unset process variable from a present empty value. It
+    # rejects conflicting case variants, every set value outside local SelfTest
+    # mode, and every set value when a CI marker is present.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the repository to validate.
+    #
+    # .PARAMETER SelfTest
+    # Whether the validator is running local self-test mode.
+    #
+    # .PARAMETER HasOtherMode
+    # Whether another validation mode or revision endpoint is active.
+    #
+    # .PARAMETER CheckedOutRevision
+    # Optional exact checkout commit used for local base ancestry validation.
+    #
+    # .PARAMETER ReferenceToCheckedOutBranch
+    # Optional output reference for the verified attached branch name. Once
+    # populated, subsequent validation must observe that same branch.
+    #
+    # .PARAMETER EnvironmentDictionary
+    # The process environment dictionary. Tests may supply a case-sensitive
+    # dictionary to cover names that differ only by case.
+    #
+    # .EXAMPLE
+    # $strRevision = Get-LocalPullRequestBaseRevisionFromEnvironment `
+    #     -RepositoryRootPath $strRoot -SelfTest $true -HasOtherMode $false
+    #
+    # # Returns the validated base commit or an empty string when unset.
+    #
+    # .EXAMPLE
+    # $strRevision = Get-LocalPullRequestBaseRevisionFromEnvironment @hashtableArguments
+    #
+    # # Rejects empty, malformed, non-ancestor, CI, and ineligible mode settings.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The validated base commit, or an empty string when the setting is unset.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261224.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][bool] $SelfTest,
+        [Parameter(Mandatory)][bool] $HasOtherMode,
+
+        [Parameter()]
+        [Collections.IDictionary] $EnvironmentDictionary,
+        [Parameter()][AllowEmptyString()][ValidatePattern('\A(?:[0-9a-f]{40})?\z')]
+        [string] $CheckedOutRevision = '',
+
+        [Parameter()][AllowNull()][ref] $ReferenceToCheckedOutBranch
+    )
+
+    if ($null -eq $EnvironmentDictionary) {
+        $EnvironmentDictionary = [Environment]::GetEnvironmentVariables('Process')
+    }
+    $strEnvironmentVariableName = 'AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION'
+    $arrRevisionEntries = @(
+        Get-ProcessEnvironmentVariableEntry `
+            -EnvironmentDictionary $EnvironmentDictionary `
+            -Name $strEnvironmentVariableName
+    )
+    if ($arrRevisionEntries.Count -eq 0) {
+        return ''
+    }
+    $strRevision = $arrRevisionEntries[0].Value
+    for ($intEntryIndex = 1; $intEntryIndex -lt $arrRevisionEntries.Count; $intEntryIndex++) {
+        $objRevisionEntry = $arrRevisionEntries[$intEntryIndex]
+        $boolValuesMatch = if ($null -eq $strRevision) {
+            $null -eq $objRevisionEntry.Value
+        } elseif ($objRevisionEntry.Value -is [string]) {
+            [string]::Equals(
+                $strRevision,
+                $objRevisionEntry.Value,
+                [StringComparison]::Ordinal
+            )
+        } else {
+            $false
+        }
+        if (-not $boolValuesMatch) {
+            throw 'Case variants of the local PR-base environment variable contain conflicting values.'
+        }
+    }
+    if ($null -eq $strRevision) {
+        return ''
+    }
+    if ([string]::IsNullOrEmpty($strRevision)) {
+        throw 'The local PR-base revision must not be empty when the process variable is present.'
+    }
+    $arrCIEntries = @(
+        Get-ProcessEnvironmentVariableEntry `
+            -EnvironmentDictionary $EnvironmentDictionary `
+            -Name 'CI'
+    )
+    $arrGitHubActionsEntries = @(
+        Get-ProcessEnvironmentVariableEntry `
+            -EnvironmentDictionary $EnvironmentDictionary `
+            -Name 'GITHUB_ACTIONS'
+    )
+    $boolIsCIEnvironment = @($arrCIEntries | Where-Object {
+        $null -ne $_.Value
+    }).Count -gt 0 -or
+        @($arrGitHubActionsEntries | Where-Object {
+            $null -ne $_.Value
+        }).Count -gt 0
+    $hashtableResolveArguments = @{
+        RepositoryRootPath = $RepositoryRootPath
+        Revision = $strRevision
+        RevisionIsPresent = $true
+        SelfTest = $SelfTest
+        HasOtherMode = $HasOtherMode
+        IsCIEnvironment = $boolIsCIEnvironment
+        CheckedOutRevision = $CheckedOutRevision
+    }
+    if ($null -ne $ReferenceToCheckedOutBranch) {
+        $hashtableResolveArguments.ReferenceToCheckedOutBranch = $ReferenceToCheckedOutBranch
+    }
+    return Resolve-LocalPullRequestBaseRevision @hashtableResolveArguments
+}
+
+function Resolve-GitCommitRevision {
+    # .SYNOPSIS
+    # Resolves one Git commit without following replacement refs.
+    #
+    # .DESCRIPTION
+    # Uses the bounded Git process reader to resolve one revision expression to
+    # a full lowercase commit hash.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute path of the trusted Git repository.
+    #
+    # .PARAMETER Revision
+    # The exact commit hash or trusted symbolic expression to resolve.
+    #
+    # .EXAMPLE
+    # $strCommit = Resolve-GitCommitRevision -RepositoryRootPath $strRoot -Revision 'HEAD'
+    #
+    # # Returns the exact full commit hash for HEAD.
+    #
+    # .EXAMPLE
+    # $strCommit = Resolve-GitCommitRevision @hashtableArguments
+    #
+    # # Rejects missing or non-commit revisions.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] One full lowercase Git commit hash.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261220.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Revision
+    )
+
+    $objStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+    $objStartInfo.UseShellExecute = $false
+    $objStartInfo.CreateNoWindow = $true
+    $objStartInfo.RedirectStandardOutput = $true
+    $objStartInfo.RedirectStandardError = $true
+    foreach ($strArgument in @(
+            '-C', $RepositoryRootPath, 'rev-parse', '--quiet', '--verify', "$Revision`^{commit}"
+        )) {
+        $objStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objProcess = [Diagnostics.Process]::new()
+    $objProcess.StartInfo = $objStartInfo
+    $objResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes 128 `
+        -TimeoutMilliseconds 10000 -DisplayName "Git commit resolution for $Revision"
+    if ($objResult.ExitCode -ne 0) {
+        throw "The Git commit revision is unavailable: $Revision"
+    }
+    $strResolvedRevision = (ConvertFrom-StrictUtf8Data -Bytes $objResult.Bytes `
+        -DisplayName "Git commit resolution for $Revision").Trim()
+    if ($strResolvedRevision -cnotmatch '\A[0-9a-f]{40}\z') {
+        throw "Git did not return one full lowercase commit hash for $Revision."
+    }
+    return $strResolvedRevision
 }
 
 function Assert-OversizedStreamMutationRejected {
@@ -2869,41 +5512,49 @@ function Assert-OversizedStreamMutationRejected {
     # .EXAMPLE
     # Assert-OversizedStreamMutationRejected
     #
-    # # Runs with validated named arguments.
+    # # Runs with no arguments. Expected bounded-read results produce no output.
+    # # The helper throws if a checked stream or process result differs.
+    #
+    # .EXAMPLE
+    # Assert-OversizedStreamMutationRejected -Verbose
+    # # Reports progress on the stream and process cases. Successful checks
+    # # still produce no pipeline output.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # None.
+    # None. Unexpected stream or process results throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
-    # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Positional parameters are disabled. This helper has no parameters.
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param()
 
+    Write-Verbose 'Checking the bounded stream refusal.'
     $objOversizedStream = [System.IO.MemoryStream]::new([byte[]] @(1, 2, 3, 4, 5))
     try {
-        [void](Read-BoundedStreamData `
+        [void](Read-BoundedStreamData -ErrorAction Stop `
                 -Stream $objOversizedStream `
                 -MaximumBytes 4 `
                 -DisplayName 'oversized stream mutation')
         throw "Self-test 'oversized stream mutation' was accepted."
     } catch [System.IO.InvalidDataException] {
         $strExpectedMessage = 'oversized stream mutation must not exceed 4 bytes.'
-        if ($_.Exception.Message -cne $strExpectedMessage) {
+        if (-not [string]::Equals($_.Exception.Message, $strExpectedMessage, [StringComparison]::Ordinal)) {
             throw "Self-test 'oversized stream mutation' returned an unexpected failure: $($_.Exception.Message)"
         }
     } finally {
         $objOversizedStream.Dispose()
     }
 
+    Write-Verbose 'Checking empty and over-limit bounded process results.'
     $objEmptyStartInfo = [Diagnostics.ProcessStartInfo]::new(
-        [Environment]::ProcessPath
+        (Get-Process -Id $PID).Path
     )
     $objEmptyStartInfo.UseShellExecute = $false
     $objEmptyStartInfo.CreateNoWindow = $true
@@ -2943,7 +5594,7 @@ function Assert-OversizedStreamMutationRejected {
             E = $null
         })
     foreach ($objProcessCase in $arrProcessCases) {
-        $objStartInfo = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+        $objStartInfo = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
         $objStartInfo.UseShellExecute = $false
         $objStartInfo.CreateNoWindow = $true
         $objStartInfo.RedirectStandardOutput = $true
@@ -2958,7 +5609,7 @@ function Assert-OversizedStreamMutationRejected {
         $objProcess.StartInfo = $objStartInfo
         $objTimer = [Diagnostics.Stopwatch]::StartNew()
         try {
-            $objResult = Read-BoundedProcessData `
+            $objResult = Read-BoundedProcessData -ErrorAction Stop `
                 -Process $objProcess `
                 -MaximumBytes 4 `
                 -TimeoutMilliseconds $objProcessCase.T `
@@ -2966,8 +5617,12 @@ function Assert-OversizedStreamMutationRejected {
             if ($null -ne $objProcessCase.E) {
                 throw "Self-test '$($objProcessCase.N)' was accepted."
             }
-            if ($objResult.ExitCode -ne 7 -or $objResult.Bytes.Length -ne 2 -or
-                $objResult.Bytes[0] -ne 97 -or $objResult.Bytes[1] -ne 0) {
+            $arrOutputBytes = $objResult.Bytes
+            if ($null -eq $arrOutputBytes -or @($arrOutputBytes).Count -eq 0) {
+                throw "Self-test '$($objProcessCase.N)' must return nonempty output bytes."
+            }
+            if ($objResult.ExitCode -ne 7 -or $arrOutputBytes -isnot [byte[]] -or
+                $arrOutputBytes.Length -ne 2 -or $arrOutputBytes[0] -ne 97 -or $arrOutputBytes[1] -ne 0) {
                 throw "Self-test '$($objProcessCase.N)' changed output."
             }
         } catch {
@@ -2984,40 +5639,1186 @@ function Assert-OversizedStreamMutationRejected {
     }
 }
 
-function Assert-MarkdownParserTransportCleanup {
+function Resolve-ExactFixtureFileSystemPath {
     # .SYNOPSIS
-    # Confirms that failed Markdown parser processes are cleaned up.
+    # Resolves one unambiguous native absolute fixture path to the FileSystem provider.
     #
     # .DESCRIPTION
-    # Exercises timeout and transport failures in the locked Markdown parser.
+    # Validates the original root and components before provider or native
+    # normalization. Allows native Windows separator variants but no dot
+    # segments, empty components, device aliases, or other ambiguous names.
+    # Requires the provider to identify the same path using native spelling.
+    #
+    # .PARAMETER Path
+    # The native absolute fixture path, with its original component spelling.
     #
     # .EXAMPLE
-    # Assert-MarkdownParserTransportCleanup
+    # $strFixturePath = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'fixture.md')
+    # Resolve-ExactFixtureFileSystemPath -Path $strFixturePath
     #
-    # # Runs with validated named arguments.
+    # # Returns the absolute FileSystem path to fixture.md in the temporary root.
+    #
+    # .EXAMPLE
+    # $strFixturePath = [IO.Path]::Combine([IO.Path]::GetTempPath(), '.', 'fixture.md')
+    # Resolve-ExactFixtureFileSystemPath -Path $strFixturePath
+    #
+    # # Throws because the original path contains a dot component.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # None.
+    # [string] The verified absolute native path. Invalid input throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string] $Path)
+
+    if (-not [IO.Path]::IsPathFullyQualified($Path)) {
+        throw 'Fixture access requires an absolute native path.'
+    }
+    $strNativeSpelling = $Path
+    if ($IsWindows) {
+        $strNativeSpelling = $Path.Replace('/', '\')
+        $objRoot = [regex]::Match($strNativeSpelling,
+            '\A(?:[A-Za-z]:\\|\\\\\?\\[A-Za-z]:\\|\\\\(?:\?\\[Uu][Nn][Cc]\\)?(?<Server>[^\\]+)\\(?<Share>[^\\]+)\\)')
+        if (-not $objRoot.Success) {
+            throw 'Fixture access requires an ordinary Windows drive or UNC root.'
+        }
+        $strComponents = $strNativeSpelling.Substring($objRoot.Length)
+        if ($objRoot.Groups['Server'].Success) {
+            $strComponents = $objRoot.Groups['Server'].Value + '\' +
+                $objRoot.Groups['Share'].Value + '\' + $strComponents
+        }
+        try {
+            Assert-WindowsSafeRepositoryRelativePath -ErrorAction Stop -RepositoryRelativePath $strComponents.Replace('\', '/')
+        } catch [IO.InvalidDataException] {
+            throw [IO.InvalidDataException]::new('Fixture access refused an ambiguous Windows path component.')
+        }
+    } else {
+        if ($Path.Contains('\', [StringComparison]::Ordinal) -or
+            $Path.Substring(1) -cmatch '(?:\A|/)(?:\.{1,2})?(?:/|\z)' -or
+            $Path.IndexOf([char]0) -ge 0) {
+            throw 'Fixture access refused an ambiguous Unix path component.'
+        }
+    }
+
+    $objProvider = $null
+    $objDrive = $null
+    $strResolvedPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path, [ref]$objProvider, [ref]$objDrive)
+    if ($null -eq $objProvider -or
+        -not [string]::Equals($objProvider.Name, 'FileSystem', [StringComparison]::Ordinal)) {
+        throw 'Fixture access requires one exact FileSystem path identity.'
+    }
+    $strNativePath = [IO.Path]::GetFullPath($strNativeSpelling)
+    if (-not [string]::Equals($strNativeSpelling, $strNativePath, [StringComparison]::Ordinal) -or
+        -not [string]::Equals($strResolvedPath, $strNativePath, [StringComparison]::Ordinal)) {
+        throw 'Fixture access requires one exact FileSystem path identity.'
+    }
+    return $strNativePath
+}
+
+function Resolve-MacOSAgentTestTemporaryAlias {
+    # .SYNOPSIS
+    # Resolves a supported macOS temporary directory alias without following links.
+    #
+    # .DESCRIPTION
+    # Expects the already validated lexical path. Reads only a fixed top-level
+    # alias and its root entry. If the conventional alias is a symbolic link,
+    # requires ownership by root and its installed exact target. Replaces its
+    # spelling with the physical prefix without following any descendant link.
+    # The protected caller checks every physical path component before creation.
+    #
+    # .PARAMETER DirectoryPath
+    # The checked absolute native macOS directory path.
+    #
+    # .EXAMPLE
+    # Resolve-MacOSAgentTestTemporaryAlias -DirectoryPath '/private/var/folders/example'
+    #
+    # # Returns the same lexical spelling because it has no system alias prefix.
+    #
+    # .EXAMPLE
+    # Resolve-MacOSAgentTestTemporaryAlias -DirectoryPath '/tmp/example'
+    #
+    # # On macOS with the expected root-owned /tmp link, returns /private/tmp/example.
+    # # Throws if the link has an unexpected owner or target.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] One absolute directory spelling. Unsupported platforms,
+    # unexpected aliases and unsuccessful metadata reads throw.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string] $DirectoryPath)
+
+    if (-not $IsMacOS) {
+        throw 'The system temporary directory alias check requires macOS.'
+    }
+    if ($DirectoryPath -cnotmatch '\A/(?:var|tmp)(?:/|\z)') {
+        return $DirectoryPath
+    }
+
+    $objNode = Get-NodeApplicationContext
+    if ($null -eq $objNode) {
+        throw 'macOS temporary directory verification requires the verified Node application.'
+    }
+    # Only these Apple system entries are examined with lstat and readlink.
+    # The input supplies a suffix, never the link target.
+    $strProbe = @'
+const fs = require('node:fs');
+const input = process.argv[1];
+const match = /^\/(var|tmp)(?=\/|$)/u.exec(input);
+if (!match) process.exit(2);
+const root = fs.lstatSync('/');
+if (!root.isDirectory() || root.uid !== 0 || (root.mode & 0o022) !== 0) process.exit(3);
+const alias = '/' + match[1];
+const entry = fs.lstatSync(alias);
+if (!entry.isSymbolicLink()) {
+  if (!entry.isDirectory()) process.exit(4);
+  process.stdout.write('ordinary');
+} else {
+  const expected = '/private' + alias;
+  const target = fs.readlinkSync(alias);
+  if (entry.uid !== 0 || (target !== expected && target !== expected.slice(1))) process.exit(5);
+  process.stdout.write('system-alias');
+}
+'@
+    $objStartInfo = [Diagnostics.ProcessStartInfo]::new($objNode.Path)
+    $objStartInfo.UseShellExecute = $false
+    $objStartInfo.CreateNoWindow = $true
+    $objStartInfo.RedirectStandardOutput = $true
+    $objStartInfo.RedirectStandardError = $true
+    [void]$objStartInfo.Environment.Remove('NODE_OPTIONS')
+    [void]$objStartInfo.Environment.Remove('NODE_PATH')
+    foreach ($strArgument in @('-e', $strProbe, '--', $DirectoryPath)) {
+        $objStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objProcess = [Diagnostics.Process]::new()
+    $objProcess.StartInfo = $objStartInfo
+    $objAliasResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes 12 `
+        -TimeoutMilliseconds 10000 -DisplayName 'macOS temporary directory alias check' -RejectStandardError
+    if ($objAliasResult.ExitCode -ne 0) {
+        throw 'The macOS temporary root has an unexpected system alias or directory identity.'
+    }
+    $strResult = ConvertFrom-StrictUtf8Data -Bytes $objAliasResult.Bytes -DisplayName 'macOS temporary directory alias receipt'
+    if ([string]::Equals($strResult, 'ordinary', [StringComparison]::Ordinal)) {
+        return $DirectoryPath
+    }
+    if ([string]::Equals($strResult, 'system-alias', [StringComparison]::Ordinal)) {
+        return '/private' + $DirectoryPath
+    }
+    throw 'The macOS temporary root check returned an invalid receipt.'
+}
+
+
+function Get-ExactFixtureTemporaryRoot {
+    # .SYNOPSIS
+    # Returns the exact, validated runtime temporary directory spelling.
+    #
+    # .DESCRIPTION
+    # Checks the original lexical path before any filesystem lookup. On macOS,
+    # recognizes the fixed root-owned /var and /tmp system aliases only and
+    # returns their exact physical spelling. A mismatched alias throws.
+    # Does not create temporary output. The protected caller checks ownership
+    # and permissions for every directory in the resulting path.
+    #
+    # .EXAMPLE
+    # $strRoot = Get-ExactFixtureTemporaryRoot
+    # [IO.Path]::Combine($strRoot, 'fixture.md')
+    #
+    # # With a valid runtime temporary directory, returns an absolute fixture path.
+    #
+    # .EXAMPLE
+    # $strRoot = Get-ExactFixtureTemporaryRoot
+    # [IO.Path]::IsPathFullyQualified($strRoot)
+    #
+    # # Returns true on a supported host with a valid temporary directory. No child is created.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The validated native temporary directory path. Invalid input throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. There are no parameters.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param()
+
+    $strAvailableTemporaryPath = [IO.Path]::GetTempPath()
+    $strLexicalChild = [IO.Path]::Combine($strAvailableTemporaryPath, 'fixture-root-check')
+    $strVerifiedPath = Resolve-ExactFixtureFileSystemPath -Path $strLexicalChild
+    $strTemporaryRoot = [IO.Path]::GetDirectoryName($strVerifiedPath)
+    if (-not $IsMacOS) {
+        return $strTemporaryRoot
+    }
+    return Resolve-MacOSAgentTestTemporaryAlias -DirectoryPath $strTemporaryRoot
+}
+
+function New-ExactTemporaryFixtureDirectory {
+    # .SYNOPSIS
+    # Exclusively creates an exact temporary directory for a private fixture.
+    #
+    # .DESCRIPTION
+    # Creates one directory. An existing directory or file is a failure.
+    # Requires a native absolute Unix path whose parent is the checked runtime
+    # temp root. The directory is created with owner-only mode. The calling
+    # protected acquisition checks parent trust and rechecks the new directory.
+    # Invalid or declined creation throws before writing.
+    #
+    # .PARAMETER Path
+    # The exact absolute path for a direct child of the runtime temp root.
+    # The fixture chooses the path. The caller owns it only on success.
+    #
+    # .EXAMPLE
+    # # On Linux or macOS, obtain the physical spelling of the trusted root.
+    # $strTemporaryRoot = Get-ExactFixtureTemporaryRoot
+    # Assert-StagedSelfTestUnixDirectory -DirectoryPath $strTemporaryRoot
+    # $strPath = [IO.Path]::Combine(
+    #     $strTemporaryRoot, 'agent-parser-receipt-' + [Guid]::NewGuid().ToString('N')
+    # )
+    # $objDirectory = New-ExactTemporaryFixtureDirectory -Path $strPath
+    # try {
+    #     Assert-StagedSelfTestUnixDirectory -DirectoryPath $objDirectory.FullName -OwnedDirectory
+    #     $objDirectory.Exists
+    # } finally {
+    #     $objDirectory.Delete()
+    # }
+    #
+    # # The returned DirectoryInfo refers to the new directory, so Exists is $true.
+    #
+    # .EXAMPLE
+    # New-ExactTemporaryFixtureDirectory -Path $strOwnedReceiptDirectoryPath
+    #
+    # # When $strOwnedReceiptDirectoryPath is an existing direct child of the
+    # # runtime temp root, this call throws and leaves its contents unchanged.
+    #
+    # .EXAMPLE
+    # New-ExactTemporaryFixtureDirectory -Path $strUnusedReceiptDirectoryPath -WhatIf
+    #
+    # # Reports the proposed creation and throws before creating the absent path.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [IO.DirectoryInfo] The directory created by this call. Failure or refusal throws.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false, SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    [OutputType([IO.DirectoryInfo])]
+    param([Parameter(Mandatory)][string] $Path)
+
+    if ($IsWindows) {
+        throw 'This protected test directory primitive accepts Unix paths only.'
+    }
+    if (-not $PSCmdlet.ShouldProcess('private fixture temporary directory', 'Create exclusive directory')) {
+        throw 'Temporary fixture directory creation was declined.'
+    }
+    $strResolvedPath = Resolve-ExactFixtureFileSystemPath -Path $Path
+    $strTemporaryRoot = Get-ExactFixtureTemporaryRoot
+    if (-not [string]::Equals(
+            [IO.Path]::GetDirectoryName($strResolvedPath), $strTemporaryRoot, [StringComparison]::Ordinal)) {
+        throw 'An exclusive fixture directory must be a direct child of the temporary root.'
+    }
+    $objDirectory = [IO.DirectoryInfo]::new($strResolvedPath)
+    Write-Verbose 'Preparing an exclusive temporary fixture directory.'
+    $strNativeSource = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace StyleGuide.AgentParser {
+    public static class ReceiptDirectory {
+        [DllImport("System.Native", EntryPoint = "SystemNative_MkDir", ExactSpelling = true, SetLastError = true)]
+        private static extern int CreateUnixDirectory([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int mode);
+
+        public static void CreateExclusive(string path) {
+            const int ownerOnly = 448; // 0700
+            if (CreateUnixDirectory(path, ownerOnly) != 0) {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+    }
+}
+'@
+    $objNativeType = Add-Type -TypeDefinition $strNativeSource -PassThru -ErrorAction Stop
+    $objNativeType::CreateExclusive($objDirectory.FullName)
+    return $objDirectory
+}
+
+function Get-StagedSelfTestWindowsDirectoryLease {
+    # .SYNOPSIS
+    # Holds each exact ordinary directory along the Windows fixture path.
+    #
+    # .DESCRIPTION
+    # Opens components from the local drive root outward. Refuses reparse
+    # points and non-directories by inspecting each retained native handle.
+    # The handles prevent deletion or rename while the caller uses the path.
+    # An error closes the handles already acquired.
+    #
+    # .PARAMETER DirectoryPath
+    # The checked absolute Windows directory. Network and device roots fail closed.
+    #
+    # .EXAMPLE
+    # $arrDirectoryLease = @(Get-StagedSelfTestWindowsDirectoryLease -DirectoryPath $strTempRoot)
+    #
+    # # Returns one bundle containing the live directory handles. Dispose them after use.
+    #
+    # .EXAMPLE
+    # Get-StagedSelfTestWindowsDirectoryLease -DirectoryPath 'C:\Missing\LaunchRoot'
+    #
+    # # If the directory does not exist, throws without returning leases.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [pscustomobject] with Handles ([IDisposable[]]), the held native directory
+    # handles in root-to-leaf order, and NativeType ([type]), the owning API.
+    # The caller disposes every handle. A failed acquisition returns no bundle.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string] $DirectoryPath)
+
+    if (-not $IsWindows) {
+        throw 'Windows directory leases require Windows.'
+    }
+    $strResolvedDirectory = Resolve-ExactFixtureFileSystemPath -Path $DirectoryPath
+    $strDriveRoot = [IO.Path]::GetPathRoot($strResolvedDirectory)
+    if ($strDriveRoot -cnotmatch '\A[A-Za-z]:\\\z') {
+        throw 'The protected Windows fixture requires a local drive.'
+    }
+    $strNativeSource = @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace StyleGuide.AgentParser {
+    public static class LaunchDirectoryLease {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct AttributeTag {
+            public uint Attributes;
+            public uint ReparseTag;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeName {
+            public ushort Length;
+            public ushort MaximumLength;
+            public IntPtr Buffer;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ObjectAttributes {
+            public uint Length;
+            public IntPtr RootDirectory;
+            public IntPtr ObjectName;
+            public uint Attributes;
+            public IntPtr SecurityDescriptor;
+            public IntPtr SecurityQualityOfService;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct StatusBlock {
+            public IntPtr Status;
+            public UIntPtr Information;
+        }
+
+        [DllImport("ntdll.dll", ExactSpelling = true)]
+        private static extern int NtCreateFile(out SafeFileHandle handle, uint wanted,
+            ref ObjectAttributes attributes, out StatusBlock status, IntPtr allocation,
+            uint fileAttributes, uint share, uint disposition, uint options, IntPtr extra, uint extraLength);
+
+        [DllImport("ntdll.dll", ExactSpelling = true)]
+        private static extern uint RtlNtStatusToDosError(int status);
+
+        [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetFileInformationByHandle(
+            SafeFileHandle handle, int category, ref byte disposition, uint size);
+
+        [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode,
+            ExactSpelling = true, SetLastError = true)]
+        private static extern SafeFileHandle Open(string path, uint access, uint share,
+            IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetFileInformationByHandleEx(
+            SafeFileHandle handle, int category, out AttributeTag tag, uint size);
+
+        public static SafeFileHandle CreateOwnedDirectory(SafeFileHandle parent, string leaf, byte[] descriptor) {
+            const uint caseInsensitiveNoReparse = 0x1040;
+            const uint readAndDelete = 0x80010000;
+            const uint shareReadWrite = 3;
+            const uint createNew = 2;
+            const uint directoryOnly = 1;
+            const uint fileCreated = 2;
+
+            IntPtr buffer = IntPtr.Zero;
+            IntPtr nativeName = IntPtr.Zero;
+            GCHandle pinned = default(GCHandle);
+            bool parentReference = false;
+            try {
+                parent.DangerousAddRef(ref parentReference);
+                pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+                buffer = Marshal.StringToHGlobalUni(leaf);
+                ushort length = checked((ushort)(leaf.Length * 2));
+                var name = new NativeName {
+                    Length = length,
+                    MaximumLength = checked((ushort)(length + 2)),
+                    Buffer = buffer
+                };
+                nativeName = Marshal.AllocHGlobal(Marshal.SizeOf<NativeName>());
+                Marshal.StructureToPtr(name, nativeName, false);
+                var attributes = new ObjectAttributes {
+                    Length = (uint)Marshal.SizeOf<ObjectAttributes>(),
+                    RootDirectory = parent.DangerousGetHandle(),
+                    ObjectName = nativeName,
+                    Attributes = caseInsensitiveNoReparse,
+                    SecurityDescriptor = pinned.AddrOfPinnedObject()
+                };
+
+                int result = NtCreateFile(out SafeFileHandle handle, readAndDelete, ref attributes,
+                    out StatusBlock status, IntPtr.Zero, 0, shareReadWrite, createNew,
+                    directoryOnly, IntPtr.Zero, 0);
+                if (result < 0) {
+                    handle?.Dispose();
+                    throw new Win32Exception((int)RtlNtStatusToDosError(result));
+                }
+                if (handle.IsInvalid || status.Information.ToUInt64() != fileCreated) {
+                    handle.Dispose();
+                    throw new IOException("The launch directory was not newly created.");
+                }
+                return handle;
+            } finally {
+                if (nativeName != IntPtr.Zero) Marshal.FreeHGlobal(nativeName);
+                if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+                if (pinned.IsAllocated) pinned.Free();
+                if (parentReference) parent.DangerousRelease();
+            }
+        }
+
+        public static void DeleteOwnedDirectory(SafeFileHandle handle) {
+            const int fileDispositionInfo = 4;
+            byte delete = 1;
+            if (!SetFileInformationByHandle(handle, fileDispositionInfo, ref delete, 1)) {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+
+        public static SafeFileHandle HoldOrdinaryDirectory(string path) {
+            const uint genericRead = 0x80000000;
+            const uint shareReadWrite = 3;
+            const uint openExisting = 3;
+            const uint backupSemanticsOpenReparsePoint = 0x02200000;
+            const uint directory = 0x10;
+            const uint reparsePoint = 0x400;
+            const int fileAttributeTagInfo = 9;
+            SafeFileHandle handle = Open(path, genericRead, shareReadWrite, IntPtr.Zero,
+                openExisting, backupSemanticsOpenReparsePoint, IntPtr.Zero);
+            if (handle.IsInvalid) {
+                int error = Marshal.GetLastWin32Error();
+                handle.Dispose();
+                throw new Win32Exception(error);
+            }
+            try {
+                AttributeTag tag;
+                if (!GetFileInformationByHandleEx(handle, fileAttributeTagInfo,
+                        out tag, (uint)Marshal.SizeOf<AttributeTag>())) {
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+                if ((tag.Attributes & directory) == 0 || (tag.Attributes & reparsePoint) != 0) {
+                    throw new IOException("A staged self-test path component is not an ordinary directory.");
+                }
+                return handle;
+            } catch {
+                handle.Dispose();
+                throw;
+            }
+        }
+    }
+}
+'@
+    $objLeaseType = Add-Type -TypeDefinition $strNativeSource -PassThru -ErrorAction Stop |
+        Where-Object -FilterScript {
+            [string]::Equals($_.FullName, 'StyleGuide.AgentParser.LaunchDirectoryLease', [StringComparison]::Ordinal)
+        }
+    $listLeases = [Collections.Generic.List[Microsoft.Win32.SafeHandles.SafeFileHandle]]::new()
+    try {
+        $strHeldDirectory = '\\?\' + $strDriveRoot
+        $listLeases.Add($objLeaseType::HoldOrdinaryDirectory($strHeldDirectory))
+        foreach ($strDirectoryComponent in $strResolvedDirectory.Substring($strDriveRoot.Length).Split('\')) {
+            $strHeldDirectory = [IO.Path]::Combine($strHeldDirectory, $strDirectoryComponent)
+            $listLeases.Add($objLeaseType::HoldOrdinaryDirectory($strHeldDirectory))
+        }
+    } catch {
+        $null = Close-AgentInstructionProcessResource -Resource ([IDisposable[]]$listLeases.ToArray())
+        throw
+    }
+    return [pscustomobject]@{
+        Handles = [IDisposable[]]$listLeases.ToArray()
+        NativeType = $objLeaseType
+    }
+}
+
+
+function Assert-StagedSelfTestUnixDirectory {
+    # .SYNOPSIS
+    # Checks the Unix fixture path and its ownership before using it.
+    #
+    # .DESCRIPTION
+    # Uses the verified Node executable to inspect every original directory
+    # without following links. Allows shared writable parents only if a
+    # trusted owner and sticky bit protect their existing names. An owned
+    # fixture directory must be mode 0700 and belong to the effective user.
+    #
+    # .PARAMETER DirectoryPath
+    # A checked native absolute directory path.
+    #
+    # .PARAMETER OwnedDirectory
+    # Requires the leaf to be the newly created private directory.
+    #
+    # .EXAMPLE
+    # Assert-StagedSelfTestUnixDirectory -DirectoryPath $strTempRoot
+    #
+    # # Checks an ordinary trusted or sticky temporary parent.
+    #
+    # .EXAMPLE
+    # Assert-StagedSelfTestUnixDirectory -DirectoryPath $strLaunchRoot -OwnedDirectory
+    #
+    # # Throws if the new leaf is not accessible only to its effective user.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. A validation or native lookup failure throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)][string] $DirectoryPath,
+        [Parameter()][switch] $OwnedDirectory
+    )
+
+    if ($IsWindows) {
+        throw 'Unix staged self-test directory checks require a Unix host.'
+    }
+    $strDirectory = Resolve-ExactFixtureFileSystemPath -Path $DirectoryPath
+    $objNode = Get-NodeApplicationContext
+    if ($null -eq $objNode) {
+        throw 'Unix staged self-test directory checks require the verified Node application.'
+    }
+    $strProbe = @'
+const fs = require('node:fs');
+const uid = process.geteuid();
+const input = process.argv[1];
+const owned = process.argv[2] === 'owned';
+if (!input.startsWith('/')) process.exit(2);
+const parts = [''].concat(input.slice(1).split('/'));
+let current = '';
+for (let i = 0; i < parts.length; ++i) {
+  const name = i === 0 ? '/' : current + '/' + parts[i];
+  const entry = fs.lstatSync(name);
+  if (!entry.isDirectory() || (entry.uid !== 0 && entry.uid !== uid)) process.exit(3);
+  if ((entry.mode & 0o022) !== 0 && (entry.mode & 0o1000) === 0) process.exit(4);
+  if (owned && i === parts.length - 1 && (entry.uid !== uid || (entry.mode & 0o7777) !== 0o700)) process.exit(5);
+  current = name === '/' ? '' : name;
+}
+'@
+    $objStartInfo = [Diagnostics.ProcessStartInfo]::new($objNode.Path)
+    $objStartInfo.UseShellExecute = $false
+    $objStartInfo.CreateNoWindow = $true
+    $objStartInfo.RedirectStandardOutput = $true
+    $objStartInfo.RedirectStandardError = $true
+    [void]$objStartInfo.Environment.Remove('NODE_OPTIONS')
+    [void]$objStartInfo.Environment.Remove('NODE_PATH')
+    $strRole = if ($OwnedDirectory) {
+        'owned'
+    } else {
+        'parent'
+    }
+    foreach ($strArgument in @('-e', $strProbe, '--', $strDirectory, $strRole)) {
+        $objStartInfo.ArgumentList.Add($strArgument)
+    }
+    $objProcess = [Diagnostics.Process]::new()
+    $objProcess.StartInfo = $objStartInfo
+    $objPathResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes 1 `
+        -TimeoutMilliseconds 10000 -DisplayName 'Unix staged self-test directory check' -RejectStandardError
+    if ($objPathResult.ExitCode -ne 0 -or $objPathResult.Bytes.Length -ne 0) {
+        throw 'The Unix staged self-test path is not protected by trusted directory ownership and permissions.'
+    }
+}
+
+
+function New-ProtectedAgentTestDirectory {
+    # .SYNOPSIS
+    # Acquires one private directory for executable validator test files.
+    #
+    # .DESCRIPTION
+    # Creates a direct child of the checked runtime temporary directory. On
+    # Windows, retains the exact new directory handle and protected inherited
+    # access for descendants. On Unix, requires trusted ancestry and mode 0700
+    # on the new directory. Declined creation throws before acquisition.
+    # A setup failure releases any acquired ownership.
+    #
+    # .PARAMETER Role
+    # Selects the staged companion or the private integration-fixture container.
+    #
+    # .EXAMPLE
+    # $objDirectory = New-ProtectedAgentTestDirectory -Role 'IntegrationFixtures'
+    # try {
+    #     [IO.Directory]::Exists($objDirectory.Path)
+    # } finally {
+    #     $null = Close-ProtectedAgentTestDirectory -Directory $objDirectory
+    # }
+    #
+    # # Returns true while the empty protected directory is owned.
+    #
+    # .EXAMPLE
+    # New-ProtectedAgentTestDirectory -Role 'Unrecognized'
+    #
+    # # Rejects the unknown role before acquiring resources.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [pscustomobject] The directory path and platform ownership resources.
+    # Its caller must close it after removing any contents it created.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false, SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('StagedCompanion', 'IntegrationFixtures', IgnoreCase = $false)]
+        [string] $Role
+    )
+
+    if (-not $PSCmdlet.ShouldProcess('private validator test directory', 'Create protected directory')) {
+        throw 'Protected validator test directory creation was declined.'
+    }
+    $strTemporaryRoot = Get-ExactFixtureTemporaryRoot
+    $strDirectoryPrefix = if ([string]::Equals($Role, 'StagedCompanion', [StringComparison]::Ordinal)) {
+        'agent-selftest-launch-'
+    } else {
+        'agent-fixture-'
+    }
+    $strOwnedRoot = [IO.Path]::Combine($strTemporaryRoot, $strDirectoryPrefix + [Guid]::NewGuid().ToString('N'))
+    $objWindowsParentLease = $null
+    $objWindowsOwnedHandle = $null
+    $objWindowsLeaseType = $null
+    $objUnixOwnedDirectory = $null
+    try {
+        Write-Verbose 'Acquiring the protected validator test directory.'
+        if ($IsWindows) {
+            $objWindowsParentLease = Get-StagedSelfTestWindowsDirectoryLease -ErrorAction Stop -DirectoryPath $strTemporaryRoot
+            $objWindowsLeaseType = $objWindowsParentLease.NativeType
+            $arrHeldParentHandles = $objWindowsParentLease.Handles
+            if ($arrHeldParentHandles.Count -lt 1) {
+                throw 'The private fixture Windows parent lease is empty.'
+            }
+            $objParentHandle = $arrHeldParentHandles[-1]
+            $objCurrentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+            try {
+                $objCurrentUser = $objCurrentIdentity.User
+            } finally {
+                $objCurrentIdentity.Dispose()
+            }
+            $arrTrustedOwner = [Security.Principal.SecurityIdentifier[]]@(
+                $objCurrentUser
+                [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+                [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+            ) | Select-Object -ErrorAction Stop -Unique
+            $objAccessControl = [Security.AccessControl.DirectorySecurity]::new()
+            $objAccessControl.SetOwner($objCurrentUser)
+            $objAccessControl.SetAccessRuleProtection($true, $false)
+            $objInheritFlags = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+                [Security.AccessControl.InheritanceFlags]::ObjectInherit
+            foreach ($objOwner in $arrTrustedOwner) {
+                $objAccessControl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                    $objOwner, [Security.AccessControl.FileSystemRights]::FullControl, $objInheritFlags,
+                    [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
+            }
+            $arrSecurityDescriptor = $objAccessControl.GetSecurityDescriptorBinaryForm()
+            $objWindowsOwnedHandle = $objWindowsLeaseType::CreateOwnedDirectory(
+                $objParentHandle, [IO.Path]::GetFileName($strOwnedRoot), $arrSecurityDescriptor)
+            $objObservedAccess = Get-Acl -LiteralPath $strOwnedRoot -ErrorAction Stop
+            $objActualOwner = $objObservedAccess.GetOwner([Security.Principal.SecurityIdentifier])
+            $arrObservedRule = @($objObservedAccess.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+            $setObservedOwner = [Collections.Generic.HashSet[Security.Principal.SecurityIdentifier]]::new()
+            foreach ($objRule in $arrObservedRule) {
+                if ($objRule.IsInherited -or $objRule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
+                    $objRule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or
+                    $objRule.InheritanceFlags -ne $objInheritFlags -or
+                    $objRule.PropagationFlags -ne [Security.AccessControl.PropagationFlags]::None -or
+                    -not $setObservedOwner.Add($objRule.IdentityReference)) {
+                    throw 'The protected fixture directory has an unexpected Windows access rule.'
+                }
+            }
+            if (-not $objObservedAccess.AreAccessRulesProtected -or -not $objCurrentUser.Equals($objActualOwner) -or
+                -not $setObservedOwner.SetEquals([Security.Principal.SecurityIdentifier[]]$arrTrustedOwner)) {
+                throw 'The protected fixture directory does not have the expected protected Windows access.'
+            }
+        } else {
+            Assert-StagedSelfTestUnixDirectory -ErrorAction Stop -DirectoryPath $strTemporaryRoot
+            $objUnixOwnedDirectory = New-ExactTemporaryFixtureDirectory -ErrorAction Stop -Path $strOwnedRoot -Confirm:$false -WhatIf:$false
+            Assert-StagedSelfTestUnixDirectory -ErrorAction Stop -DirectoryPath $objUnixOwnedDirectory.FullName -OwnedDirectory
+        }
+        return [pscustomobject]@{
+            Path = $strOwnedRoot
+            ParentLease = $objWindowsParentLease
+            OwnedHandle = $objWindowsOwnedHandle
+            NativeType = $objWindowsLeaseType
+            UnixDirectory = $objUnixOwnedDirectory
+        }
+    } catch {
+        $objAcquisitionFailure = $_
+        $objIncompleteDirectory = [pscustomobject]@{
+            Path = $strOwnedRoot
+            ParentLease = $objWindowsParentLease
+            OwnedHandle = $objWindowsOwnedHandle
+            NativeType = $objWindowsLeaseType
+            UnixDirectory = $objUnixOwnedDirectory
+        }
+        $arrAcquisitionCleanupFailures = @(Close-ProtectedAgentTestDirectory -Directory $objIncompleteDirectory)
+        if ($arrAcquisitionCleanupFailures.Count -gt 0) {
+            Write-AgentInstructionFailureDetail -Failure $objAcquisitionFailure.Exception `
+                -Name 'ProtectedDirectoryAcquisitionCleanupFailures' -Value $arrAcquisitionCleanupFailures
+        }
+        throw
+    }
+}
+
+
+function Close-ProtectedAgentTestDirectory {
+    # .SYNOPSIS
+    # Removes the original empty protected directory and releases its resources.
+    #
+    # .DESCRIPTION
+    # Marks the same held Windows directory for deletion before releasing its
+    # handle. On Unix, deletes the owned directory. Attempts to release all
+    # acquired resources even when deletion fails. Emits handled removal and
+    # release exceptions as objects so the caller can preserve its primary failure.
+    # Consumes the supplied
+    # ownership resources without replacing their properties. Only the first
+    # call for a given ownership record is supported.
+    #
+    # .PARAMETER Directory
+    # An ownership record from New-ProtectedAgentTestDirectory. The caller
+    # must remove any owned contents first and must not retry a closed lease.
+    #
+    # .EXAMPLE
+    # $objDirectory = New-ProtectedAgentTestDirectory -Role 'IntegrationFixtures'
+    # $arrFailures = @(Close-ProtectedAgentTestDirectory -Directory $objDirectory)
+    #
+    # # A successful close removes the empty directory and returns no failures.
+    #
+    # .EXAMPLE
+    # $arrFailures = @(Close-ProtectedAgentTestDirectory -Directory $null)
+    #
+    # # No ownership was acquired, so no cleanup is attempted.
+    #
+    # .EXAMPLE
+    # $objBackingStream = [IO.MemoryStream]::new()
+    # $objBufferedWriter = [IO.StreamWriter]::new($objBackingStream)
+    # $objBufferedWriter.Write('pending')
+    # $objBackingStream.Dispose()
+    # $objFixtureLease = [pscustomobject]@{
+    #     OwnedHandle = $null
+    #     UnixDirectory = $null
+    #     ParentLease = [pscustomobject]@{ Handles = [IDisposable[]] @($objBufferedWriter) }
+    # }
+    # $arrFailures = @(Close-ProtectedAgentTestDirectory -Directory $objFixtureLease)
+    # $arrFailures[0] -is [System.Exception]
+    #
+    # # Returns True. The test record owns only the buffered writer. Disposing
+    # # it cannot flush to the closed stream, so cleanup returns the exception.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [System.Exception] Each removal or release failure, if any.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([Exception])]
+    param([Parameter(Mandatory)][AllowNull()][pscustomobject] $Directory)
+
+    if ($null -eq $Directory) {
+        return
+    }
+    if ($null -ne $Directory.OwnedHandle) {
+        try {
+            $objNativeType = $Directory.NativeType
+            $objNativeType::DeleteOwnedDirectory($Directory.OwnedHandle)
+        } catch {
+            Write-Output -InputObject $_.Exception
+        } finally {
+            Close-AgentInstructionProcessResource -Resource @($Directory.OwnedHandle)
+        }
+    } elseif ($null -ne $Directory.UnixDirectory) {
+        try {
+            $Directory.UnixDirectory.Delete()
+        } catch {
+            Write-Output -InputObject $_.Exception
+        }
+    }
+    if ($null -ne $Directory.ParentLease) {
+        Close-AgentInstructionProcessResource -Resource $Directory.ParentLease.Handles
+    }
+}
+
+
+function Remove-ProtectedAgentTestFixture {
+    # .SYNOPSIS
+    # Removes an acquired fixture child and closes its protected container.
+    #
+    # .DESCRIPTION
+    # Refuses linked or unexpected children. Removes the exact ordinary child
+    # while the container is retained and then releases the original empty
+    # container. A cleanup failure is attached to a primary error when one
+    # exists. The call consumes the ownership record. Do not call it again.
+    #
+    # .PARAMETER Directory
+    # The container returned by New-ProtectedAgentTestDirectory.
+    #
+    # .PARAMETER ChildName
+    # The fixed, single-component fixture name within the container.
+    #
+    # .PARAMETER PrimaryFailure
+    # The caller's exception record if the fixture is already failing.
+    # Replaces the cleanup details of a previous call with the same key.
+    #
+    # .EXAMPLE
+    # $objDirectory = New-ProtectedAgentTestDirectory -Role 'IntegrationFixtures'
+    # [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($objDirectory.Path, 'fixture'))
+    # Remove-ProtectedAgentTestFixture -Directory $objDirectory -ChildName 'fixture' -PrimaryFailure $null
+    #
+    # # Removes the ordinary child and container and returns no output.
+    #
+    # .EXAMPLE
+    # Remove-ProtectedAgentTestFixture -Directory $objDirectory -ChildName 'fixture' -PrimaryFailure $objPrimaryError
+    #
+    # # Records any cleanup failure on the existing primary error without replacing it.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. Unhandled cleanup failure throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false, SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)][pscustomobject] $Directory,
+        [Parameter(Mandatory)][ValidatePattern('\A[a-z][a-z0-9-]{0,63}\z')][string] $ChildName,
+        [Parameter(Mandatory)][AllowNull()][System.Management.Automation.ErrorRecord] $PrimaryFailure
+    )
+
+    if (-not $PSCmdlet.ShouldProcess('owned test fixture container', 'Remove the private fixture and release ownership')) {
+        throw 'The protected test fixture removal was declined.'
+    }
+    $listCleanupFailures = [Collections.Generic.List[Exception]]::new()
+    try {
+        $strChild = Resolve-ExactFixtureFileSystemPath -ErrorAction Stop -Path ([IO.Path]::Combine($Directory.Path, $ChildName))
+        $objAttributes = try {
+            [IO.File]::GetAttributes($strChild)
+        } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+            $null
+        }
+        if ($null -ne $objAttributes) {
+            if (($objAttributes -band [IO.FileAttributes]::Directory) -eq 0 -or
+                ($objAttributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw 'The protected fixture has an unexpected child type.'
+            }
+            $arrObservedChild = @(Get-RepositoryPathComponentObservation -ErrorAction Stop -RepositoryRootPath $Directory.Path `
+                    -Components @($ChildName) -DisplayName 'Protected fixture cleanup')
+            if ($arrObservedChild.Count -ne 1 -or $arrObservedChild[0].Item -isnot [IO.DirectoryInfo]) {
+                throw 'The protected fixture cleanup child does not have its exact ordinary identity.'
+            }
+            Remove-Item -LiteralPath $strChild -Recurse -Force -Confirm:$false -WhatIf:$false -ErrorAction Stop
+        }
+    } catch {
+        $listCleanupFailures.Add($_.Exception)
+    } finally {
+        $listCleanupFailures.AddRange([Exception[]]@(Close-ProtectedAgentTestDirectory -Directory $Directory))
+    }
+    if ($listCleanupFailures.Count -gt 0) {
+        $objCleanupError = [AggregateException]::new('Could not remove the protected Git fixture.', $listCleanupFailures.ToArray())
+        if ($null -eq $PrimaryFailure) {
+            throw $objCleanupError
+        }
+        Write-AgentInstructionFailureDetail -Failure $PrimaryFailure.Exception `
+            -Name 'FixtureRootCleanupFailure' -Value $objCleanupError
+    }
+}
+
+
+function Invoke-ProtectedAgentTestScript {
+    # .SYNOPSIS
+    # Runs exact validator test bytes as a native PowerShell script.
+    #
+    # .DESCRIPTION
+    # Installs the selected role under its fixed basename inside an exclusive
+    # temporary directory and verifies exact bytes before native child scope.
+    # Windows holds ordinary directory handles,
+    # applies protected access at creation, and deletes the acquired directory
+    # through its original handle. The file's read lease spans verification and launch.
+    # Unix checks trusted directory ancestry and owner-only launch permissions.
+    # The exact location is preflighted before the script runs. Cleanup
+    # failure does not replace a primary error.
+    #
+    # .PARAMETER ScriptBytes
+    # Strict UTF-8 bytes for the admitted staged companion or runtime fixture.
+    #
+    # .PARAMETER Role
+    # StagedCompanion (the default) selects Test-AgentInstructions.SelfTest.ps1.
+    # RuntimeCache selects runtime-child.ps1.
+    #
+    # .PARAMETER Arguments
+    # Named child arguments, which can include the shared runtime context.
+    #
+    # .EXAMPLE
+    # $arrExampleBytes = [Text.UTF8Encoding]::new($false).GetBytes(
+    #     'param([string] $Name) "Verified $Name"')
+    # Invoke-ProtectedAgentTestScript -ScriptBytes $arrExampleBytes -Role 'RuntimeCache' `
+    #     -Arguments @{ Name = 'reader' }
+    #
+    # # Emits Verified reader from the native child script.
+    #
+    # .EXAMPLE
+    # Invoke-ProtectedAgentTestScript -ScriptBytes $arrRuntimeBytes -Role 'RuntimeCache' -Arguments $hashtableInvalidArguments
+    #
+    # # A required-parameter binding failure propagates after temporary cleanup.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # Zero or more [object] results emitted by the child script, in order.
+    # Installation, invocation, or cleanup can throw. A later failure does
+    # not retract any output the child already emitted.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([object])]
+    param(
+        [Parameter(Mandatory)][ValidateCount(1, 1048576)][byte[]] $ScriptBytes,
+        [Parameter(Mandatory)][hashtable] $Arguments,
+        [Parameter()][ValidateSet('StagedCompanion', 'RuntimeCache', IgnoreCase = $false)]
+        [string] $Role = 'StagedCompanion'
+    )
+
+    $strScriptName = if ([string]::Equals($Role, 'RuntimeCache', [StringComparison]::Ordinal)) {
+        'runtime-child.ps1'
+    } else {
+        'Test-AgentInstructions.SelfTest.ps1'
+    }
+    $objOwnedDirectory = $null
+    $objVerifiedRead = $null
+    $objPrimaryFailure = $null
+    $strScriptPath = $null
+    $boolScriptCreated = $false
+    try {
+        Write-Verbose 'Checking the access boundary for the private validator test script.'
+        $objOwnedDirectory = New-ProtectedAgentTestDirectory -ErrorAction Stop -Role 'StagedCompanion'
+        $strScriptPath = Resolve-ExactFixtureFileSystemPath -ErrorAction Stop -Path (
+            [IO.Path]::Combine($objOwnedDirectory.Path, $strScriptName))
+        Assert-NewFixtureOutputWriteability -Path $strScriptPath -ErrorAction Stop
+        Write-Verbose 'Installing the exact validator test script after output preflight.'
+        $objWriteStream = [IO.FileStream]::new($strScriptPath, [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $boolScriptCreated = $true
+        $objInstallFailure = $null
+        try {
+            $objWriteStream.Write($ScriptBytes, 0, $ScriptBytes.Length)
+        } catch {
+            $objInstallFailure = $_
+            throw
+        } finally {
+            try {
+                $objWriteStream.Dispose()
+            } catch {
+                if ($null -eq $objInstallFailure) {
+                    throw
+                }
+                Write-AgentInstructionFailureDetail -Failure $objInstallFailure.Exception `
+                    -Name 'ValidatorTestInstallCloseFailure' -Value $_.Exception
+            }
+        }
+        $arrObservations = @(Get-RepositoryPathComponentObservation -ErrorAction Stop -RepositoryRootPath $objOwnedDirectory.Path `
+                -Components @($strScriptName) -DisplayName 'Private validator test script')
+        if ($arrObservations.Count -ne 1 -or $arrObservations[0].Item -isnot [IO.FileInfo] -or
+            $arrObservations[0].Item.Length -ne $ScriptBytes.Length) {
+            throw 'The installed validator test script is not the expected regular file.'
+        }
+        if ($IsWindows) {
+            $objVerifiedRead = [IO.FileStream]::new(
+                $strScriptPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        }
+        $arrInstalledBytes = [IO.File]::ReadAllBytes($strScriptPath)
+        if (-not [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals(
+                $arrInstalledBytes, $ScriptBytes)) {
+            throw 'The installed validator test script does not match the admitted bytes.'
+        }
+        & $strScriptPath @Arguments
+    } catch {
+        $objPrimaryFailure = $_
+        throw
+    } finally {
+        $listCleanupFailures = [Collections.Generic.List[Exception]]::new()
+        $listCleanupFailures.AddRange([Exception[]]@(Close-AgentInstructionProcessResource -Resource @($objVerifiedRead)))
+        if ($boolScriptCreated) {
+            try {
+                [IO.File]::Delete($strScriptPath)
+            } catch {
+                $listCleanupFailures.Add($_.Exception)
+            }
+        }
+        $listCleanupFailures.AddRange([Exception[]]@(Close-ProtectedAgentTestDirectory -Directory $objOwnedDirectory))
+        if ($listCleanupFailures.Count -gt 0) {
+            if ($null -eq $objPrimaryFailure) {
+                throw [AggregateException]::new('Could not remove the validator test script copy.',
+                    $listCleanupFailures.ToArray())
+            }
+            Write-AgentInstructionFailureDetail -Failure $objPrimaryFailure.Exception `
+                -Name 'ValidatorTestScriptCleanupFailures' -Value $listCleanupFailures.ToArray()
+        }
+    }
+}
+
+
+function Assert-MarkdownParserTransportCleanup {
+    # .SYNOPSIS
+    # Confirms that bounded parser attempts return and clean up correctly.
+    #
+    # .DESCRIPTION
+    # Exercises completed and failed parser transports, retry, and TOML syntax status.
+    # A recorded positive parser process ID that is absent from the process
+    # lookup, or identifies an exited process, passes the cleanup check.
+    #
+    # .EXAMPLE
+    # Assert-MarkdownParserTransportCleanup
+    #
+    # # Runs with no arguments and produces no output when all parser checks pass.
+    # # The helper throws for unexpected parser results or incorrect cleanup.
+    #
+    # .EXAMPLE
+    # Assert-MarkdownParserTransportCleanup -Verbose
+    # # Reports fixture preparation and transport checks. Successful checks
+    # # produce no pipeline output.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. An absent or exited parser process counts as completed cleanup.
+    # An unexpected result, running process, or other cleanup failure throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. This helper has no parameters.
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param()
 
-    $strPidPath = [IO.Path]::GetTempFileName()
+    Write-Verbose 'Preparing the parser transport and retry fixtures.'
+    $objReceiptDirectory = New-ProtectedAgentTestDirectory -Role 'IntegrationFixtures'
+    $strPidPath = $null
+    $boolOwnReceipt = $false
+    $objPrimaryFailure = $null
     try {
-        $objNodeCommand = Get-Command node -CommandType Application |
-            Select-Object -First 1
-        $objStartInfo = [Diagnostics.ProcessStartInfo]::new(
-            $objNodeCommand.Source
-        )
+        $strPidPath = Resolve-ExactFixtureFileSystemPath -ErrorAction Stop -Path (
+            [IO.Path]::Combine($objReceiptDirectory.Path, 'pids.txt'))
+        $objWriteProbe = [IO.File]::Open($strPidPath, [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $boolOwnReceipt = $true
+        try {
+            $objWriteProbe.WriteByte(0)
+        } catch {
+            $objPrimaryFailure = $_
+            throw
+        } finally {
+            try {
+                $objWriteProbe.Dispose()
+            } catch {
+                if ($null -eq $objPrimaryFailure) {
+                    throw
+                }
+                Write-AgentInstructionFailureDetail -Failure $objPrimaryFailure.Exception -Name 'ParserTransportPidProbeDisposeFailure' `
+                    -Value $_.Exception
+            }
+        }
+        [IO.File]::Delete($strPidPath)
+        $boolOwnReceipt = $false
+        $objReceipt = [IO.File]::Open($strPidPath, [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $boolOwnReceipt = $true
+        $objReceipt.Dispose()
+        $objNode = Get-NodeApplicationContext -ErrorAction Stop
+        if ($null -eq $objNode) {
+            throw 'The parser transport fixture requires a verified Node.js application.'
+        }
+        $objStartInfo = [Diagnostics.ProcessStartInfo]::new($objNode.Path)
+        [void]$objStartInfo.Environment.Remove('NODE_OPTIONS')
+        [void]$objStartInfo.Environment.Remove('NODE_PATH')
         $objStartInfo.UseShellExecute = $false
         $objStartInfo.CreateNoWindow = $true
         $objStartInfo.RedirectStandardInput = $true
@@ -3028,68 +6829,317 @@ function Assert-MarkdownParserTransportCleanup {
         $objStartInfo.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
         foreach ($strArgument in @(
                 '-e',
-                'const fs = require("node:fs"); fs.appendFileSync(process.argv[1], process.pid + "\n"); setTimeout(() => process.exit(23), 100);',
+                'const fs = require("node:fs"); fs.appendFileSync(process.argv[1], process.pid + "\n", "utf8"); setTimeout(() => process.exit(23), 100);',
                 $strPidPath
             )) {
             $objStartInfo.ArgumentList.Add($strArgument)
         }
 
-        $strSentinel = 'governed-content-must-not-appear-in-transport-evidence'
-        $objTimer = [Diagnostics.Stopwatch]::StartNew()
-        try {
-            [void](Invoke-MarkdownParserProcess `
-                    -StartInfo $objStartInfo `
-                    -Content ($strSentinel + ('x' * 1048576)))
-            throw "Self-test 'premature parser input close' was accepted."
-        } catch [IO.IOException] {
-            if (-not $_.Exception.Message.Contains(
-                    'input closed prematurely after 2 attempts',
-                    [StringComparison]::Ordinal
-                ) -or
-                ([regex]::Matches(
-                        $_.Exception.Message,
-                        'premature-input-close, exit=23, stderr=empty'
-                    )).Count -ne 2 -or
-                $_.Exception.Message.Contains(
-                    $strSentinel,
-                    [StringComparison]::Ordinal
-                )) {
-                throw (
-                    "Self-test 'premature parser input close' changed classification: " +
-                        $_.Exception.Message
-                )
-            }
-        } finally {
-            $objTimer.Stop()
-        }
-        if ($objTimer.ElapsedMilliseconds -ge 5000) {
-            throw "Self-test 'premature parser input close' exceeded its cleanup deadline."
-        }
-
-        $arrParserPids = @(
-            [IO.File]::ReadAllLines($strPidPath) |
-                ForEach-Object { [int]$_ }
-        )
-        if ($arrParserPids.Count -ne 2) {
-            throw "Self-test 'premature parser input close' changed attempt count."
-        }
-        foreach ($intParserPid in $arrParserPids) {
-            $objParserProcess = $null
+        if ($IsWindows -or $IsLinux) {
+            $strSentinel = 'governed-content-must-not-appear-in-transport-evidence'
+            $objTimer = [Diagnostics.Stopwatch]::StartNew()
             try {
-                $objParserProcess = [Diagnostics.Process]::GetProcessById($intParserPid)
-                if (-not $objParserProcess.HasExited) {
-                    throw "Self-test 'premature parser input close' left a child running."
+                [void](Invoke-MarkdownParserProcess -ErrorAction Stop `
+                        -StartInfo $objStartInfo `
+                        -Content ($strSentinel + ('x' * 1048576)))
+                throw "Self-test 'premature parser input close' was accepted."
+            } catch [IO.IOException] {
+                if (-not $_.Exception.Message.Contains(
+                        'input closed prematurely after 2 attempts',
+                        [StringComparison]::Ordinal
+                    ) -or
+                    ([regex]::Matches(
+                            $_.Exception.Message,
+                            'premature-input-close, exit=23, stderr=empty'
+                        )).Count -ne 2 -or
+                    $_.Exception.Message.Contains(
+                        $strSentinel,
+                        [StringComparison]::Ordinal
+                    )) {
+                    throw (
+                        "Self-test 'premature parser input close' changed classification: " +
+                            $_.Exception.Message
+                    )
                 }
-            } catch [ArgumentException] {
-                [void]$_
             } finally {
-                if ($null -ne $objParserProcess) {
+                $objTimer.Stop()
+            }
+            if ($objTimer.ElapsedMilliseconds -ge 5000) {
+                throw "Self-test 'premature parser input close' exceeded its cleanup deadline."
+            }
+
+            $arrParserPids = @(
+                [IO.File]::ReadAllLines($strPidPath) |
+                    ForEach-Object -ErrorAction Stop {
+                        [int]$_
+                    }
+            )
+            if ($arrParserPids.Count -ne 2) {
+                throw "Self-test 'premature parser input close' changed attempt count."
+            }
+            foreach ($intParserPid in $arrParserPids) {
+                if ($intParserPid -le 0) {
+                    throw 'The parser cleanup fixture requires a positive process ID.'
+                }
+                try {
+                    $objParserProcess = [Diagnostics.Process]::GetProcessById($intParserPid)
+                } catch [ArgumentException] {
+                    Write-Debug 'The parser process recorded by the cleanup fixture no longer exists.'
+                    continue
+                }
+                try {
+                    if (-not $objParserProcess.HasExited) {
+                        throw "Self-test 'premature parser input close' left a child running."
+                    }
+                } finally {
                     $objParserProcess.Dispose()
                 }
             }
+            $objPython = Get-Python312CommandContext -ErrorAction Stop
+            if ($null -eq $objPython) {
+                throw 'The input-close fixture requires the trusted Python 3.12 application.'
+            }
+            # The Windows Python launcher may keep its own redirected handles
+            # open while waiting. Run the resolved interpreter for this fixture.
+            $objPythonIdentityInfo = [Diagnostics.ProcessStartInfo]::new($objPython.Path)
+            $objPythonIdentityInfo.UseShellExecute = $false
+            $objPythonIdentityInfo.CreateNoWindow = $true
+            $objPythonIdentityInfo.RedirectStandardError = $true
+            $objPythonIdentityInfo.RedirectStandardOutput = $true
+            foreach ($strArgument in @($objPython.Arguments) + @('-I', '-S', '-c',
+                    'import sys;sys.stdout.buffer.write(sys.executable.encode("utf-8"))')) {
+                $objPythonIdentityInfo.ArgumentList.Add($strArgument)
+            }
+            $objPythonIdentityProcess = [Diagnostics.Process]::new()
+            $objPythonIdentityProcess.StartInfo = $objPythonIdentityInfo
+            $objPythonIdentity = Read-BoundedProcessData -ErrorAction Stop -Process $objPythonIdentityProcess -MaximumBytes 4096 `
+                -TimeoutMilliseconds 5000 -DisplayName 'Python fixture interpreter' -RejectStandardError
+            $strDelayApplication = ConvertFrom-StrictUtf8Data -ErrorAction Stop -Bytes $objPythonIdentity.Bytes `
+                -DisplayName 'Python fixture interpreter'
+            if ($objPythonIdentity.ExitCode -ne 0 -or -not [IO.Path]::IsPathFullyQualified($strDelayApplication)) {
+                throw 'The input-close fixture did not resolve a Python interpreter.'
+            }
+            $strResolvedDelayApplication = Resolve-ExactFixtureFileSystemPath -ErrorAction Stop -Path $strDelayApplication
+            if (-not [IO.File]::Exists($strResolvedDelayApplication)) {
+                throw 'The resolved input-close fixture interpreter does not exist.'
+            }
+            $objDelayStartInfo = [Diagnostics.ProcessStartInfo]::new($strResolvedDelayApplication)
+            $objDelayStartInfo.UseShellExecute = $false
+            $objDelayStartInfo.CreateNoWindow = $true
+            $objDelayStartInfo.RedirectStandardInput = $true
+            $objDelayStartInfo.RedirectStandardError = $true
+            $objDelayStartInfo.RedirectStandardOutput = $true
+            foreach ($strArgument in @('-I', '-S', '-c', 'import os, time; os.close(0); time.sleep(14)')) {
+                $objDelayStartInfo.ArgumentList.Add($strArgument)
+            }
+            try {
+                [void](Invoke-MarkdownParserProcess -ErrorAction Stop -StartInfo $objDelayStartInfo -Content ('x' * 1048576))
+                throw 'A parser with a closed input pipe and delayed exit was accepted.'
+            } catch [IO.IOException] {
+                if (([regex]::Matches($_.Exception.Message, 'premature-input-close')).Count -ne 2) {
+                    throw 'Verified input close did not retain its two bounded retry outcomes.'
+                }
+            }
         }
+
+        Write-Verbose 'Checking bounded identity and transport results.'
+        $arrIdentityCases = @(
+            @{ Program = 'process.stdout.write("ready")'; Failure = '' },
+            @{ Program = 'process.stderr.write("diagnostic");process.stdout.write("ready")'; Failure = 'unexpected error output' },
+            @{ Program = 'process.stdout.write("ready");setTimeout(()=>process.stderr.write("diagnostic"),150);setTimeout(()=>{},7000)'; Failure = 'unexpected error output' },
+            @{ Program = 'process.stdout.write("ready");setTimeout(()=>{},7000)'; Failure = 'timed out' },
+            @{ Program = 'process.stdout.write("x".repeat(17));setTimeout(()=>{},7000)'; Failure = 'must not exceed 16 bytes' }
+        )
+        foreach ($objIdentityCase in $arrIdentityCases) {
+            $objStartInfo.ArgumentList.Clear()
+            $objStartInfo.ArgumentList.Add('-e')
+            $objStartInfo.ArgumentList.Add($objIdentityCase.Program)
+            $objIdentityProcess = [Diagnostics.Process]::new()
+            $objIdentityProcess.StartInfo = $objStartInfo
+            $intIdentityAllowance = if ([string]::Equals(
+                    $objIdentityCase.Failure, 'timed out', [StringComparison]::Ordinal)) {
+                5100
+            } else {
+                2600
+            }
+            $objIdentityFailure = $null
+            $objIdentity = $null
+            $objProbeClock = [Diagnostics.Stopwatch]::StartNew()
+            try {
+                $objIdentity = Read-BoundedProcessData -ErrorAction Stop -Process $objIdentityProcess -MaximumBytes 16 `
+                    -TimeoutMilliseconds 2600 -DisplayName 'Identity test' -RejectStandardError
+            } catch {
+                $objIdentityFailure = $_.Exception
+            } finally {
+                $objProbeClock.Stop()
+            }
+            if ([string]::IsNullOrEmpty($objIdentityCase.Failure)) {
+                if ($null -ne $objIdentityFailure -or $null -eq $objIdentity -or $objIdentity.ExitCode -ne 0 -or
+                    $null -eq $objIdentity.Bytes -or $objIdentity.Bytes.Length -eq 0 -or
+                    $objIdentity.Bytes -isnot [byte[]] -or
+                    -not [string]::Equals([Text.Encoding]::ASCII.GetString($objIdentity.Bytes),
+                        'ready', [StringComparison]::Ordinal)) {
+                    throw 'The bounded identity probe changed a complete quiet result.'
+                }
+            } elseif ($null -eq $objIdentityFailure -or $null -ne $objIdentity -or
+                -not $objIdentityFailure.Message.Contains($objIdentityCase.Failure, [StringComparison]::Ordinal) -or
+                $objProbeClock.ElapsedMilliseconds -ge $intIdentityAllowance) {
+                throw 'The identity probe lost its failure classification, precedence or time limit.'
+            }
+        }
+
+        $arrTransportCases = @(
+            @{
+                Program = 'process.stdin.resume();process.stdin.on("end",()=>process.stdout.write(Buffer.from([0x22,0xff,0x22])))'
+                Content = ''
+                Limit = 5000
+                Malformed = $true
+            },
+            @{
+                Program = 'process.stdin.pipe(process.stdout)'
+                Content = 'readback'
+                Limit = 5000
+                ExitCode = 0
+                Output = 'readback'
+                ErrorPresent = $false
+            },
+            @{
+                Program = 'process.stdin.resume();process.stdin.on("end",()=>{process.stderr.write("probe".repeat(16384));process.exitCode=78;})'
+                Content = 'version fixture'
+                Limit = 5000
+                ExitCode = 78
+                Output = ''
+                ErrorPresent = $true
+            },
+            @{
+                Program = 'process.stdin.resume();process.stdin.on("end",()=>process.stdout.write("x".repeat(4096)))'
+                Content = ''
+                Limit = 5000
+                ExitCode = 0
+                Output = 'x' * 4096
+                ErrorPresent = $false
+            },
+            @{
+                Program = 'process.stdin.resume();process.stdout.write("x".repeat(4097));setTimeout(()=>{},6500);'
+                Content = 'ordinary content'
+                Limit = 5000
+                TooLarge = $true
+            },
+            @{
+                Program = 'setTimeout(()=>{},5000)'
+                Content = 'x' * 1048576
+                Limit = 500
+            },
+            @{
+                Program = 'process.stdin.resume();process.stdin.on("end",()=>{process.stdout.write("partial");setTimeout(()=>{},5000);})'
+                Content = 'ordinary data'
+                Limit = 500
+            }
+        )
+        foreach ($objTransportCase in $arrTransportCases) {
+            $objStartInfo.ArgumentList.Clear()
+            $objStartInfo.ArgumentList.Add('-e')
+            $objStartInfo.ArgumentList.Add($objTransportCase.Program)
+            $objTime = [Diagnostics.Stopwatch]::StartNew()
+            $objAttempt = Invoke-BoundedParserAttempt -ErrorAction Stop -StartInfo $objStartInfo `
+                -Content $objTransportCase.Content -TimeoutMilliseconds $objTransportCase.Limit -MaximumOutputBytes 4096
+            $objTime.Stop()
+            if ($null -ne $objAttempt.CleanupFailure -or
+                $objTime.ElapsedMilliseconds -gt ($objTransportCase.Limit + 2500)) {
+                throw 'The parser transport did not clean up within the test allowance.'
+            }
+            if ($objTransportCase.ContainsKey('Malformed')) {
+                if (-not $objAttempt.MalformedOutput -or $objAttempt.TimedOut -or
+                    $objAttempt.Failure -isnot [IO.InvalidDataException] -or $null -ne $objAttempt.Output) {
+                    throw 'The parser transport did not reject invalid UTF-8 as malformed data.'
+                }
+                try {
+                    [void](Invoke-MarkdownParserProcess -ErrorAction Stop -StartInfo $objStartInfo -Content '')
+                    throw 'The Markdown caller accepted invalid UTF-8.'
+                } catch [IO.InvalidDataException] {
+                    if (-not [string]::Equals($_.Exception.Message,
+                            'The locked Markdown parser returned invalid context data.',
+                            [StringComparison]::Ordinal)) {
+                        throw
+                    }
+                }
+            } elseif ($objTransportCase.ContainsKey('TooLarge')) {
+                if (-not $objAttempt.OutputTooLarge -or $objAttempt.TimedOut -or
+                    $null -ne $objAttempt.Output -or $objTime.ElapsedMilliseconds -ge $objTransportCase.Limit) {
+                    throw 'The parser transport did not reject oversize before its deadline.'
+                }
+            } elseif ($objTransportCase.ContainsKey('ExitCode')) {
+                if ($objAttempt.TimedOut -or $objAttempt.OutputTooLarge -or $null -ne $objAttempt.Failure -or
+                    $null -ne $objAttempt.InputFailure -or
+                    $objAttempt.ExitCode -ne $objTransportCase.ExitCode -or
+                    $objAttempt.StandardErrorPresent -ne $objTransportCase.ErrorPresent -or
+                    -not [string]::Equals(
+                        $objAttempt.Output, $objTransportCase.Output, [StringComparison]::Ordinal)) {
+                    throw 'The parser transport changed a completed result.'
+                }
+            } elseif (-not $objAttempt.TimedOut -or $null -ne $objAttempt.Output) {
+                throw 'The parser transport returned a partial result on timeout.'
+            }
+        }
+
+
+        Write-Verbose 'Checking parser output at and above its limits.'
+        foreach ($intMaximum in @(4096, 16777216)) {
+            foreach ($intOffset in @(-1, 0, 1)) {
+                $objStartInfo.ArgumentList.Clear()
+                $objStartInfo.ArgumentList.Add('-e')
+                $objStartInfo.ArgumentList.Add(
+                    'process.stdin.resume();process.stdin.on("end",()=>{process.stdout.write("x".repeat(Number(process.argv[1])));});')
+                $objStartInfo.ArgumentList.Add([string]($intMaximum + $intOffset))
+                $objCapResult = Invoke-BoundedParserAttempt -ErrorAction Stop -StartInfo $objStartInfo `
+                    -Content '' -MaximumOutputBytes $intMaximum -TimeoutMilliseconds 5000
+                if ($intOffset -gt 0) {
+                    if (-not $objCapResult.OutputTooLarge -or $objCapResult.TimedOut -or
+                        $null -ne $objCapResult.Output -or $null -ne $objCapResult.CleanupFailure) {
+                        throw 'The format cap did not reject its own one-over result.'
+                    }
+                } elseif ($objCapResult.OutputTooLarge -or $null -ne $objCapResult.Failure -or
+                    $null -ne $objCapResult.CleanupFailure -or
+                    $null -ne $objCapResult.InputFailure -or
+                    $null -eq $objCapResult.Output -or
+                    $objCapResult.Output.Length -ne ($intMaximum + $intOffset)) {
+                    throw 'The format cap did not return the complete allowed output.'
+                }
+            }
+        }
+        if (Test-ParserInputClosed -ErrorAction Stop -Failure ([IO.IOException]::new('Unrelated input write failure.'))) {
+            throw 'An unrelated input error was classified as a closed pipe.'
+        }
+
+        $objMalformedToml = Get-TomlParseContext -ErrorAction Stop -Content '['
+        if (-not [string]::Equals(
+                $objMalformedToml.Failure,
+                'The project configuration must contain valid TOML.',
+                [StringComparison]::Ordinal)) {
+            throw 'The trusted TOML parser did not identify a known syntax error.'
+        }
+    } catch {
+        $objPrimaryFailure = $_
+        throw
     } finally {
-        Remove-Item -LiteralPath $strPidPath -Force -ErrorAction SilentlyContinue
+        $listReceiptCleanupFailures = [Collections.Generic.List[Exception]]::new()
+        try {
+            if ($boolOwnReceipt) {
+                [IO.File]::Delete($strPidPath)
+            }
+        } catch {
+            $listReceiptCleanupFailures.Add($_.Exception)
+        } finally {
+            $listReceiptCleanupFailures.AddRange([Exception[]]@(Close-ProtectedAgentTestDirectory -Directory $objReceiptDirectory))
+        }
+        if ($listReceiptCleanupFailures.Count -gt 0) {
+            $objCleanupError = [AggregateException]::new('Could not remove the protected parser receipt.', $listReceiptCleanupFailures.ToArray())
+            if ($null -eq $objPrimaryFailure) {
+                throw $objCleanupError
+            }
+            Write-AgentInstructionFailureDetail -Failure $objPrimaryFailure.Exception -Name 'ParserTransportPidCleanupFailure' `
+                -Value $objCleanupError
+        }
     }
 }
 
@@ -3100,6 +7150,7 @@ function Test-Python312Application {
     # .DESCRIPTION
     # Uses the bounded process reader and returns false on unavailable, noisy,
     # oversized, timed-out or incompatible applications.
+    # A caller can also stop execution on the Debug message for a caught exception.
     #
     # .PARAMETER Path
     # The application path to probe.
@@ -3110,19 +7161,26 @@ function Test-Python312Application {
     # .EXAMPLE
     # Test-Python312Application -Path '/usr/bin/python3.12'
     #
-    # # Returns true only for an exact Python 3.12 application.
+    # # On a system with Python 3.12 installed at this path, returns $true.
+    #
+    # .EXAMPLE
+    # Test-Python312Application -Path '/usr/bin/python3.11'
+    #
+    # # On a system with Python 3.11 installed at this path, returns $false.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [bool] True for Python 3.12; false for all probe failures.
+    # [bool] True when the probe confirms Python 3.12; otherwise false.
+    # When a caught exception is reported to Debug, a caller preference that
+    # stops on that message can interrupt the function before it returns.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261003.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -3143,9 +7201,9 @@ function Test-Python312Application {
     try {
         $objResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes 4 `
             -TimeoutMilliseconds 5000 -DisplayName 'Python 3.12 prerequisite probe' `
-            -RejectStandardError
+            -RejectStandardError -ErrorAction Stop
         return $objResult.ExitCode -eq 0 -and
-            [Text.Encoding]::UTF8.GetString($objResult.Bytes) -ceq '3.12'
+            [string]::Equals([Text.Encoding]::UTF8.GetString($objResult.Bytes), '3.12', [StringComparison]::Ordinal)
     } catch {
         Write-Debug 'The Python application did not complete the isolated version probe.'
         return $false
@@ -3162,7 +7220,9 @@ function Get-Python312CommandContext {
     # Operational probe failures allow the next supported application.
     #
     # .PARAMETER RuntimeContext
-    # The shared runtime state passed through the validator and SelfTest loader.
+    # Caller-owned PythonCommandContext and PythonResolutionKey cache entries.
+    # A matching live hit reuses the same result. A successful live lookup for
+    # another key replaces both entries. Failed or injected lookups leave them unchanged.
     #
     # .PARAMETER CommandResolver
     # Optional private fixture resolver for application command records.
@@ -3179,19 +7239,26 @@ function Get-Python312CommandContext {
     # .EXAMPLE
     # Get-Python312CommandContext
     #
-    # # Returns an application path and its launcher arguments, or null.
+    # # With Python 3.12 on PATH, returns Path and the associated Arguments.
+    #
+    # .EXAMPLE
+    # $scriptBlockNoApplication = { param([string] $Name) [void]$Name; return $null }
+    # $null -eq (Get-Python312CommandContext -CommandResolver $scriptBlockNoApplication)
+    #
+    # # Outputs $true because the injected resolver returns no applications.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [pscustomobject] Path and Arguments for the verified application; null if unavailable.
+    # [pscustomobject] Path ([string]) and Arguments ([string[]]) for the
+    # verified application. Returns $null when no candidate qualifies.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261003.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -3204,7 +7271,8 @@ function Get-Python312CommandContext {
     $boolLiveResolution = $null -eq $CommandResolver -and $null -eq $VersionProbe
     $strResolutionKey = [string]$WindowsPlatform + ':' + ($PathNames -join '|')
     if ($boolLiveResolution -and $null -ne $RuntimeContext.PythonCommandContext -and
-        $RuntimeContext.PythonResolutionKey -ceq $strResolutionKey) {
+        [string]::Equals(
+            $RuntimeContext.PythonResolutionKey, $strResolutionKey, [StringComparison]::Ordinal)) {
         return $RuntimeContext.PythonCommandContext
     }
     if ($null -eq $CommandResolver) {
@@ -3216,31 +7284,41 @@ function Get-Python312CommandContext {
     if ($null -eq $VersionProbe) {
         $VersionProbe = {
             param([string] $Path, [string[]] $PrefixArgument)
-            Test-Python312Application -Path $Path -PrefixArgument $PrefixArgument
+            Test-Python312Application -ErrorAction Stop -Path $Path -PrefixArgument $PrefixArgument
         }
     }
     $arrCommandNames = @(
-        if ($WindowsPlatform) { 'py' }
+        if ($WindowsPlatform) {
+            'py'
+        }
         $PathNames
     )
     $setApplications = [Collections.Generic.HashSet[string]]::new($(if ($IsWindows) {
-                [StringComparer]::OrdinalIgnoreCase
-            } else { [StringComparer]::Ordinal }))
+            [StringComparer]::OrdinalIgnoreCase
+        } else {
+            [StringComparer]::Ordinal
+        }))
     foreach ($strName in $arrCommandNames) {
         $arrPrefixArguments = [string[]]@()
-        if ($strName -ceq 'py') { $arrPrefixArguments = [string[]]@('-3.12') }
+        if ([string]::Equals($strName, 'py', [StringComparison]::Ordinal)) {
+            $arrPrefixArguments = [string[]]@('-3.12')
+        }
         foreach ($objCommand in @(& $CommandResolver $strName)) {
             if ($null -eq $objCommand -or
                 $null -eq $objCommand.PSObject.Properties['CommandType'] -or
-                [string]$objCommand.CommandType -cne 'Application' -or
+                -not [string]::Equals([string]$objCommand.CommandType, 'Application', [StringComparison]::Ordinal) -or
                 $null -eq $objCommand.PSObject.Properties['Path'] -or
-                -not [IO.Path]::IsPathFullyQualified([string]$objCommand.Path)) { continue }
+                -not [IO.Path]::IsPathFullyQualified([string]$objCommand.Path)) {
+                continue
+            }
             $strApplicationPath = [IO.Path]::GetFullPath([string]$objCommand.Path)
             if (-not $setApplications.Add($strApplicationPath + '|' + ($arrPrefixArguments -join '|'))) {
                 continue
             }
             try {
-                if (-not (& $VersionProbe $strApplicationPath $arrPrefixArguments)) { continue }
+                if (-not (& $VersionProbe $strApplicationPath $arrPrefixArguments)) {
+                    continue
+                }
             } catch {
                 Write-Debug 'The Python version predicate failed; try the next application.'
                 continue
@@ -3266,6 +7344,7 @@ function Invoke-NodeRuntimeProbe {
     # .DESCRIPTION
     # Removes preload environment variables and runs a fixed identity program.
     # Returns null on native, timeout, output-size or stderr failure.
+    # A caller can also stop execution on the Debug message for a caught exception.
     #
     # .PARAMETER Path
     # The application path to probe.
@@ -3273,19 +7352,38 @@ function Invoke-NodeRuntimeProbe {
     # .EXAMPLE
     # Invoke-NodeRuntimeProbe -Path '/usr/bin/node'
     #
-    # # Returns strict JSON identity data for the supported resolver.
+    # # On a working Node installation, the fixed program prints JSON with execPath and nodeVersion.
+    #
+    # .EXAMPLE
+    # Invoke-NodeRuntimeProbe -Path $strSilentProbeFixturePath
+    #
+    # # A trusted fixture that exits with code 0 and writes nothing returns an empty string.
+    #
+    # .EXAMPLE
+    # $strMissingNodePath = [IO.Path]::Combine(
+    #     [IO.Path]::GetTempPath(), 'absent-node-' + [Guid]::NewGuid().ToString('N') + '.exe'
+    # )
+    # $null -eq (Invoke-NodeRuntimeProbe -Path $strMissingNodePath)
+    #
+    # # With no executable at that path, outputs $true because the probe returns $null.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [string] Bounded UTF-8 JSON output, or null on probe failure.
+    # [string] Strict UTF-8 output of up to 4096 bytes from a successful run.
+    # A successful run with no standard output returns an empty string.
+    # Get-NodeApplicationContext checks the JSON and its required fields.
+    # Returns $null on probe failure, including nonzero exit, stderr output,
+    # excess output, timeout, malformed UTF-8, or a recognized byte-order mark.
+    # When a caught exception is reported to Debug, a caller preference that
+    # stops on that message can interrupt the function before it returns.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261003.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][string] $Path)
@@ -3304,9 +7402,11 @@ function Invoke-NodeRuntimeProbe {
     try {
         $objResult = Read-BoundedProcessData -Process $objProcess -MaximumBytes 4096 `
             -TimeoutMilliseconds 10000 -DisplayName 'Node application identity probe' `
-            -RejectStandardError
-        if ($objResult.ExitCode -ne 0) { return $null }
-        return ConvertFrom-StrictUtf8Data -Bytes $objResult.Bytes -DisplayName 'Node identity'
+            -RejectStandardError -ErrorAction Stop
+        if ($objResult.ExitCode -ne 0) {
+            return $null
+        }
+        return ConvertFrom-StrictUtf8Data -Bytes $objResult.Bytes -DisplayName 'Node identity' -ErrorAction Stop
     } catch {
         Write-Debug 'The Node application did not return a bounded identity.'
         return $null
@@ -3320,10 +7420,16 @@ function Get-NodeApplicationContext {
     # .DESCRIPTION
     # Probes application candidates and validates their reported absolute
     # executable path and Node 22-or-later version with the strict JSON decoder.
-    # Invalid or unavailable candidates fall through; private fixture hooks do not cache.
+    # Invalid or unavailable candidates fall through. The default direct
+    # resolver treats CommandNotFoundException as a silent miss. Other direct
+    # resolution failures reach the candidate catch, which reports the type
+    # to Debug before moving to the next candidate. Initial PATH enumeration
+    # is outside that catch. Private fixture hooks do not cache.
     #
     # .PARAMETER RuntimeContext
-    # The shared runtime state passed through the validator and SelfTest loader.
+    # Caller-owned NodeApplicationContext cache entry. A live hit reuses it.
+    # On a live miss, a successful lookup stores the result. Failed or injected
+    # lookups leave the entry unchanged.
     #
     # .PARAMETER CommandResolver
     # Optional private resolver for PATH application candidates.
@@ -3339,17 +7445,31 @@ function Get-NodeApplicationContext {
     #
     # # Returns the verified direct application path and version, or null.
     #
+    # .EXAMPLE
+    # $objNode = Get-NodeApplicationContext
+    # $objNode.Path
+    #
+    # # Returns the verified executable path when Node is installed.
+    #
+    # .EXAMPLE
+    # $objNode = Get-NodeApplicationContext -CommandResolver { param([string] $Name) }
+    # $null -eq $objNode
+    #
+    # # Returns true from the comparison because the fixture supplies no candidates.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [pscustomobject] Path and Version for the application; null if unavailable.
+    # [pscustomobject] Path and Version for the application, or null if unavailable.
+    # An initial PATH resolver failure can propagate. A caller preference
+    # that stops on Debug can terminate the lookup.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261003.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -3363,83 +7483,613 @@ function Get-NodeApplicationContext {
     if ($boolLiveResolution -and $null -ne $RuntimeContext.NodeApplicationContext) {
         return $RuntimeContext.NodeApplicationContext
     }
-    if ($null -eq $CommandResolver) {
+    $boolDefaultCommandResolver = $null -eq $CommandResolver
+    if ($boolDefaultCommandResolver) {
         $CommandResolver = {
             param([string] $Name)
             Get-Command -Name $Name -CommandType Application -All -ErrorAction SilentlyContinue
         }
     }
     if ($null -eq $RuntimeProbe) {
-        $RuntimeProbe = { param([string] $Path) Invoke-NodeRuntimeProbe -Path $Path }
+        $RuntimeProbe = {
+            param([string] $Path)
+
+            Invoke-NodeRuntimeProbe -ErrorAction Stop -Path $Path
+        }
     }
-    if ($null -eq $ApplicationResolver) { $ApplicationResolver = $CommandResolver }
+    if ($null -eq $ApplicationResolver) {
+        if ($boolDefaultCommandResolver) {
+            $ApplicationResolver = {
+                param([string] $Name)
+
+                try {
+                    Get-Command -Name $Name -CommandType Application -All -ErrorAction Stop
+                } catch [System.Management.Automation.CommandNotFoundException] {
+                    return
+                }
+            }
+        } else {
+            $ApplicationResolver = $CommandResolver
+        }
+    }
     foreach ($objCandidate in @(& $CommandResolver 'node')) {
         if ($null -eq $objCandidate -or
             $null -eq $objCandidate.PSObject.Properties['CommandType'] -or
-            [string]$objCandidate.CommandType -cne 'Application' -or
+            -not [string]::Equals([string]$objCandidate.CommandType, 'Application', [StringComparison]::Ordinal) -or
             $null -eq $objCandidate.PSObject.Properties['Path'] -or
-            -not [IO.Path]::IsPathFullyQualified([string]$objCandidate.Path)) { continue }
+            -not [IO.Path]::IsPathFullyQualified([string]$objCandidate.Path)) {
+            continue
+        }
         try {
             $strIdentity = & $RuntimeProbe ([string]$objCandidate.Path)
-            if ($strIdentity -isnot [string]) { continue }
-            $objIdentity = ConvertFrom-ParserJsonContext -Content $strIdentity -MaximumBytes 4096
-            if ($objIdentity.execPath -isnot [string] -or
+            if ($strIdentity -isnot [string]) {
+                continue
+            }
+            $objIdentity = ConvertFrom-ParserJsonContext -Content $strIdentity -MaximumBytes 4096 -ErrorAction Stop
+            if ($null -eq $objIdentity) {
+                continue
+            }
+            $objPathProperty = $objIdentity.PSObject.Properties['execPath']
+            $objVersionProperty = $objIdentity.PSObject.Properties['nodeVersion']
+            if ($null -eq $objPathProperty -or $null -eq $objVersionProperty -or
+                -not [string]::Equals($objPathProperty.Name, 'execPath', [StringComparison]::Ordinal) -or
+                -not [string]::Equals($objVersionProperty.Name, 'nodeVersion', [StringComparison]::Ordinal) -or
+                $objIdentity.execPath -isnot [string] -or
                 $objIdentity.nodeVersion -isnot [string] -or
-                -not [IO.Path]::IsPathFullyQualified($objIdentity.execPath)) { continue }
+                -not [IO.Path]::IsPathFullyQualified($objIdentity.execPath)) {
+                continue
+            }
             $objVersion = [regex]::Match($objIdentity.nodeVersion, '\A(?<Major>[0-9]+)\.[0-9]+\.[0-9]+\z')
             $intMajorVersion = 0
             if (-not $objVersion.Success -or
                 -not [int]::TryParse($objVersion.Groups['Major'].Value, [ref]$intMajorVersion) -or
-                $intMajorVersion -lt 22) { continue }
+                $intMajorVersion -lt 22) {
+                continue
+            }
             $strDirectPath = [IO.Path]::GetFullPath($objIdentity.execPath)
-            $objComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else {
+            $objComparison = if ($IsWindows) {
+                [StringComparison]::OrdinalIgnoreCase
+            } else {
                 [StringComparison]::Ordinal
             }
             foreach ($objApplication in @(& $ApplicationResolver $strDirectPath)) {
                 if ($null -eq $objApplication -or
                     $null -eq $objApplication.PSObject.Properties['CommandType'] -or
-                    [string]$objApplication.CommandType -cne 'Application' -or
+                    -not [string]::Equals([string]$objApplication.CommandType, 'Application', [StringComparison]::Ordinal) -or
                     $null -eq $objApplication.PSObject.Properties['Path'] -or
                     -not [IO.Path]::IsPathFullyQualified([string]$objApplication.Path) -or
                     -not [string]::Equals([IO.Path]::GetFullPath([string]$objApplication.Path),
-                        $strDirectPath, $objComparison)) { continue }
+                        $strDirectPath, $objComparison)) {
+                    continue
+                }
                 $objContext = [pscustomobject]@{ Path = $strDirectPath; Version = $objIdentity.nodeVersion }
-                if ($boolLiveResolution) { $RuntimeContext.NodeApplicationContext = $objContext }
+                if ($boolLiveResolution) {
+                    $RuntimeContext.NodeApplicationContext = $objContext
+                }
                 return $objContext
             }
         } catch {
-            Write-Debug 'The Node application identity was invalid; try the next application.'
+            Write-Debug -Message ('The Node candidate lookup failed ({0}). Trying the next candidate.' -f
+                $_.Exception.GetType().Name)
         }
     }
     return $null
 }
+
+function Test-ParserInputClosed {
+    # .SYNOPSIS
+    # Identifies verified closure of a parser input pipe during its write.
+    #
+    # .DESCRIPTION
+    # Checks the bounded exception chain from the input write for verified
+    # Windows and Linux pipe-closure signatures. Unknown failures stay
+    # unclassified. Only the Markdown caller retries a proven closure.
+    #
+    # .PARAMETER Failure
+    # The exception from the asynchronous input write operation.
+    #
+    # .EXAMPLE
+    # $objInputFailure = [IO.IOException]::new('Broken pipe.', [int]0x8007006D)
+    # Test-ParserInputClosed -Failure $objInputFailure
+    #
+    # # On Windows, returns $true for this broken-pipe signature.
+    #
+    # .EXAMPLE
+    # Test-ParserInputClosed -Failure ([IO.IOException]::new('Unrelated write failure.'))
+    #
+    # # Returns $false because the exception has no recognized pipe-closure signature.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [bool] True for a verified pipe-closure signature. False when the error
+    # does not establish that the input pipe closed.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261229.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][Exception] $Failure)
+
+    $objCause = $Failure
+    for ($intDepth = 0; $intDepth -lt 16 -and $null -ne $objCause; $intDepth++) {
+        if ($IsWindows -and $objCause -is [IO.IOException] -and
+            $objCause.HResult -eq [int]0x8007006D) {
+            # Windows ERROR_BROKEN_PIPE.
+            return $true
+        }
+        if ($IsLinux -and $objCause -is [Net.Sockets.SocketException] -and
+            $objCause.SocketErrorCode -eq [Net.Sockets.SocketError]::Shutdown -and
+            $objCause.NativeErrorCode -eq 32) {
+            # Linux EPIPE in the redirected pipe's asynchronous write.
+            return $true
+        }
+        $objCause = $objCause.InnerException
+    }
+    return $false
+}
+
+
+function Invoke-BoundedParserAttempt {
+    # .SYNOPSIS
+    # Runs one trusted parser or fixture process with bounded redirected I/O.
+    #
+    # .DESCRIPTION
+    # One deadline covers input, exit and both output streams. Cleanup cancels
+    # pending I/O. An unfinished child has a separate 1000 ms reap allowance.
+    # Stdout uses a cap-plus-one buffer and strict UTF-8. Stderr is drained without retaining
+    # its body. No partial output is returned. The caller owns retry and diagnostics.
+    # Handled launch, transport, deadline, decoding, input-write, and cleanup
+    # errors return an attempt record without rethrowing. Check Failure,
+    # InputFailure, and CleanupFailure. Invalid call setup can still throw.
+    #
+    # .PARAMETER StartInfo
+    # The shell-free process configuration with all three streams redirected.
+    #
+    # .PARAMETER Content
+    # The text sent to the process as UTF-8 without a byte order mark.
+    #
+    # .PARAMETER InputBytes
+    # The admitted bytes sent directly to the process, including an empty array.
+    # Supply either Content or InputBytes.
+    #
+    # .PARAMETER MaximumOutputBytes
+    # The format-specific stdout byte cap. One extra byte identifies an
+    # oversized result before any output is decoded.
+    #
+    # .PARAMETER TimeoutMilliseconds
+    # The shared input, output and exit budget before cleanup.
+    #
+    # .EXAMPLE
+    # Invoke-BoundedParserAttempt -StartInfo $objStartInfo -Content $strText -MaximumOutputBytes 4096
+    #
+    # # With StartInfo configured for a quiet child that writes 'ready' and exits 0,
+    # # Output is 'ready', ExitCode is 0, and StandardErrorPresent is false.
+    #
+    # .EXAMPLE
+    # Invoke-BoundedParserAttempt -StartInfo $objGitStart -InputBytes $arrAdmittedBytes -MaximumOutputBytes 42
+    #
+    # # For a quiet Git hash child that exits 0, Output is its decoded digest line.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objQuietStart -Content '' -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object Output, ExitCode, Failure, StandardErrorPresent
+    #
+    # # For a child that writes neither stdout nor stderr and exits 0, Output is the
+    # # empty string, ExitCode is 0, Failure is null, and StandardErrorPresent is false.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objStartInfo -Content '' -MaximumOutputBytes 1
+    # $objAttempt | Select-Object OutputTooLarge, Failure, Output
+    # # With StartInfo configured for a quiet child that writes 'ready', this returns
+    # # an attempt with OutputTooLarge true, an InvalidDataException in Failure, and null Output.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objMalformedStart -Content '' -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object MalformedOutput, Failure, Output, ExitCode
+    # # For a child that exits 0 after writing invalid UTF-8 within the cap, MalformedOutput
+    # # is true, Failure is an InvalidDataException, Output is null, and ExitCode is 0.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objSlowStart -Content '' -TimeoutMilliseconds 250 -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object TimedOut, Failure, Output, ExitCode
+    # # For a child that has not completed before the deadline, TimedOut is true,
+    # # Failure is a TimeoutException, and Output is null. ExitCode is null until
+    # # an exit status can be observed, including during cleanup.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objClosedInputStart -InputBytes $arrInputBytes -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object InputClosed, InputFailure, Failure, Output
+    # # If this fixture closes stdin while a write is pending and the write reports
+    # # a recognized closure, InputClosed is true, InputFailure contains the write
+    # # exception, and Output is null. Failure remains null if no separate error occurs.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objStartInfo -InputBytes $arrInputBytes -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object InputClosed, InputFailure, Failure, Output
+    #
+    # # If the input write reports an error that does not establish pipe closure,
+    # # InputClosed is false, InputFailure contains the write exception, and Output
+    # # is null. Failure remains null if no separate error occurs.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objStartInfo -Content '' -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object CleanupFailure, Failure, Output, ExitCode
+    # # If the child writes 'ready' and exits 0 but disposing a resource fails,
+    # # CleanupFailure is an AggregateException, Failure is null, Output is 'ready',
+    # # and ExitCode is 0. A cleanup error can also accompany a primary error.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objStatusStart -Content '' -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object ExitCode, Failure, Output, StandardErrorPresent
+    # # For a child that writes its result 'rejected' to stdout, writes a diagnostic
+    # # to stderr, and exits 3, ExitCode is 3, Failure is null, Output is 'rejected',
+    # # and StandardErrorPresent is true. The child defines the meaning of status 3.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objUnavailableStart -Content '' -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object Failure, Output, ExitCode, StandardErrorPresent
+    # # If the application cannot be launched, Failure contains the launch exception
+    # # and Output, ExitCode, and StandardErrorPresent are null.
+    #
+    # .EXAMPLE
+    # $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objStartInfo -Content '' -MaximumOutputBytes 4096
+    # $objAttempt | Select-Object Failure, Output, ExitCode, StandardErrorPresent
+    # # If a redirected stdout read fails before decoding completes, Failure is the
+    # # read exception and Output is null. ExitCode and StandardErrorPresent reflect
+    # # what the attempt observed, or remain null where unknown.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [pscustomobject] One attempt result. Handled failures return this record.
+    # Output ([string] or null) is complete strict UTF-8 stdout, possibly empty.
+    # It is null if decoding did not complete, sending input failed, or the
+    # attempt reached its deadline before admitting complete output.
+    # ExitCode ([int] or null) is the observed child exit code. It can be present
+    # even on failure. A nonzero exit alone does not populate Failure.
+    # StandardErrorPresent ([bool] or null) records whether stderr had a byte.
+    # Null means it was not determined. The result never contains stderr text.
+    # Failure ([Exception] or null) records a handled launch, transport, deadline,
+    # or decoding error. InputFailure ([Exception] or null) independently records
+    # a failed input write. CleanupFailure ([AggregateException] or null) records
+    # cancellation, reap, or resource cleanup errors. It can coexist with output,
+    # an exit code, or another failure.
+    # InputClosed, OutputTooLarge, MalformedOutput, and TimedOut ([bool]) indicate
+    # recognized input closure, stdout beyond the byte cap, invalid UTF-8, and a
+    # timed-out attempt, respectively. They are false when their condition was not observed.
+    # Invalid parameters, invalid stream configuration, or unexpected errors
+    # outside the protected attempt can throw.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.1.20261228.0
+    [CmdletBinding(PositionalBinding = $false, DefaultParameterSetName = 'Text')]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [Diagnostics.ProcessStartInfo] $StartInfo,
+
+        [Parameter(Mandatory, ParameterSetName = 'Text')]
+        [AllowEmptyString()]
+        [string] $Content,
+
+        [Parameter(Mandatory, ParameterSetName = 'Bytes')]
+        [AllowEmptyCollection()]
+        [ValidateNotNull()]
+        [byte[]] $InputBytes,
+
+        [Parameter(Mandatory)]
+        [ValidateRange(1, 16777216)]
+        [int] $MaximumOutputBytes,
+
+        [Parameter()]
+        [ValidateRange(1, 10000)]
+        [int] $TimeoutMilliseconds = 10000
+    )
+
+    if ($StartInfo.UseShellExecute -or
+        -not $StartInfo.RedirectStandardInput -or
+        -not $StartInfo.RedirectStandardOutput -or
+        -not $StartInfo.RedirectStandardError) {
+        throw 'The parser requires shell-free redirected process streams.'
+    }
+
+    Write-Verbose 'Starting a bounded parser attempt.'
+    $objResult = [pscustomobject]@{
+        Output = $null
+        ExitCode = $null
+        StandardErrorPresent = $null
+        Failure = $null
+        InputFailure = $null
+        InputClosed = $false
+        OutputTooLarge = $false
+        MalformedOutput = $false
+        CleanupFailure = $null
+        TimedOut = $false
+    }
+    $objProcess = [Diagnostics.Process]::new()
+    $objProcess.StartInfo = $StartInfo
+    $objCancellationTokenSource = [Threading.CancellationTokenSource]::new()
+    $objInputStream = $null
+    $objErrorStream = $null
+    $objOutputReader = $null
+    $objErrorReader = $null
+    $listCleanupFailures = [Collections.Generic.List[Exception]]::new()
+    $objInputTask = $null
+    $objOutputTask = $null
+    $objErrorFirstTask = $null
+    $objErrorDrainTask = $null
+    $arrOutputBytes = [byte[]]::new($MaximumOutputBytes + 1)
+    $boolStarted = $false
+    $intOutputLength = 0
+    $objClock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $boolStarted = $objProcess.Start()
+        if (-not $boolStarted) {
+            throw [InvalidOperationException]::new('The parser process could not start.')
+        }
+        $objCancellationToken = $objCancellationTokenSource.Token
+        $objOutputReader = $objProcess.StandardOutput
+        $objOutputStream = $objOutputReader.BaseStream
+        $objOutputTask = $objOutputStream.ReadAsync($arrOutputBytes, 0, $arrOutputBytes.Length, $objCancellationToken)
+        $objErrorReader = $objProcess.StandardError
+        $objErrorStream = $objErrorReader.BaseStream
+        $objErrorFirstTask = $objErrorStream.ReadAsync([byte[]]::new(1), 0, 1, $objCancellationToken)
+        $objInputStream = $objProcess.StandardInput.BaseStream
+        if ($PSCmdlet.ParameterSetName -ceq 'Text') {
+            $arrInputBytes = [Text.Encoding]::UTF8.GetBytes($Content)
+        } else {
+            $arrInputBytes = $InputBytes
+        }
+        try {
+            $objInputTask = $objInputStream.WriteAsync($arrInputBytes, 0, $arrInputBytes.Length, $objCancellationToken)
+        } catch {
+            $objResult.InputFailure = $_.Exception
+            $objResult.InputClosed = Test-ParserInputClosed -Failure $_.Exception
+            $listCleanupFailures.AddRange([Exception[]] @(Close-AgentInstructionProcessResource -Resource @($objInputStream)))
+            $objInputStream = $null
+        }
+
+        while ($true) {
+            if ($null -ne $objOutputTask -and $objOutputTask.IsCompleted) {
+                $intReadBytes = $objOutputTask.GetAwaiter().GetResult()
+                $intOutputLength += $intReadBytes
+                if ($intOutputLength -gt $MaximumOutputBytes) {
+                    $objResult.OutputTooLarge = $true
+                    throw [IO.InvalidDataException]::new(
+                        "Parser output must not exceed $MaximumOutputBytes bytes.")
+                }
+                $objOutputTask = if ($intReadBytes -eq 0) {
+                    $null
+                } else {
+                    $objOutputStream.ReadAsync(
+                        $arrOutputBytes, $intOutputLength, $arrOutputBytes.Length - $intOutputLength, $objCancellationToken)
+                }
+            }
+            if ($null -ne $objErrorFirstTask -and $objErrorFirstTask.IsCompleted) {
+                $objResult.StandardErrorPresent = $objErrorFirstTask.GetAwaiter().GetResult() -gt 0
+                $objErrorFirstTask = $null
+                if ($objResult.StandardErrorPresent) {
+                    $objErrorDrainTask = $objErrorStream.CopyToAsync([IO.Stream]::Null, 8192, $objCancellationToken)
+                }
+            }
+            if ($null -ne $objInputTask -and $objInputTask.IsCompleted) {
+                try {
+                    [void]$objInputTask.GetAwaiter().GetResult()
+                } catch {
+                    $objResult.InputFailure = $_.Exception
+                    $objResult.InputClosed = Test-ParserInputClosed -Failure $_.Exception
+                }
+                $objInputTask = $null
+                $listCleanupFailures.AddRange([Exception[]] @(Close-AgentInstructionProcessResource -Resource @($objInputStream)))
+                $objInputStream = $null
+            }
+            if ($null -ne $objErrorDrainTask -and $objErrorDrainTask.IsCompleted) {
+                [void]$objErrorDrainTask.GetAwaiter().GetResult()
+                $objErrorDrainTask = $null
+            }
+
+            $arrPendingTasks = [Threading.Tasks.Task[]]@(
+                foreach ($objTask in @($objOutputTask, $objErrorFirstTask,
+                        $objInputTask, $objErrorDrainTask)) {
+                    if ($null -ne $objTask) {
+                        $objTask
+                    }
+                }
+            )
+            if ($arrPendingTasks.Count -eq 0) {
+                break
+            }
+            $intRemaining = [Math]::Max(0, $TimeoutMilliseconds - [int]$objClock.ElapsedMilliseconds)
+            if ([Threading.Tasks.Task]::WaitAny($arrPendingTasks, $intRemaining) -lt 0) {
+                if ($null -ne $objOutputTask -and $objOutputTask.IsCompletedSuccessfully -and
+                    $objOutputTask.Result + $intOutputLength -gt $MaximumOutputBytes) {
+                    $objResult.OutputTooLarge = $true
+                    throw [IO.InvalidDataException]::new(
+                        "Parser output must not exceed $MaximumOutputBytes bytes.")
+                }
+                throw [TimeoutException]::new('The parser attempt exhausted its time budget.')
+            }
+        }
+        $intRemaining = [Math]::Max(0, $TimeoutMilliseconds - [int]$objClock.ElapsedMilliseconds)
+        if (-not $objProcess.WaitForExit($intRemaining)) {
+            throw [TimeoutException]::new('The parser attempt exhausted its time budget.')
+        }
+        $objResult.ExitCode = $objProcess.ExitCode
+        if ($null -eq $objResult.InputFailure) {
+            try {
+                $strOutput = [Text.UTF8Encoding]::new($false, $true).GetString(
+                    $arrOutputBytes, 0, $intOutputLength)
+            } catch [Text.DecoderFallbackException] {
+                $objResult.MalformedOutput = $true
+                throw [IO.InvalidDataException]::new('The parser returned invalid UTF-8.', $_.Exception)
+            }
+            if ($objClock.Elapsed -ge [TimeSpan]::FromMilliseconds($TimeoutMilliseconds)) {
+                throw [TimeoutException]::new('The parser attempt exhausted its time budget.')
+            }
+            $objResult.Output = $strOutput
+        }
+    } catch [TimeoutException] {
+        $objResult.TimedOut = $true
+        $objResult.Failure = $_.Exception
+    } catch {
+        $objResult.Failure = $_.Exception
+    } finally {
+        try {
+            $objCancellationTokenSource.Cancel()
+        } catch {
+            $listCleanupFailures.Add($_.Exception)
+        }
+        try {
+            if ($boolStarted -and -not $objProcess.HasExited) {
+                try {
+                    $objProcess.Kill($true)
+                } catch [InvalidOperationException] {
+                    if (-not $objProcess.HasExited) {
+                        throw
+                    }
+                }
+                if (-not $objProcess.WaitForExit(1000)) {
+                    throw [TimeoutException]::new('The parser process could not be reaped.')
+                }
+            }
+            if ($boolStarted -and $objProcess.HasExited) {
+                $objResult.ExitCode = $objProcess.ExitCode
+            }
+            if ($null -ne $objErrorFirstTask -and $objErrorFirstTask.IsCompletedSuccessfully) {
+                $objResult.StandardErrorPresent = $objErrorFirstTask.Result -gt 0
+            }
+        } catch {
+            $listCleanupFailures.Add($_.Exception)
+        } finally {
+            $listCleanupFailures.AddRange([Exception[]] @(Close-AgentInstructionProcessResource -Resource @(
+                        $objInputStream, $objOutputReader, $objErrorReader, $objCancellationTokenSource, $objProcess)))
+            $objClock.Stop()
+        }
+        if ($listCleanupFailures.Count -gt 0) {
+            $objResult.CleanupFailure = [AggregateException]::new(
+                'The parser process cleanup failed.', $listCleanupFailures.ToArray())
+        }
+    }
+    Write-Verbose 'Finished the bounded parser attempt.'
+    return $objResult
+}
+
 
 function Get-TomlParseContext {
     # .SYNOPSIS
     # Parses the trusted TOML subset used by the validator.
     #
     # .DESCRIPTION
-    # Parses the repository-owned TOML subset without evaluating code.
+    # Parses the repository-owned TOML subset without evaluating code. Handled
+    # prerequisite, process, TOML, and schema failures return one context object
+    # with a nonempty Failure property. Unexpected exceptions outside the handled
+    # process and decoder boundaries can still propagate.
     #
     # .PARAMETER Content
     # The trusted input text to parse or transform.
     #
     # .EXAMPLE
-    # Get-TomlParseContext @hashtableArguments
+    # $objContext = Get-TomlParseContext -Content 'project_doc_max_bytes = 65536'
+    # $objContext | Select-Object Failure, CapacityType, CapacityValue
+    # # With trusted Python 3.12 available, Failure is empty and CapacityType is 'int'.
+    # # CapacityValue is the Int64 value 65536.
     #
-    # # Runs with validated named arguments.
+    # .EXAMPLE
+    # $objContext = Get-TomlParseContext -Content '['
+    # $objContext.Failure
+    # # With trusted Python 3.12 available, writes this string:
+    # # The project configuration must contain valid TOML.
+    #
+    # .EXAMPLE
+    # (Get-TomlParseContext -Content 'project_doc_max_bytes = 65536').Failure
+    #
+    # # With no verified Python 3.12 application available, Failure contains the
+    # # Python 3.12 prerequisite diagnostic for .codex/config.toml.
+    #
+    # .EXAMPLE
+    # (Get-TomlParseContext -Content 'project_doc_max_bytes = 65536').Failure
+    #
+    # # With a test transport that times out and completes cleanup, Failure is
+    # # 'TOML validation must complete within 10 seconds.'
+    #
+    # .EXAMPLE
+    # (Get-TomlParseContext -Content 'project_doc_max_bytes = 65536').Failure
+    #
+    # # With a test child that exits 23, Failure is
+    # # 'The trusted TOML validation process failed unexpectedly.'
+    #
+    # .EXAMPLE
+    # (Get-TomlParseContext -Content 'project_doc_max_bytes = 65536').Failure
+    #
+    # # With a test child that exits 0 after writing to stderr, Failure is
+    # # 'The trusted TOML parser returned unexpected error output.'
+    #
+    # .EXAMPLE
+    # (Get-TomlParseContext -Content 'project_doc_max_bytes = 65536').Failure
+    #
+    # # When a test child emits 4097 output bytes and cleanup succeeds, Failure is
+    # # 'The trusted TOML parser returned oversized typed context.'
+    #
+    # .EXAMPLE
+    # (Get-TomlParseContext -Content 'project_doc_max_bytes = 65536').Failure
+    #
+    # # With a test child that exits 0 and emits {} with empty stderr, Failure is
+    # # 'The trusted TOML parser returned invalid typed context.'
+    #
+    # .EXAMPLE
+    # (Get-TomlParseContext -Content 'project_doc_max_bytes = 65536').Failure
+    #
+    # # With a test decoder that raises InvalidOperationException, Failure is
+    # # 'The trusted TOML context decoder failed unexpectedly.'
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Management.Automation.PSCustomObject] One validated context object described in the function description.
+    # [pscustomobject] One context object with the following properties.
+    # Failure ([string]) is empty on success or contains a handled failure
+    # diagnostic. Missing or incompatible Python uses the prerequisite
+    # diagnostic. TOML syntax failure, timeout, unexpected stderr, excessive
+    # or invalid typed output, and unexpected process or decoder failure have
+    # distinct diagnostics. On the unexpected process and decoder failure paths,
+    # available exception types go to Debug. Use the other fields after success.
+    # CapacityPresent ([bool]) indicates presence of project_doc_max_bytes.
+    # CapacityType ([string]) gives its parsed type or 'missing'.
+    # CapacityFitsInt64 ([bool]) indicates a representable signed integer.
+    # CapacityValue ([long]) is that integer, or 0 when it is unavailable.
+    # PluginTablePresent ([bool]) indicates a GitHub plugin entry under
+    # the plugins table, regardless of that entry's type.
+    # PluginEnabledPresent ([bool]) indicates enabled in a GitHub plugin table.
+    # PluginTableType and PluginEnabledType ([string]) give their parsed types
+    # or 'missing'. PluginEnabledValue ([bool]) is the parsed Boolean or false
+    # when the value is unavailable or has another type.
+    # FeatureTablePresent ([bool]) indicates a top-level features key,
+    # regardless of value type. MultiAgentPresent ([bool]) indicates
+    # multi_agent in a features table.
+    # FeatureTableType and MultiAgentType ([string]) give their parsed types
+    # or 'missing'. MultiAgentValue ([bool]) is the parsed Boolean or false
+    # when the value is unavailable or has another type.
+    # CapacityIsFirstStatement, PluginHeaderIsSecondStatement, and
+    # PluginEnablementIsThirdStatement ([bool]) indicate the respective
+    # recognized statement positions.
+    # PluginEnabledValueStatementOffset and PluginEnabledValueLength ([int])
+    # are the zero-based offset and character length of the recognized
+    # enabled value within its statement, or -1 and 0 when unavailable.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261003.0
+    # Version: 1.2.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -3481,7 +8131,12 @@ function Get-TomlParseContext {
 import json,re,sys
 if sys.version_info[:2]!=(3,12):sys.exit(78)
 import tomllib
-c=sys.stdin.read();d=tomllib.loads(c);l=[];e=[];o=0
+c=sys.stdin.read()
+try:
+ d=tomllib.loads(c)
+except tomllib.TOMLDecodeError:
+ sys.exit(65)
+l=[];e=[];o=0
 for x in c.splitlines(keepends=True):
  t=x[:-2] if x.endswith("\r\n") else x[:-1] if x.endswith("\n") else x;o+=len(x);s=t.lstrip()
  if s and not s.startswith("#"):l.append(t);e.append(o)
@@ -3509,9 +8164,9 @@ r=dict(a=cp,b=type(cv).__name__ if cp else "missing",c=str(cv) if type(cv)is int
 print(json.dumps(r,separators=(",",":"),sort_keys=True))
 '@
 
-    $arrPythonArguments = [Collections.Generic.List[string]]::new()
+    $listPythonArguments = [Collections.Generic.List[string]]::new()
     foreach ($strPythonArgument in $objPythonCommand.Arguments) {
-        $arrPythonArguments.Add($strPythonArgument)
+        $listPythonArguments.Add($strPythonArgument)
     }
     foreach ($strPythonArgument in @(
             '-I',
@@ -3519,7 +8174,7 @@ print(json.dumps(r,separators=(",",":"),sort_keys=True))
             '-c',
             $strPythonProgram
         )) {
-        $arrPythonArguments.Add($strPythonArgument)
+        $listPythonArguments.Add($strPythonArgument)
     }
 
     $objStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
@@ -3532,50 +8187,54 @@ print(json.dumps(r,separators=(",",":"),sort_keys=True))
     $objStartInfo.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
     $objStartInfo.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
     $objStartInfo.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
-    foreach ($strPythonArgument in $arrPythonArguments) {
+    foreach ($strPythonArgument in $listPythonArguments) {
         $objStartInfo.ArgumentList.Add($strPythonArgument)
     }
 
-    $strParserOutput = ''
-    $objParserProcess = [System.Diagnostics.Process]::new()
-    $objParserProcess.StartInfo = $objStartInfo
-    try {
-        if (-not $objParserProcess.Start()) {
-            $objContext.Failure = $strPythonPrerequisite
-            return [pscustomobject]$objContext
+    $objAttempt = Invoke-BoundedParserAttempt -StartInfo $objStartInfo -Content $Content `
+        -MaximumOutputBytes 4096
+    if ($objAttempt.OutputTooLarge -and $null -eq $objAttempt.CleanupFailure) {
+        $objContext.Failure = 'The trusted TOML parser returned oversized typed context.'
+        return [pscustomobject]$objContext
+    }
+    if ($objAttempt.TimedOut -and $null -eq $objAttempt.CleanupFailure) {
+        $objContext.Failure = 'TOML validation must complete within 10 seconds.'
+        return [pscustomobject]$objContext
+    }
+    if ($objAttempt.MalformedOutput -and $null -eq $objAttempt.CleanupFailure) {
+        $objContext.Failure = 'The trusted TOML parser returned invalid typed context.'
+        return [pscustomobject]$objContext
+    }
+    if ($null -ne $objAttempt.CleanupFailure -or $null -ne $objAttempt.Failure -or
+        $null -ne $objAttempt.InputFailure -or $null -eq $objAttempt.ExitCode) {
+        foreach ($objProcessFailure in @($objAttempt.CleanupFailure, $objAttempt.Failure, $objAttempt.InputFailure)) {
+            if ($null -ne $objProcessFailure) {
+                Write-Debug ("TOML validation process exception type: {0}." -f
+                    $objProcessFailure.GetType().FullName)
+            }
         }
-
-        $objStandardOutputTask = $objParserProcess.StandardOutput.ReadToEndAsync()
-        $objStandardErrorTask = $objParserProcess.StandardError.ReadToEndAsync()
-        $objParserProcess.StandardInput.Write($Content)
-        $objParserProcess.StandardInput.Close()
-        if (-not $objParserProcess.WaitForExit(10000)) {
-            $objParserProcess.Kill($true)
-            [void]$objParserProcess.WaitForExit(1000)
-            $objContext.Failure = 'TOML validation must complete within 10 seconds.'
-            return [pscustomobject]$objContext
-        }
-
-        $strParserOutput = $objStandardOutputTask.GetAwaiter().GetResult()
-        $strParserError = $objStandardErrorTask.GetAwaiter().GetResult()
-        if ($objParserProcess.ExitCode -ne 0) {
-            $objContext.Failure = if ($objParserProcess.ExitCode -eq 78) {
+        $objContext.Failure = 'The trusted TOML validation process failed unexpectedly.'
+        return [pscustomobject]$objContext
+    }
+    if ($objAttempt.ExitCode -ne 0) {
+        $objContext.Failure = switch ($objAttempt.ExitCode) {
+            78 {
                 $strPythonPrerequisite
-            } else {
+            }
+            65 {
                 'The project configuration must contain valid TOML.'
             }
-            return [pscustomobject]$objContext
+            default {
+                'The trusted TOML validation process failed unexpectedly.'
+            }
         }
-        if (-not [string]::IsNullOrEmpty($strParserError)) {
-            $objContext.Failure = 'The trusted TOML parser returned unexpected error output.'
-            return [pscustomobject]$objContext
-        }
-    } catch {
-        $objContext.Failure = $strPythonPrerequisite
         return [pscustomobject]$objContext
-    } finally {
-        $objParserProcess.Dispose()
     }
+    if ($objAttempt.StandardErrorPresent) {
+        $objContext.Failure = 'The trusted TOML parser returned unexpected error output.'
+        return [pscustomobject]$objContext
+    }
+    $strParserOutput = $objAttempt.Output
 
     if ([Text.Encoding]::UTF8.GetByteCount($strParserOutput) -gt 4096) {
         $objContext.Failure = 'The trusted TOML parser returned oversized typed context.'
@@ -3584,17 +8243,26 @@ print(json.dumps(r,separators=(",",":"),sort_keys=True))
 
     try {
         $objParserContext = ConvertFrom-ParserJsonContext `
-            -Content $strParserOutput -MaximumBytes 4096
-    } catch {
+            -Content $strParserOutput -MaximumBytes 4096 -ErrorAction Stop
+    } catch [System.Text.Json.JsonException], [IO.InvalidDataException] {
+        Write-Debug ("Rejected TOML decoder data with exception type '{0}'." -f
+            $_.Exception.GetType().FullName)
         $objContext.Failure = 'The trusted TOML parser returned invalid typed context.'
+        return [pscustomobject]$objContext
+    } catch {
+        Write-Debug ("TOML decoder failed with exception type '{0}'." -f
+            $_.Exception.GetType().FullName)
+        $objContext.Failure = 'The trusted TOML context decoder failed unexpectedly.'
         return [pscustomobject]$objContext
     }
 
     $arrExpectedProperties = @('a', 'b', 'c', 'd', 'e', 'f', 'g',
         'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r')
     $arrActualProperties = @($objParserContext.PSObject.Properties.Name)
+    $setExpectedProperties = [Collections.Generic.HashSet[string]]::new(
+        [string[]]$arrExpectedProperties, [StringComparer]::Ordinal)
     if ($arrActualProperties.Count -ne $arrExpectedProperties.Count -or
-        @(Compare-Object $arrExpectedProperties $arrActualProperties).Count -ne 0 -or
+        -not $setExpectedProperties.SetEquals([string[]]$arrActualProperties) -or
         $objParserContext.a -isnot [bool] -or $objParserContext.b -isnot [string] -or
         ($null -ne $objParserContext.c -and $objParserContext.c -isnot [string]) -or
         $objParserContext.d -isnot [bool] -or $objParserContext.e -isnot [string] -or
@@ -3618,7 +8286,10 @@ print(json.dumps(r,separators=(",",":"),sort_keys=True))
 
     $objContext.CapacityPresent = $objParserContext.a
     $objContext.CapacityType = $objParserContext.b
-    if ($objParserContext.b -ceq 'int' -and $objParserContext.c -is [string]) {
+    if ([string]::Equals(
+            $objParserContext.b, 'int',
+            [StringComparison]::Ordinal
+        ) -and $objParserContext.c -is [string]) {
         $intCapacityValue = [int64]0
         $objContext.CapacityFitsInt64 = [int64]::TryParse(
             $objParserContext.c,
@@ -3659,6 +8330,12 @@ function Invoke-MarkdownParserProcess {
     #
     # .DESCRIPTION
     # Sends Markdown to the locked parser through redirected streams.
+    # Each attempt uses a ten-second completion deadline. If the child is still
+    # running during cleanup, a separate reap wait allows up to 1000 ms.
+    # Eligible premature input closure permits one retry. Synchronous launch,
+    # decoding, and cleanup can add elapsed time beyond these budgets.
+    # Successful output is strict UTF-8 and at most 16777216 bytes.
+    # The function throws on timeout, invalid output, or process or cleanup failure.
     #
     # .PARAMETER StartInfo
     # The validated process start configuration.
@@ -3667,21 +8344,33 @@ function Invoke-MarkdownParserProcess {
     # The trusted input text to parse or transform.
     #
     # .EXAMPLE
-    # Invoke-MarkdownParserProcess @hashtableArguments
+    # $objResult = Invoke-MarkdownParserProcess -StartInfo $objJsonStart -Content '# Title'
+    # $objResult | Select-Object Output, AttemptCount
     #
-    # # Runs with validated named arguments.
+    # # With a trusted fixture child that reads its input, writes '{}' and exits 0,
+    # # Output is the string '{}' and AttemptCount is 1.
+    #
+    # .EXAMPLE
+    # $objResult = Invoke-MarkdownParserProcess -StartInfo $objRetryStart -Content $strMarkdown
+    # $objResult | Select-Object Output, AttemptCount
+    #
+    # # If the first child attempt reports a retryable input closure and the second
+    # # child writes '{}' and exits 0, Output is the string '{}' and AttemptCount is 2.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Management.Automation.PSCustomObject] One validated context object described in the function description.
+    # [pscustomobject] A success result with Output ([string]), the complete
+    # strict UTF-8 stdout, which can be empty, and AttemptCount ([int]), either
+    # 1 for first-attempt success or 2 for success after the retry.
+    # Throws on a terminal parser or process failure.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 2.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -3693,145 +8382,55 @@ function Invoke-MarkdownParserProcess {
         [string] $Content
     )
 
-    if ($StartInfo.UseShellExecute -or
-        -not $StartInfo.RedirectStandardInput -or
-        -not $StartInfo.RedirectStandardOutput -or
-        -not $StartInfo.RedirectStandardError) {
-        throw 'The locked Markdown parser requires shell-free redirected process streams.'
-    }
-
     $listAttemptEvidence = [Collections.Generic.List[string]]::new()
-    foreach ($intAttempt in 1..2) {
-        $objParserProcess = [Diagnostics.Process]::new()
-        $objParserProcess.StartInfo = $StartInfo
-        $objStandardOutputTask = $null
-        $objStandardErrorTask = $null
-        $objTimer = [Diagnostics.Stopwatch]::StartNew()
-        $objFailure = $null
-        $objInputFailure = $null
-        $objCleanupFailure = $null
-        $boolStarted = $false
-        $boolInputAccepted = $false
-        $strParserOutput = ''
-        $strParserError = ''
-        $strExitClassification = 'unavailable'
-        $intExitCode = $null
-        try {
-            if (-not $objParserProcess.Start()) {
-                throw 'Could not start the locked Markdown parser.'
-            }
-            $boolStarted = $true
-            $objStandardOutputTask = $objParserProcess.StandardOutput.ReadToEndAsync()
-            $objStandardErrorTask = $objParserProcess.StandardError.ReadToEndAsync()
-            try {
-                $objWriteTask = $objParserProcess.StandardInput.WriteAsync($Content)
-                $intRemaining = [Math]::Max(
-                    0, 10000 - [int]$objTimer.ElapsedMilliseconds)
-                if (-not $objWriteTask.Wait($intRemaining)) {
-                    throw [TimeoutException]::new(
-                        'Markdown block parsing must complete within 10 seconds.'
-                    )
-                }
-                [void]$objWriteTask.GetAwaiter().GetResult()
-                $objParserProcess.StandardInput.Close()
-                $boolInputAccepted = $true
-            } catch {
-                $objInputFailure = $_.Exception
-                throw
-            }
-
-            $intRemaining = [Math]::Max(
-                0, 10000 - [int]$objTimer.ElapsedMilliseconds)
-            if (-not $objParserProcess.WaitForExit($intRemaining)) {
-                throw [TimeoutException]::new(
-                    'Markdown block parsing must complete within 10 seconds.'
-                )
-            }
-        } catch {
-            $objFailure = $_.Exception
-        } finally {
-            if ($boolStarted) {
-                try {
-                    $objParserProcess.StandardInput.Close()
-                } catch {
-                    [void]$_
-                }
-                try {
-                    if (-not $objParserProcess.HasExited) {
-                        $intRemaining = [Math]::Max(
-                            0, 10000 - [int]$objTimer.ElapsedMilliseconds)
-                        if ($intRemaining -gt 0) {
-                            [void]$objParserProcess.WaitForExit($intRemaining)
-                        }
-                    }
-                    if (-not $objParserProcess.HasExited) {
-                        $objParserProcess.Kill($true)
-                    }
-                    if (-not $objParserProcess.WaitForExit(1000)) {
-                        throw 'The locked Markdown parser could not be reaped.'
-                    }
-                    $intExitCode = $objParserProcess.ExitCode
-                    $strExitClassification = [string]$intExitCode
-                } catch {
-                    $objCleanupFailure = $_.Exception
-                }
-                if ($null -ne $objStandardOutputTask) {
-                    try {
-                        $strParserOutput = $objStandardOutputTask.GetAwaiter().GetResult()
-                    } catch {
-                        if ($null -eq $objCleanupFailure) {
-                            $objCleanupFailure = $_.Exception
-                        }
-                    }
-                }
-                if ($null -ne $objStandardErrorTask) {
-                    try {
-                        $strParserError = $objStandardErrorTask.GetAwaiter().GetResult()
-                    } catch {
-                        if ($null -eq $objCleanupFailure) {
-                            $objCleanupFailure = $_.Exception
-                        }
-                    }
-                }
-            }
-            $objTimer.Stop()
-            $objParserProcess.Dispose()
-        }
-
-        $strErrorClassification = if ([string]::IsNullOrEmpty($strParserError)) {
-            'stderr=empty'
+    foreach ($intAttempt in 1 .. 2) {
+        $objAttempt = Invoke-BoundedParserAttempt -StartInfo $StartInfo -Content $Content `
+            -MaximumOutputBytes 16777216
+        $strExitClassification = if ($null -eq $objAttempt.ExitCode) {
+            'unavailable'
         } else {
-            'stderr=present'
+            [string]$objAttempt.ExitCode
         }
-        if ($null -ne $objCleanupFailure) {
-            throw [InvalidOperationException]::new(
+        $strErrorClassification = if ($null -eq $objAttempt.StandardErrorPresent) {
+            'stderr=unavailable'
+        } elseif ($objAttempt.StandardErrorPresent) {
+            'stderr=present'
+        } else {
+            'stderr=empty'
+        }
+        if ($null -ne $objAttempt.CleanupFailure) {
+            $objPrimaryFailure = $objAttempt.CleanupFailure
+            if ($null -ne $objAttempt.Failure) {
+                $objPrimaryFailure = $objAttempt.Failure
+            } elseif ($null -ne $objAttempt.InputFailure) {
+                $objPrimaryFailure = $objAttempt.InputFailure
+            }
+            $objTransportFailure = [InvalidOperationException]::new(
                 "The locked Markdown parser cleanup failed on attempt $intAttempt " +
                     "(exit=$strExitClassification; $strErrorClassification).",
-                $objCleanupFailure
+                $objPrimaryFailure
             )
+            if (-not [object]::ReferenceEquals($objPrimaryFailure, $objAttempt.CleanupFailure)) {
+                $objTransportFailure.Data['CleanupFailure'] = $objAttempt.CleanupFailure
+            }
+            if ($null -ne $objAttempt.InputFailure -and
+                -not [object]::ReferenceEquals($objPrimaryFailure, $objAttempt.InputFailure) -and
+                -not [object]::ReferenceEquals($objAttempt.CleanupFailure, $objAttempt.InputFailure)) {
+                $objTransportFailure.Data['InputFailure'] = $objAttempt.InputFailure
+            }
+            throw $objTransportFailure
+        }
+        if ($objAttempt.MalformedOutput) {
+            throw [IO.InvalidDataException]::new(
+                'The locked Markdown parser returned invalid context data.', $objAttempt.Failure)
+        }
+        $objFailure = if ($null -ne $objAttempt.Failure) {
+            $objAttempt.Failure
+        } else {
+            $objAttempt.InputFailure
         }
         if ($null -ne $objFailure) {
-            $listExceptions = [Collections.Generic.List[Exception]]::new()
-            $listExceptions.Add($objFailure)
-            $boolPrematureInputClose = $false
-            for ($intException = 0;
-                $intException -lt $listExceptions.Count -and $intException -lt 16;
-                $intException++) {
-                $objException = $listExceptions[$intException]
-                if ($objException -is [IO.IOException]) {
-                    $boolPrematureInputClose = $true
-                    break
-                }
-                if ($objException -is [AggregateException]) {
-                    foreach ($objInnerException in $objException.InnerExceptions) {
-                        $listExceptions.Add($objInnerException)
-                    }
-                } elseif ($null -ne $objException.InnerException) {
-                    $listExceptions.Add($objException.InnerException)
-                }
-            }
-            if ($null -ne $objInputFailure -and
-                -not $boolInputAccepted -and $boolPrematureInputClose) {
+            if ($objAttempt.InputClosed -and ($null -eq $objAttempt.Failure -or $objAttempt.TimedOut)) {
                 $listAttemptEvidence.Add(
                     "attempt $intAttempt`: premature-input-close, " +
                         "exit=$strExitClassification, $strErrorClassification"
@@ -3842,10 +8441,10 @@ function Invoke-MarkdownParserProcess {
                 throw [IO.IOException]::new(
                     'The locked Markdown parser input closed prematurely after ' +
                         "2 attempts ($($listAttemptEvidence -join '; ')).",
-                    $objFailure
+                    $objAttempt.InputFailure
                 )
             }
-            if ($objFailure -is [TimeoutException]) {
+            if ($objAttempt.TimedOut) {
                 throw [TimeoutException]::new(
                     'Markdown block parsing must complete within 10 seconds ' +
                         "(attempt $intAttempt; exit=$strExitClassification; " +
@@ -3859,13 +8458,13 @@ function Invoke-MarkdownParserProcess {
                 $objFailure
             )
         }
-        if ($intExitCode -ne 0) {
+        if ($objAttempt.ExitCode -ne 0) {
             throw "The locked Markdown parser rejected a governed document " +
                 "(attempt $intAttempt; exit=$strExitClassification; " +
                 "$strErrorClassification)."
         }
         return [pscustomobject]@{
-            Output = $strParserOutput
+            Output = $objAttempt.Output
             AttemptCount = $intAttempt
         }
     }
@@ -3883,22 +8482,37 @@ function Get-MarkdownParseReuseSlot {
     # The private invocation-owned counter, or null for a new owner.
     #
     # .EXAMPLE
-    # Get-MarkdownParseReuseSlot -Budget $objBudget
+    # $objSlot = Get-MarkdownParseReuseSlot -Budget $null
+    # $objSlot.Budget.Retained
+    #
+    # # Outputs the new budget's count, 0. The slot's Snapshot is $null.
+    #
+    # .EXAMPLE
+    # $objBudget = [pscustomobject]@{ Retained = 2 }
+    # $objSlot = Get-MarkdownParseReuseSlot -Budget $objBudget
+    # [object]::ReferenceEquals($objSlot.Budget, $objBudget)
+    #
+    # # Outputs $true. The supplied budget keeps its count and Snapshot is $null.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # System.Management.Automation.PSCustomObject. One private empty slot.
+    # [pscustomobject] One slot. Budget ([pscustomobject]) is the supplied budget
+    # or a new budget with Retained ([int]) equal to 0. Snapshot is $null.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param([Parameter()][AllowNull()][pscustomobject] $Budget)
 
-    if ($null -eq $Budget) { $Budget = [pscustomobject]@{ Retained = 0 } }
+    if ($null -eq $Budget) {
+        $Budget = [pscustomobject]@{ Retained = 0 }
+    }
     return [pscustomobject]@{ Budget = $Budget; Snapshot = $null }
 }
 
@@ -3907,7 +8521,10 @@ function Clear-MarkdownParseReuseSlot {
     # Releases a private retained snapshot without changing validation results.
     #
     # .DESCRIPTION
-    # Is idempotent, accepts an absent slot and clears before updating its owner.
+    # Does not change an absent slot, a slot without a Snapshot property, or a
+    # slot whose Snapshot is null. Otherwise, it clears Snapshot and decrements
+    # the owner's integer Retained count only when that count is greater than zero.
+    # Repeated calls after clearing leave the owner unchanged.
     # Only slots created by the private factory are supplied by production callers.
     #
     # .PARAMETER Slot
@@ -3916,6 +8533,13 @@ function Clear-MarkdownParseReuseSlot {
     # .EXAMPLE
     # Clear-MarkdownParseReuseSlot -Slot $objSlot
     #
+    # # Output: none. Clears an existing document snapshot.
+    #
+    # .EXAMPLE
+    # Clear-MarkdownParseReuseSlot -Slot $null
+    #
+    # # Output: none. An absent slot requires no cleanup.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -3923,14 +8547,20 @@ function Clear-MarkdownParseReuseSlot {
     # None.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261224.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param([Parameter()][AllowNull()][object] $Slot)
 
-    if ($null -eq $Slot -or $null -eq $Slot.PSObject.Properties['Snapshot']) { return }
-    if ($null -eq $Slot.Snapshot) { return }
+    if ($null -eq $Slot -or $null -eq $Slot.PSObject.Properties['Snapshot']) {
+        return
+    }
+    if ($null -eq $Slot.Snapshot) {
+        return
+    }
     $Slot.Snapshot = $null
     if ($null -ne $Slot.PSObject.Properties['Budget'] -and $null -ne $Slot.Budget -and
         $null -ne $Slot.Budget.PSObject.Properties['Retained'] -and
@@ -3958,17 +8588,37 @@ function Copy-MarkdownParseReuseContext {
     # The exact successful raw parser JSON charged to retention.
     #
     # .EXAMPLE
-    # Copy-MarkdownParseReuseContext -Context $objContext -ParserText $strText -ParserOutput $strJson
+    # $objCopy = Copy-MarkdownParseReuseContext -Context $objEmptyContext `
+    #     -ParserText '' -ParserOutput $strEmptyDocumentJson
+    # $objCopy | Select-Object Context, Characters, Records, Elements
+    #
+    # # For a validated empty document, Context is a new object, Characters
+    # # equals $strEmptyDocumentJson.Length, and Records and Elements are 0.
+    #
+    # .EXAMPLE
+    # Copy-MarkdownParseReuseContext -Context $objContext `
+    #     -ParserText $strText -ParserOutput $strJson
+    #
+    # # With a validated over-retention fixture whose $strText and $strJson
+    # # exceed 524288 UTF-16 code units in total, the helper returns $null.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # System.Management.Automation.PSCustomObject. Isolated context and accounting, or null.
+    # [pscustomobject] One record with Context ([pscustomobject]), a new
+    # copy of the seven validated structural arrays and their mutable contents.
+    # Characters ([long]) counts UTF-16 code units charged for parser input,
+    # output and retained strings. Records ([int]) counts retained structural
+    # records, including table cells. Elements ([long]) counts structural
+    # array elements, including table cells and entries in Code and Links.
+    # Returns $null when any retention limit would be exceeded.
     #
     # .NOTES
-    # PRIVATE/INTERNAL HELPER - Not a public interface.
-    # Version: 1.0.20261006.0
+    # PRIVATE/INTERNAL HELPER - Not a public interface. Parameters, return
+    # shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -3978,22 +8628,32 @@ function Copy-MarkdownParseReuseContext {
     )
 
     $longCharacters = [long]$ParserText.Length + [long]$ParserOutput.Length
-    if ($longCharacters -gt 524288) { return $null }
+    if ($longCharacters -gt 524288) {
+        return $null
+    }
     $longElements = 0L
-    $listRecords = [Collections.Generic.List[object]]::new()
+    $listRecords = [Collections.Generic.List[pscustomobject]]::new()
     foreach ($strArrayName in @('CodeBlockRanges', 'ProseBlocks', 'TableRows',
             'TopLevelBlocks', 'TopLevelListItems', 'Headings', 'LevelTwoHeadings')) {
         $longElements += $Context.$strArrayName.Count
-        if ($longElements -gt 8192) { return $null }
+        if ($longElements -gt 8192) {
+            return $null
+        }
         foreach ($objRecord in $Context.$strArrayName) {
             $listRecords.Add($objRecord)
-            if ($listRecords.Count -gt 2048) { return $null }
+            if ($listRecords.Count -gt 2048) {
+                return $null
+            }
             if ($strArrayName -ceq 'TableRows') {
                 $longElements += $objRecord.Cells.Count
-                if ($longElements -gt 8192) { return $null }
+                if ($longElements -gt 8192) {
+                    return $null
+                }
                 foreach ($objCell in $objRecord.Cells) {
                     $listRecords.Add($objCell)
-                    if ($listRecords.Count -gt 2048) { return $null }
+                    if ($listRecords.Count -gt 2048) {
+                        return $null
+                    }
                 }
             }
         }
@@ -4009,14 +8669,20 @@ function Copy-MarkdownParseReuseContext {
             $objProperty = $objRecord.PSObject.Properties[$strArrayName]
             if ($null -ne $objProperty) {
                 $longElements += $objProperty.Value.Count
-                if ($longElements -gt 8192) { return $null }
+                if ($longElements -gt 8192) {
+                    return $null
+                }
                 foreach ($strValue in $objProperty.Value) {
                     $longCharacters += $strValue.Length
-                    if ($longCharacters -gt 524288) { return $null }
+                    if ($longCharacters -gt 524288) {
+                        return $null
+                    }
                 }
             }
         }
-        if ($longCharacters -gt 524288) { return $null }
+        if ($longCharacters -gt 524288) {
+            return $null
+        }
     }
 
     $objCopy = [pscustomobject]@{
@@ -4073,7 +8739,16 @@ function Get-MarkdownParseContext {
     # prose blocks with operative code spans and link destinations, top-level
     # blocks, table rows and cells, top-level list items, all top-level headings,
     # and level-two headings.
-    # It validates all parser output before returning it.
+    # Requires the installed package manifest and CommonJS entry beneath
+    # ordinary repository directories. It validates all parser output.
+    # The locked parser still runs before an exact-content snapshot can be reused.
+    # Missing or malformed outer slots are ignored without changing caller-owned
+    # values. An exact complete snapshot hit returns a defensive copy and leaves
+    # Retained unchanged. A changed or incomplete snapshot in a valid slot is cleared
+    # and decrements a positive Retained count; a successful replacement increments
+    # Retained when the owner budget permits. After a parse failure, the parser tries
+    # to clear a valid supplied slot before propagating the original error.
+    # Cleanup or its Debug diagnostic cannot replace that error.
     #
     # .PARAMETER Content
     # The Markdown text to parse.
@@ -4089,17 +8764,30 @@ function Get-MarkdownParseContext {
     #
     # # Returns validated Markdown block, list-item, and prose context.
     #
+    # .EXAMPLE
+    # $objContext = Get-MarkdownParseContext -Content 'One operative line.' -LineCount 1
+    # $objContext.ProseBlocks[0] | Select-Object Start, End, Text
+    #
+    # # Returns one prose block with Start 0, End 1, and Text 'One operative line.'.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
     # .OUTPUTS
-    # [pscustomobject] The validated Markdown parse context.
+    # [pscustomobject] The validated Markdown parse context. Each property is
+    # a [pscustomobject[]] that can be empty. CodeBlockRanges contains fenced or
+    # indented code ranges. ProseBlocks contains text blocks with code spans and
+    # links. TableRows contains rows and their cells. TopLevelBlocks contains
+    # parsed top-level block records. TopLevelListItems contains top-level list
+    # item records. Headings contains all top-level heading records, and
+    # LevelTwoHeadings contains the level-two heading records. The LineCount
+    # argument bounds ranges. The context has no LineCount property.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.3.20261007.0
+    # Version: 2.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -4123,25 +8811,45 @@ function Get-MarkdownParseContext {
             $ReuseSlot.Budget.Retained -lt 0 -or $ReuseSlot.Budget.Retained -gt 8)) {
         $ReuseSlot = $null
     }
+    $scriptblockAssertPropertyNames = {
+        param([object] $Record, [string[]] $Names)
+
+        if ($null -ne $Record) {
+            foreach ($strName in $Names) {
+                $objProperty = $Record.PSObject.Properties[$strName]
+                if ($null -ne $objProperty -and
+                    -not [string]::Equals($objProperty.Name, $strName, [StringComparison]::Ordinal)) {
+                    throw [IO.InvalidDataException]::new(
+                        "The locked Markdown parser returned '$($objProperty.Name)' instead of '$strName'.")
+                }
+            }
+        }
+    }
+
     try {
         $strRepositoryRootPath = [IO.Path]::GetDirectoryName(
             [IO.Path]::GetDirectoryName($PSScriptRoot)
         )
-        $strMarkdownParserPath = Join-Path `
-            -Path $strRepositoryRootPath `
-            -ChildPath 'node_modules/markdown-it/package.json'
-        if (-not (Test-Path -LiteralPath $strMarkdownParserPath -PathType Leaf)) {
-            throw 'The locked markdown-it package is required to validate operative Markdown.'
-        }
-
-        $objNodeCommand = Get-NodeApplicationContext
+        $objNodeCommand = Get-NodeApplicationContext -ErrorAction Stop
         if ($null -eq $objNodeCommand) {
             throw 'A trusted Node.js runtime is required to validate operative Markdown.'
         }
 
         $strNodeProgram = @(
             'const fs = require("node:fs");'
-            'const MarkdownIt = require("markdown-it");'
+            'const path = require("node:path");'
+            'const root = fs.realpathSync.native(process.cwd());'
+            'let packageDir = root;'
+            'for (const name of ["node_modules", "markdown-it"]) {'
+            '  packageDir = path.join(packageDir, name);'
+            '  if (!fs.lstatSync(packageDir).isDirectory()) throw new Error("The locked Markdown package requires ordinary directories.");'
+            '}'
+            'const manifest = path.join(packageDir, "package.json");'
+            'const dist = path.join(packageDir, "dist");'
+            'const entry = path.join(dist, "index.cjs.js");'
+            'if (!fs.lstatSync(manifest).isFile() || !fs.lstatSync(dist).isDirectory() ||'
+            '    !fs.lstatSync(entry).isFile()) throw new Error("The locked Markdown parser is missing ordinary package files.");'
+            'const MarkdownIt = require(entry);'
             'const input = fs.readFileSync(0, "utf8");'
             'const tokens = new MarkdownIt({ html: true }).parse(input, {});'
             'const inlineHtmlTagPattern = /^<\s*(\/?)\s*([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>])/;'
@@ -4299,8 +9007,7 @@ function Get-MarkdownParseContext {
         $objStartInfo.ArgumentList.Add($strNodeProgram)
 
         $objParserResult = Invoke-MarkdownParserProcess `
-            -StartInfo $objStartInfo `
-            -Content $Content
+            -StartInfo $objStartInfo -Content $Content -ErrorAction Stop
         $strParserOutput = $objParserResult.Output
 
         # Every call above has checked availability and executed the bounded parser.
@@ -4323,30 +9030,35 @@ function Get-MarkdownParseContext {
                 [object]::ReferenceEquals($objSnapshot.DecoderDefinition, ${function:ConvertFrom-ParserJsonContext}) -and
                 [object]::ReferenceEquals($objSnapshot.CopyDefinition, ${function:Copy-MarkdownParseReuseContext})) {
                 $objCopy = Copy-MarkdownParseReuseContext -Context $objSnapshot.Context `
-                    -ParserText $Content -ParserOutput $strParserOutput
-                if ($null -ne $objCopy) { return $objCopy.Context }
+                    -ParserText $Content -ParserOutput $strParserOutput -ErrorAction Stop
+                if ($null -ne $objCopy) {
+                    return $objCopy.Context
+                }
             }
-            Clear-MarkdownParseReuseSlot -Slot $ReuseSlot
+            Clear-MarkdownParseReuseSlot -Slot $ReuseSlot -ErrorAction Stop
         }
 
         try {
             $objRawContext = ConvertFrom-ParserJsonContext `
-                -Content $strParserOutput -MaximumBytes 16777216 -UseNativeStructuralConversion
-        } catch {
-            throw [System.IO.InvalidDataException]::new(
+                -Content $strParserOutput -MaximumBytes 16777216 -UseNativeStructuralConversion -ErrorAction Stop
+        } catch [System.Text.Json.JsonException], [IO.InvalidDataException] {
+            throw [IO.InvalidDataException]::new(
                 'The locked Markdown parser returned invalid context data.',
                 $_.Exception
             )
         }
-        if ($null -eq $objRawContext -or
-            $null -eq $objRawContext.codeBlockRanges -or
-            $null -eq $objRawContext.proseBlocks -or
-            $null -eq $objRawContext.tableRows -or
-            $null -eq $objRawContext.topLevelBlocks -or
-            $null -eq $objRawContext.topLevelListItems -or
-            $null -eq $objRawContext.headings -or
-            $null -eq $objRawContext.levelTwoHeadings) {
+        $arrFamilyNames = @(
+            'codeBlockRanges', 'proseBlocks', 'tableRows', 'topLevelBlocks',
+            'topLevelListItems', 'headings', 'levelTwoHeadings')
+        & $scriptblockAssertPropertyNames -Record $objRawContext -Names $arrFamilyNames
+        if ($null -eq $objRawContext) {
             throw 'The locked Markdown parser returned incomplete context data.'
+        }
+        foreach ($strFamilyName in $arrFamilyNames) {
+            $objFamilyProperty = $objRawContext.PSObject.Properties[$strFamilyName]
+            if ($null -eq $objFamilyProperty -or $objFamilyProperty.Value -isnot [array]) {
+                throw 'The locked Markdown parser returned incomplete context data.'
+            }
         }
 
         $listRanges = [Collections.Generic.List[pscustomobject]]::new()
@@ -4356,10 +9068,9 @@ function Get-MarkdownParseContext {
                 throw 'The locked Markdown parser returned a malformed range.'
             }
 
-            $intStart = [int64] 0
-            $intEnd = [int64] 0
-            if (-not [int64]::TryParse([string]$arrRawRange[0], [ref]$intStart) -or
-                -not [int64]::TryParse([string]$arrRawRange[1], [ref]$intEnd) -or
+            $intStart = $arrRawRange[0]
+            $intEnd = $arrRawRange[1]
+            if ($intStart -isnot [long] -or $intEnd -isnot [long] -or
                 $intStart -lt $intPreviousEnd -or
                 $intStart -lt 0 -or
                 $intEnd -le $intStart -or
@@ -4376,23 +9087,27 @@ function Get-MarkdownParseContext {
 
         $listProseBlocks = [Collections.Generic.List[pscustomobject]]::new()
         foreach ($objRawProseBlock in @($objRawContext.proseBlocks)) {
+            & $scriptblockAssertPropertyNames -Record $objRawProseBlock -Names @('range', 'text', 'code', 'links')
             if ($null -eq $objRawProseBlock -or
                 $objRawProseBlock.range -isnot [array] -or
                 $objRawProseBlock.range.Count -ne 2 -or
-                $null -eq $objRawProseBlock.text -or
+                $objRawProseBlock.text -isnot [string] -or
                 $objRawProseBlock.code -isnot [array] -or
                 ($objRawProseBlock.code.Count -ne 0 -and
-                    @($objRawProseBlock.code | Where-Object { $_ -isnot [string] }).Count -ne 0) -or
+                    @($objRawProseBlock.code | Where-Object -ErrorAction Stop {
+                        $_ -isnot [string]
+                    }).Count -ne 0) -or
                 $objRawProseBlock.links -isnot [array] -or
                 ($objRawProseBlock.links.Count -ne 0 -and
-                    @($objRawProseBlock.links | Where-Object { $_ -isnot [string] }).Count -ne 0)) {
+                    @($objRawProseBlock.links | Where-Object -ErrorAction Stop {
+                        $_ -isnot [string]
+                    }).Count -ne 0)) {
                 throw 'The locked Markdown parser returned a malformed prose block.'
             }
 
-            $intStart = [int64] 0
-            $intEnd = [int64] 0
-            if (-not [int64]::TryParse([string]$objRawProseBlock.range[0], [ref]$intStart) -or
-                -not [int64]::TryParse([string]$objRawProseBlock.range[1], [ref]$intEnd) -or
+            $intStart = $objRawProseBlock.range[0]
+            $intEnd = $objRawProseBlock.range[1]
+            if ($intStart -isnot [long] -or $intEnd -isnot [long] -or
                 $intStart -lt 0 -or
                 $intEnd -le $intStart -or
                 $intEnd -gt $LineCount) {
@@ -4411,6 +9126,7 @@ function Get-MarkdownParseContext {
         $listTableRows = [Collections.Generic.List[pscustomobject]]::new()
         $intPreviousTableRowEnd = 0
         foreach ($objRawTableRow in @($objRawContext.tableRows)) {
+            & $scriptblockAssertPropertyNames -Record $objRawTableRow -Names @('range', 'cells')
             if ($null -eq $objRawTableRow -or
                 $objRawTableRow.range -isnot [array] -or
                 $objRawTableRow.range.Count -ne 2 -or
@@ -4419,10 +9135,9 @@ function Get-MarkdownParseContext {
                 throw 'The locked Markdown parser returned a malformed table row.'
             }
 
-            $intStart = [int64] 0
-            $intEnd = [int64] 0
-            if (-not [int64]::TryParse([string]$objRawTableRow.range[0], [ref]$intStart) -or
-                -not [int64]::TryParse([string]$objRawTableRow.range[1], [ref]$intEnd) -or
+            $intStart = $objRawTableRow.range[0]
+            $intEnd = $objRawTableRow.range[1]
+            if ($intStart -isnot [long] -or $intEnd -isnot [long] -or
                 $intStart -lt $intPreviousTableRowEnd -or
                 $intStart -lt 0 -or
                 $intEnd -le $intStart -or
@@ -4432,16 +9147,22 @@ function Get-MarkdownParseContext {
 
             $listCells = [Collections.Generic.List[pscustomobject]]::new()
             foreach ($objRawCell in @($objRawTableRow.cells)) {
+                & $scriptblockAssertPropertyNames -Record $objRawCell -Names @('tag', 'text', 'code', 'links')
                 if ($null -eq $objRawCell -or
                     $objRawCell.tag -isnot [string] -or
-                    @('th', 'td') -cnotcontains $objRawCell.tag -or
+                    -not (Test-OrdinalStringArrayMembership -ErrorAction Stop `
+                        -Value @('th', 'td') -Candidate $objRawCell.tag) -or
                     $objRawCell.text -isnot [string] -or
                     $objRawCell.code -isnot [array] -or
                     ($objRawCell.code.Count -ne 0 -and
-                        @($objRawCell.code | Where-Object { $_ -isnot [string] }).Count -ne 0) -or
+                        @($objRawCell.code | Where-Object -ErrorAction Stop {
+                            $_ -isnot [string]
+                        }).Count -ne 0) -or
                     $objRawCell.links -isnot [array] -or
                     ($objRawCell.links.Count -ne 0 -and
-                        @($objRawCell.links | Where-Object { $_ -isnot [string] }).Count -ne 0)) {
+                        @($objRawCell.links | Where-Object -ErrorAction Stop {
+                            $_ -isnot [string]
+                        }).Count -ne 0)) {
                     throw 'The locked Markdown parser returned a malformed table cell.'
                 }
                 $listCells.Add([pscustomobject]@{
@@ -4462,9 +9183,11 @@ function Get-MarkdownParseContext {
             $intPreviousTableRowEnd = [int]$intEnd
         }
 
+        $strHeadingTagPattern = '\Ah[1-6]\z'
         $listTopLevelBlocks = [Collections.Generic.List[pscustomobject]]::new()
         $intPreviousTopLevelBlockEnd = 0
         foreach ($objRawBlock in @($objRawContext.topLevelBlocks)) {
+            & $scriptblockAssertPropertyNames -Record $objRawBlock -Names @('type', 'tag', 'range', 'text')
             if ($null -eq $objRawBlock -or
                 $objRawBlock.type -isnot [string] -or
                 $objRawBlock.tag -isnot [string] -or
@@ -4473,11 +9196,14 @@ function Get-MarkdownParseContext {
                 ($null -ne $objRawBlock.text -and $objRawBlock.text -isnot [string])) {
                 throw 'The locked Markdown parser returned a malformed top-level block.'
             }
+            if ([string]::Equals($objRawBlock.type, 'heading_open', [StringComparison]::Ordinal) -and
+                $objRawBlock.tag -cnotmatch $strHeadingTagPattern) {
+                throw 'The locked Markdown parser returned a malformed top-level heading.'
+            }
 
-            $intStart = [int64] 0
-            $intEnd = [int64] 0
-            if (-not [int64]::TryParse([string]$objRawBlock.range[0], [ref]$intStart) -or
-                -not [int64]::TryParse([string]$objRawBlock.range[1], [ref]$intEnd) -or
+            $intStart = $objRawBlock.range[0]
+            $intEnd = $objRawBlock.range[1]
+            if ($intStart -isnot [long] -or $intEnd -isnot [long] -or
                 $intStart -lt $intPreviousTopLevelBlockEnd -or
                 $intStart -lt 0 -or
                 $intEnd -le $intStart -or
@@ -4502,23 +9228,27 @@ function Get-MarkdownParseContext {
         $listTopLevelListItems = [Collections.Generic.List[pscustomobject]]::new()
         $intPreviousTopLevelListItemEnd = 0
         foreach ($objRawListItem in @($objRawContext.topLevelListItems)) {
+            & $scriptblockAssertPropertyNames -Record $objRawListItem -Names @('range', 'text', 'code', 'links')
             if ($null -eq $objRawListItem -or
                 $objRawListItem.range -isnot [array] -or
                 $objRawListItem.range.Count -ne 2 -or
                 ($null -ne $objRawListItem.text -and $objRawListItem.text -isnot [string]) -or
                 $objRawListItem.code -isnot [array] -or
                 ($objRawListItem.code.Count -ne 0 -and
-                    @($objRawListItem.code | Where-Object { $_ -isnot [string] }).Count -ne 0) -or
+                    @($objRawListItem.code | Where-Object -ErrorAction Stop {
+                        $_ -isnot [string]
+                    }).Count -ne 0) -or
                 $objRawListItem.links -isnot [array] -or
                 ($objRawListItem.links.Count -ne 0 -and
-                    @($objRawListItem.links | Where-Object { $_ -isnot [string] }).Count -ne 0)) {
+                    @($objRawListItem.links | Where-Object -ErrorAction Stop {
+                        $_ -isnot [string]
+                    }).Count -ne 0)) {
                 throw 'The locked Markdown parser returned a malformed top-level list item.'
             }
 
-            $intStart = [int64] 0
-            $intEnd = [int64] 0
-            if (-not [int64]::TryParse([string]$objRawListItem.range[0], [ref]$intStart) -or
-                -not [int64]::TryParse([string]$objRawListItem.range[1], [ref]$intEnd) -or
+            $intStart = $objRawListItem.range[0]
+            $intEnd = $objRawListItem.range[1]
+            if ($intStart -isnot [long] -or $intEnd -isnot [long] -or
                 $intStart -lt $intPreviousTopLevelListItemEnd -or
                 $intStart -lt 0 -or
                 $intEnd -le $intStart -or
@@ -4543,19 +9273,19 @@ function Get-MarkdownParseContext {
         $listHeadings = [Collections.Generic.List[pscustomobject]]::new()
         $intPreviousHeadingEnd = 0
         foreach ($objRawHeading in @($objRawContext.headings)) {
+            & $scriptblockAssertPropertyNames -Record $objRawHeading -Names @('tag', 'range', 'text')
             if ($null -eq $objRawHeading -or
                 $objRawHeading.tag -isnot [string] -or
-                $objRawHeading.tag -cnotmatch '^h[1-6]$' -or
+                $objRawHeading.tag -cnotmatch $strHeadingTagPattern -or
                 $objRawHeading.range -isnot [array] -or
                 $objRawHeading.range.Count -ne 2 -or
                 $objRawHeading.text -isnot [string]) {
                 throw 'The locked Markdown parser returned a malformed heading.'
             }
 
-            $intStart = [int64] 0
-            $intEnd = [int64] 0
-            if (-not [int64]::TryParse([string]$objRawHeading.range[0], [ref]$intStart) -or
-                -not [int64]::TryParse([string]$objRawHeading.range[1], [ref]$intEnd) -or
+            $intStart = $objRawHeading.range[0]
+            $intEnd = $objRawHeading.range[1]
+            if ($intStart -isnot [long] -or $intEnd -isnot [long] -or
                 $intStart -lt $intPreviousHeadingEnd -or
                 $intStart -lt 0 -or
                 $intEnd -le $intStart -or
@@ -4575,6 +9305,7 @@ function Get-MarkdownParseContext {
         $listLevelTwoHeadings = [Collections.Generic.List[pscustomobject]]::new()
         $intPreviousHeadingEnd = 0
         foreach ($objRawHeading in @($objRawContext.levelTwoHeadings)) {
+            & $scriptblockAssertPropertyNames -Record $objRawHeading -Names @('range', 'text')
             if ($null -eq $objRawHeading -or
                 $objRawHeading.range -isnot [array] -or
                 $objRawHeading.range.Count -ne 2 -or
@@ -4582,10 +9313,9 @@ function Get-MarkdownParseContext {
                 throw 'The locked Markdown parser returned a malformed level-two heading.'
             }
 
-            $intStart = [int64] 0
-            $intEnd = [int64] 0
-            if (-not [int64]::TryParse([string]$objRawHeading.range[0], [ref]$intStart) -or
-                -not [int64]::TryParse([string]$objRawHeading.range[1], [ref]$intEnd) -or
+            $intStart = $objRawHeading.range[0]
+            $intEnd = $objRawHeading.range[1]
+            if ($intStart -isnot [long] -or $intEnd -isnot [long] -or
                 $intStart -lt $intPreviousHeadingEnd -or
                 $intStart -lt 0 -or
                 $intEnd -le $intStart -or
@@ -4612,7 +9342,7 @@ function Get-MarkdownParseContext {
         }
         if ($null -ne $ReuseSlot -and $ReuseSlot.Budget.Retained -lt 8) {
             $objCopy = Copy-MarkdownParseReuseContext -Context $objValidatedContext `
-                -ParserText $Content -ParserOutput $strParserOutput
+                -ParserText $Content -ParserOutput $strParserOutput -ErrorAction Stop
             if ($null -ne $objCopy) {
                 $ReuseSlot.Snapshot = [pscustomobject]@{
                     ParserText = $Content
@@ -4631,9 +9361,205 @@ function Get-MarkdownParseContext {
         }
         return $objValidatedContext
     } catch {
-        $objPrimaryFailure = $_
-        try { Clear-MarkdownParseReuseSlot -Slot $ReuseSlot } catch { Write-Verbose 'Reuse cleanup failed after validation failure.' }
-        throw $objPrimaryFailure
+        try {
+            try {
+                Clear-MarkdownParseReuseSlot -Slot $ReuseSlot -ErrorAction Stop
+            } catch {
+                Write-Debug 'Reuse cleanup failed after validation failure.'
+            }
+        } finally {
+            throw
+        }
+    }
+}
+
+function Assert-MarkdownFixtureArrayProperty {
+    # .SYNOPSIS
+    # Checks a typed array property returned to a Markdown self-test.
+    #
+    # .DESCRIPTION
+    # Checks that the property exists. For a required nonempty array, rejects
+    # an empty value before checking count or exact type. Optionally returns
+    # its original value through a caller-provided reference.
+    #
+    # .PARAMETER Record
+    # The returned fixture object. A null record fails the assertion.
+    #
+    # .PARAMETER Name
+    # The exact array property name.
+    #
+    # .PARAMETER ArrayType
+    # The expected runtime array type.
+    #
+    # .PARAMETER ExpectedCount
+    # The required count, including zero. The default of -1 allows any count.
+    #
+    # .PARAMETER RequireNonempty
+    # Requires at least one item when the exact count is unspecified.
+    #
+    # .PARAMETER ReferenceToArray
+    # Optional reference that receives the original array after it passes.
+    #
+    # .EXAMPLE
+    # $arrHeadings = $null
+    # $hashtableArguments = @{
+    #     Record = $objContext
+    #     Name = 'Headings'
+    #     ArrayType = [pscustomobject[]]
+    #     ExpectedCount = 2
+    #     ReferenceToArray = [ref]$arrHeadings
+    # }
+    # Assert-MarkdownFixtureArrayProperty @hashtableArguments
+    #
+    # # Requires two heading records in an exact object array and writes
+    # # the same array to $arrHeadings when the assertion passes.
+    #
+    # .EXAMPLE
+    # $hashtableArguments = @{
+    #     Record = $objRecord
+    #     Name = 'Links'
+    #     ArrayType = [string[]]
+    #     ExpectedCount = 0
+    # }
+    # Assert-MarkdownFixtureArrayProperty @hashtableArguments
+    #
+    # # Accepts an empty string array. Throws if Links is missing or has another type.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. When supplied, ReferenceToArray receives the original validated
+    # array of the exact ArrayType. A failed assertion throws and does not
+    # write to the reference.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261229.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)][AllowNull()][object] $Record,
+        [Parameter(Mandatory)][string] $Name,
+        [Parameter(Mandatory)][type] $ArrayType,
+        [Parameter()][ValidateRange(-1, 2147483647)][int] $ExpectedCount = -1,
+        [Parameter()][switch] $RequireNonempty,
+        [Parameter()][ref] $ReferenceToArray
+    )
+
+    if ($null -eq $Record -or $null -eq $Record.PSObject.Properties[$Name] -or
+        -not [string]::Equals($Record.PSObject.Properties[$Name].Name, $Name, [StringComparison]::Ordinal)) {
+        throw "The Markdown fixture lacks the array property '$Name'."
+    }
+    $objArray = $Record.PSObject.Properties[$Name].Value
+    if (($RequireNonempty -or $ExpectedCount -gt 0) -and
+        ($null -eq $objArray -or ($objArray -is [array] -and $objArray.Count -eq 0))) {
+        throw "The Markdown fixture requires a nonempty '$Name' array."
+    }
+    if (-not ($objArray -is $ArrayType) -or $objArray.GetType() -ne $ArrayType) {
+        throw "The Markdown fixture array '$Name' has an unexpected type."
+    }
+    if ($ExpectedCount -ge 0 -and $objArray.Count -ne $ExpectedCount) {
+        throw "The Markdown fixture array '$Name' has an unexpected item count."
+    }
+    if ($null -ne $ReferenceToArray) {
+        $ReferenceToArray.Value = $objArray
+    }
+}
+
+
+function Assert-MarkdownContextStructure {
+    # .SYNOPSIS
+    # Checks exact typed Markdown fixture structures.
+    #
+    # .DESCRIPTION
+    # Checks the expected property count before comparing ordinal names
+    # independently of their order. Accepts an empty object only where the
+    # expected fixture is empty. Preserves array and scalar identity checks.
+    #
+    # .PARAMETER Expected
+    # The independently retained expected property or item.
+    #
+    # .PARAMETER Actual
+    # The candidate property or item to compare.
+    #
+    # .EXAMPLE
+    # Assert-MarkdownContextStructure -Expected $objExpectedContext -Actual $objContext
+    #
+    # # Throws on a shape, type, or value difference.
+    #
+    # .EXAMPLE
+    # Assert-MarkdownContextStructure -Expected @('heading') -Actual @()
+    #
+    # # Throws because the actual array lost its expected item.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. A mismatch throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled. Callers use named arguments.
+    # Version: 1.0.20261230.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyCollection()][object] $Expected,
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyCollection()][object] $Actual
+    )
+
+    if ($null -eq $Expected) {
+        if ($null -ne $Actual) {
+            throw 'The Markdown parser context changed a null value.'
+        }
+    } elseif ($Expected -is [array]) {
+        if ($Expected.Count -gt 0 -and
+            ($null -eq $Actual -or ($Actual -is [array] -and $Actual.Count -eq 0))) {
+            throw 'The Markdown parser context lost items from an array.'
+        }
+        $objExpectedType = $Expected.GetType()
+        if (-not ($Actual -is $objExpectedType) -or $Actual.GetType() -ne $objExpectedType) {
+            throw 'The Markdown parser context changed a value type.'
+        }
+        if ($Expected.Count -ne $Actual.Count) {
+            throw 'The Markdown parser context changed an array length.'
+        }
+        for ($intIndex = 0; $intIndex -lt $Expected.Count; $intIndex++) {
+            Assert-MarkdownContextStructure -Expected $Expected[$intIndex] -Actual $Actual[$intIndex]
+        }
+    } elseif ($null -eq $Actual -or $Actual.GetType() -ne $Expected.GetType()) {
+        throw 'The Markdown parser context changed a value type.'
+    } elseif ($Expected -is [pscustomobject]) {
+        $arrExpectedProperties = @($Expected.PSObject.Properties)
+        $arrActualProperties = @($Actual.PSObject.Properties)
+        if ($arrExpectedProperties.Count -ne $arrActualProperties.Count) {
+            throw 'The Markdown parser context changed the number of properties.'
+        }
+        if ($arrExpectedProperties.Count -eq 0) {
+            return
+        }
+        $dictionaryActualProperties = [Collections.Generic.Dictionary[string, object]]::new(
+            [StringComparer]::Ordinal)
+        foreach ($objProperty in $arrActualProperties) {
+            $dictionaryActualProperties.Add($objProperty.Name, $objProperty.Value)
+        }
+        foreach ($objProperty in $arrExpectedProperties) {
+            if (-not $dictionaryActualProperties.ContainsKey($objProperty.Name)) {
+                throw "The Markdown parser context lacks property '$($objProperty.Name)'."
+            }
+            Assert-MarkdownContextStructure -Expected $objProperty.Value -Actual $dictionaryActualProperties[$objProperty.Name]
+        }
+    } elseif ($Expected -is [string]) {
+        if (-not [string]::Equals($Expected, $Actual, [StringComparison]::Ordinal)) {
+            throw 'The Markdown parser context changed a string value.'
+        }
+    } elseif (-not $Expected.Equals($Actual)) {
+        throw 'The Markdown parser context changed a scalar value.'
     }
 }
 
@@ -4647,19 +9573,30 @@ function Assert-MarkdownParserExactContext {
     # .EXAMPLE
     # Assert-MarkdownParserExactContext
     #
-    # # Runs with validated named arguments.
+    # # Runs with no arguments and produces no output when all contexts match.
+    # # The helper throws when the parser or its context differs from the fixture.
+    #
+    # .EXAMPLE
+    # try {
+    #     Assert-MarkdownParserExactContext -ErrorAction Stop
+    # } catch {
+    #     $_.Exception.Message
+    # }
+    #
+    # # When a trusted Node.js runtime is unavailable, this prints:
+    # # A trusted Node.js runtime is required to validate operative Markdown.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # None.
+    # None. An unexpected parser or context result throws.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
-    # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Positional parameters are disabled. This helper has no parameters.
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param()
@@ -4670,21 +9607,22 @@ function Assert-MarkdownParserExactContext {
         'Paragraph `code`.'
     ) -join "`n"
     $objContext = Get-MarkdownParseContext -Content $strMarkdown -LineCount 3
-    $strActual = $objContext | ConvertTo-Json -Depth 5 -Compress
-    $strExpected = '{"CodeBlockRanges":[],"ProseBlocks":[' +
-        '{"Start":0,"End":1,"Text":"Transport","Code":[],"Links":[]},' +
-        '{"Start":2,"End":3,"Text":"Paragraph .","Code":["code"],"Links":[]}],' +
-        '"TableRows":[],' +
-        '"TopLevelBlocks":[' +
-        '{"Type":"heading_open","Tag":"h2","Start":0,"End":1,"Text":"Transport"},' +
-        '{"Type":"paragraph_open","Tag":"p","Start":2,"End":3,"Text":"Paragraph ."}],' +
-        '"TopLevelListItems":[],"Headings":[' +
-        '{"Tag":"h2","Start":0,"End":1,"Text":"Transport"}],' +
-        '"LevelTwoHeadings":[' +
-        '{"Start":0,"End":1,"Text":"Transport"}]}'
-    if ($strActual -cne $strExpected) {
-        throw "Self-test 'ordinary exact Markdown parser context' changed output."
+    $objExpectedContext = [pscustomobject]@{
+        CodeBlockRanges = [pscustomobject[]]@()
+        ProseBlocks = [pscustomobject[]]@(
+            [pscustomobject]@{ Start = 0; End = 1; Text = 'Transport'; Code = [string[]]@(); Links = [string[]]@() }
+            [pscustomobject]@{ Start = 2; End = 3; Text = 'Paragraph .'; Code = [string[]]@('code'); Links = [string[]]@() }
+        )
+        TableRows = [pscustomobject[]]@()
+        TopLevelBlocks = [pscustomobject[]]@(
+            [pscustomobject]@{ Type = 'heading_open'; Tag = 'h2'; Start = 0; End = 1; Text = 'Transport' }
+            [pscustomobject]@{ Type = 'paragraph_open'; Tag = 'p'; Start = 2; End = 3; Text = 'Paragraph .' }
+        )
+        TopLevelListItems = [pscustomobject[]]@()
+        Headings = [pscustomobject[]]@([pscustomobject]@{ Tag = 'h2'; Start = 0; End = 1; Text = 'Transport' })
+        LevelTwoHeadings = [pscustomobject[]]@([pscustomobject]@{ Start = 0; End = 1; Text = 'Transport' })
     }
+    Assert-MarkdownContextStructure -Expected $objExpectedContext -Actual $objContext
 
     $strTableMarkdown = @(
         '| **Decision** `Status` | Value |'
@@ -4693,18 +9631,24 @@ function Assert-MarkdownParserExactContext {
     ) -join "`n"
     $objTableContext = Get-MarkdownParseContext `
         -Content $strTableMarkdown -LineCount 3
-    if ($objTableContext.TableRows.Count -ne 2 -or
+    Assert-MarkdownFixtureArrayProperty -Record $objTableContext -Name 'TableRows' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 2
+    Assert-MarkdownFixtureArrayProperty -Record $objTableContext.TableRows[0] -Name 'Cells' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 2
+    Assert-MarkdownFixtureArrayProperty -Record $objTableContext.TableRows[1] -Name 'Cells' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 2
+    Assert-MarkdownFixtureArrayProperty -Record $objTableContext.TableRows[0].Cells[0] -Name 'Code' `
+        -ArrayType ([string[]]) -ExpectedCount 1
+    if ($null -eq $objTableContext.TableRows[1].Cells[1] -or
         $objTableContext.TableRows[0].Start -ne 0 -or
         $objTableContext.TableRows[0].End -ne 1 -or
-        $objTableContext.TableRows[0].Cells.Count -ne 2 -or
-        $objTableContext.TableRows[0].Cells[0].Tag -cne 'th' -or
-        $objTableContext.TableRows[0].Cells[0].Text -cne 'Decision Status' -or
-        $objTableContext.TableRows[0].Cells[0].Code.Count -ne 1 -or
-        $objTableContext.TableRows[0].Cells[0].Code[0] -cne 'Status' -or
+        -not [string]::Equals($objTableContext.TableRows[0].Cells[0].Tag, 'th', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objTableContext.TableRows[0].Cells[0].Text, 'Decision Status', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objTableContext.TableRows[0].Cells[0].Code[0], 'Status', [StringComparison]::Ordinal) -or
         $objTableContext.TableRows[1].Start -ne 2 -or
         $objTableContext.TableRows[1].End -ne 3 -or
-        $objTableContext.TableRows[1].Cells[1].Tag -cne 'td' -or
-        $objTableContext.TableRows[1].Cells[1].Text -cne 'Accepted') {
+        -not [string]::Equals($objTableContext.TableRows[1].Cells[1].Tag, 'td', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objTableContext.TableRows[1].Cells[1].Text, 'Accepted', [StringComparison]::Ordinal)) {
         throw "Self-test 'exact Markdown table context' changed output."
     }
 
@@ -4719,13 +9663,16 @@ function Assert-MarkdownParserExactContext {
     ) -join "`n"
     $objTopLevelListContext = Get-MarkdownParseContext `
         -Content $strTopLevelListMarkdown -LineCount 7
-    if ($objTopLevelListContext.TopLevelListItems.Count -ne 2 -or
+    Assert-MarkdownFixtureArrayProperty -Record $objTopLevelListContext -Name 'TopLevelListItems' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 2
+    if ($null -eq $objTopLevelListContext.TopLevelListItems[0] -or
+        $null -eq $objTopLevelListContext.TopLevelListItems[1] -or
         $objTopLevelListContext.TopLevelListItems[0].Start -ne 0 -or
         $objTopLevelListContext.TopLevelListItems[0].End -ne 1 -or
-        $objTopLevelListContext.TopLevelListItems[0].Text -cne 'First paragraph.' -or
+        -not [string]::Equals($objTopLevelListContext.TopLevelListItems[0].Text, 'First paragraph.', [StringComparison]::Ordinal) -or
         $objTopLevelListContext.TopLevelListItems[1].Start -ne 2 -or
         $objTopLevelListContext.TopLevelListItems[1].End -ne 3 -or
-        $objTopLevelListContext.TopLevelListItems[1].Text -cne 'Status: Accepted') {
+        -not [string]::Equals($objTopLevelListContext.TopLevelListItems[1].Text, 'Status: Accepted', [StringComparison]::Ordinal)) {
         throw "Self-test 'direct top-level list-item paragraphs' changed output."
     }
 
@@ -4767,6 +9714,11 @@ function Assert-MarkdownParserExactContext {
         $objNestedTableContext = Get-MarkdownParseContext `
             -Content $objNestedTableFixture.Content `
             -LineCount $intNestedTableLineCount
+        if ($null -eq $objNestedTableContext -or
+            $null -eq $objNestedTableContext.PSObject.Properties['TableRows'] -or
+            $objNestedTableContext.TableRows -isnot [pscustomobject[]]) {
+            throw "$($objNestedTableFixture.Name) did not return the expected table-row array."
+        }
         if ($objNestedTableContext.TableRows.Count -ne 0) {
             throw "$($objNestedTableFixture.Name) became document-level table context."
         }
@@ -4779,15 +9731,19 @@ function Assert-MarkdownParserExactContext {
     ) -join "`n"
     $objHeadingContext = Get-MarkdownParseContext `
         -Content $strHeadingMarkdown -LineCount 3
-    if ($objHeadingContext.Headings.Count -ne 3 -or
-        $objHeadingContext.Headings[0].Tag -cne 'h2' -or
-        $objHeadingContext.Headings[0].Text -cne 'Context' -or
-        $objHeadingContext.Headings[1].Tag -cne 'h3' -or
-        $objHeadingContext.Headings[1].Text -cne 'Decision Status' -or
-        $objHeadingContext.Headings[2].Tag -cne 'h4' -or
-        $objHeadingContext.Headings[2].Text -cne '' -or
-        $objHeadingContext.LevelTwoHeadings.Count -ne 1 -or
-        $objHeadingContext.LevelTwoHeadings[0].Text -cne 'Context') {
+    Assert-MarkdownFixtureArrayProperty -Record $objHeadingContext -Name 'Headings' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 3
+    Assert-MarkdownFixtureArrayProperty -Record $objHeadingContext -Name 'LevelTwoHeadings' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 1
+    if ($null -eq $objHeadingContext.Headings[0] -or $null -eq $objHeadingContext.Headings[1] -or
+        $null -eq $objHeadingContext.Headings[2] -or $null -eq $objHeadingContext.LevelTwoHeadings[0] -or
+        -not [string]::Equals($objHeadingContext.Headings[0].Tag, 'h2', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objHeadingContext.Headings[0].Text, 'Context', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objHeadingContext.Headings[1].Tag, 'h3', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objHeadingContext.Headings[1].Text, 'Decision Status', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objHeadingContext.Headings[2].Tag, 'h4', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objHeadingContext.Headings[2].Text, '', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($objHeadingContext.LevelTwoHeadings[0].Text, 'Context', [StringComparison]::Ordinal)) {
         throw "Self-test 'all Markdown headings context' changed output."
     }
 
@@ -4806,28 +9762,38 @@ function Assert-MarkdownParserExactContext {
     ) -join "`n"
     $objNestedHeadingContext = Get-MarkdownParseContext `
         -Content $strNestedHeadingMarkdown -LineCount 11
-    $strNestedHeadingActual = [pscustomobject]@{
+    Assert-MarkdownFixtureArrayProperty -Record $objNestedHeadingContext -Name 'CodeBlockRanges' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 1
+    Assert-MarkdownFixtureArrayProperty -Record $objNestedHeadingContext -Name 'Headings' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 2
+    Assert-MarkdownFixtureArrayProperty -Record $objNestedHeadingContext -Name 'LevelTwoHeadings' `
+        -ArrayType ([pscustomobject[]]) -ExpectedCount 1
+    $objNestedHeadingActual = [pscustomobject]@{
         CodeBlockRanges = $objNestedHeadingContext.CodeBlockRanges
         Headings = $objNestedHeadingContext.Headings
         LevelTwoHeadings = $objNestedHeadingContext.LevelTwoHeadings
-    } | ConvertTo-Json -Depth 5 -Compress
-    $strNestedHeadingExpected = '{"CodeBlockRanges":[' +
-        '{"Start":4,"End":7}],"Headings":[' +
-        '{"Tag":"h2","Start":0,"End":1,"Text":"Context"},' +
-        '{"Tag":"h5","Start":10,"End":11,"Text":"Decision Status"}],' +
-        '"LevelTwoHeadings":[{"Start":0,"End":1,"Text":"Context"}]}'
-    if ($strNestedHeadingActual -cne $strNestedHeadingExpected) {
-        throw "Self-test 'top-level Markdown headings context' changed output."
     }
+    $objNestedHeadingExpected = [pscustomobject]@{
+        CodeBlockRanges = [pscustomobject[]]@([pscustomobject]@{ Start = 4; End = 7 })
+        Headings = [pscustomobject[]]@(
+            [pscustomobject]@{ Tag = 'h2'; Start = 0; End = 1; Text = 'Context' }
+            [pscustomobject]@{ Tag = 'h5'; Start = 10; End = 11; Text = 'Decision Status' }
+        )
+        LevelTwoHeadings = [pscustomobject[]]@([pscustomobject]@{ Start = 0; End = 1; Text = 'Context' })
+    }
+    Assert-MarkdownContextStructure -Expected $objNestedHeadingExpected -Actual $objNestedHeadingActual
 
-    $strParserSource = [IO.File]::ReadAllText($PSCommandPath)
+    $strParserSource = ${function:Get-MarkdownParseContext}.Ast.Extent.Text
     $strTopLevelHeadingGuard =
         'if (token.type !== "heading_open" || token.level !== 0) return [];'
+    if ([regex]::Matches($strParserSource, [regex]::Escape($strTopLevelHeadingGuard)).Count -ne 1) {
+        throw 'The loaded Markdown parser must contain one exact top-level heading guard.'
+    }
     $strNestedHeadingMutation = $strParserSource.Replace(
         $strTopLevelHeadingGuard,
         'if (token.type !== "heading_open") return [];'
     )
-    if ($strNestedHeadingMutation -ceq $strParserSource -or
+    if ([string]::Equals($strNestedHeadingMutation, $strParserSource, [StringComparison]::Ordinal) -or
         $strNestedHeadingMutation.Contains(
             $strTopLevelHeadingGuard,
             [StringComparison]::Ordinal
@@ -5004,21 +9970,28 @@ function Get-ClaudeImportFailure {
     # The validated operative Markdown context to inspect.
     #
     # .EXAMPLE
-    # Get-ClaudeImportFailure @hashtableArguments
+    # $objContext = Get-OperativeMarkdownContext -Content '@README'
+    # Get-ClaudeImportFailure -Name 'CLAUDE.md' -MarkdownContext $objContext
     #
-    # # Runs with validated named arguments.
+    # # Writes the string 'CLAUDE.md must not contain active @path imports.'
+    #
+    # .EXAMPLE
+    # $objContext = Get-OperativeMarkdownContext -Content 'Follow the guide.'
+    # Get-ClaudeImportFailure -Name 'CLAUDE.md' -MarkdownContext $objContext
+    #
+    # # Writes no output because the source contains no active import.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] One diagnostic if any active import is present, or no output.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -5046,21 +10019,27 @@ function Get-NestedClaudeImportFailure {
     # The cataloged nested instruction document contexts to inspect.
     #
     # .EXAMPLE
-    # Get-NestedClaudeImportFailure @hashtableArguments
+    # $objContext = [pscustomobject]@{ Path = 'tools/CLAUDE.md'; Content = 'Follow the guide.' }
+    # Get-NestedClaudeImportFailure -DocumentContexts @($objContext)
+    # # The document has no active imports. This command writes no output.
     #
-    # # Runs with validated named arguments.
+    # .EXAMPLE
+    # $objContext = [pscustomobject]@{ Path = 'tools/CLAUDE.md'; Content = '@README' }
+    # Get-NestedClaudeImportFailure -DocumentContexts @($objContext)
+    # # Writes the string 'tools/CLAUDE.md must not contain active @path imports.'
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] Zero or more active-import diagnostics, identified by document path.
+    # Writes no output when no governed nested document has active imports. Parser errors can throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261228.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -5069,7 +10048,7 @@ function Get-NestedClaudeImportFailure {
     )
 
     foreach ($objDocumentContext in $DocumentContexts) {
-        if ($objDocumentContext.Path -ceq 'CLAUDE.md' -or
+        if ([string]::Equals($objDocumentContext.Path, 'CLAUDE.md', [StringComparison]::Ordinal) -or
             $objDocumentContext.Path -cnotmatch '(?:^|/)CLAUDE\.md$') {
             continue
         }
@@ -5102,6 +10081,11 @@ function Get-MarkdownLevelTwoSectionContext {
     #
     # # Returns operative text and prose for the unique section.
     #
+    # .EXAMPLE
+    # Get-MarkdownLevelTwoSectionContext -MarkdownContext $objContext -Heading 'Missing'
+    #
+    # # Returns an empty section when the source has no matching heading.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
@@ -5112,7 +10096,7 @@ function Get-MarkdownLevelTwoSectionContext {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261224.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -5125,7 +10109,9 @@ function Get-MarkdownLevelTwoSectionContext {
 
     $arrMatchingHeadings = @(
         $MarkdownContext.LevelTwoHeadings |
-            Where-Object Text -CEQ $Heading
+            Where-Object {
+                [string]::Equals($_.Text, $Heading, [StringComparison]::Ordinal)
+            }
     )
     if ($arrMatchingHeadings.Count -ne 1) {
         return [pscustomobject]@{
@@ -5196,19 +10182,31 @@ function Test-MetadataCalendarDatePair {
     # Test-MetadataCalendarDatePair -VersionDate '20240229' `
     #     -UpdatedDate '2024-02-29'
     #
-    # # Returns true for the matching leap-day pair.
+    # # Returns $true for the matching leap-day pair.
+    #
+    # .EXAMPLE
+    # Test-MetadataCalendarDatePair -VersionDate '20230229' -UpdatedDate '2023-02-29'
+    #
+    # # Returns $false because the hyphenated date is invalid.
+    #
+    # .EXAMPLE
+    # Test-MetadataCalendarDatePair -VersionDate '20240229' -UpdatedDate '2024-03-01'
+    #
+    # # Returns $false because the dates differ.
     #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
     # .OUTPUTS
-    # [bool] True when both strings represent the same real calendar date.
+    # [bool] $true when the hyphenated date is valid and its compact form
+    # exactly matches VersionDate. $false for an invalid hyphenated date or
+    # a different compact date.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -5230,10 +10228,11 @@ function Test-MetadataCalendarDatePair {
         return $false
     }
 
-    return $objParsedDate.ToString(
+    $strCompactDate = $objParsedDate.ToString(
         'yyyyMMdd',
         [System.Globalization.CultureInfo]::InvariantCulture
-    ) -ceq $VersionDate
+    )
+    return [string]::Equals($strCompactDate, $VersionDate, [StringComparison]::Ordinal)
 }
 
 function ConvertTo-MetadataComparisonText {
@@ -5250,19 +10249,40 @@ function ConvertTo-MetadataComparisonText {
     # The parser-validated document-level metadata context.
     #
     # .EXAMPLE
+    # $strContent = @(
+    #     '**Version:** 1.0.20261229.0'
+    #     '- **Last Updated:** 2026-12-29'
+    #     "One content line.$([char]9)"
+    #     ''
+    # ) -join [Environment]::NewLine
+    # $objContext = [pscustomobject]@{ VersionLineIndex = 0; UpdatedLineIndex = 1 }
     # ConvertTo-MetadataComparisonText -Content $strContent -MetadataContext $objContext
+    #
+    # # Returns three lines joined with LF, without a trailing newline:
+    # # **Version:** <metadata-version>
+    # # - **Last Updated:** <metadata-date>
+    # # One content line.
+    #
+    # .EXAMPLE
+    # $strContent = "**Version:** 1.2.20261231.0" + [char]10 + '- **Last Updated:** 2026-12-31'
+    # $objContext = [pscustomobject]@{ VersionLineIndex = 0; UpdatedLineIndex = 1 }
+    # ConvertTo-MetadataComparisonText -Content $strContent -MetadataContext $objContext
+    #
+    # # Returns the version and date placeholders joined by LF and no trailing newline.
     #
     # .INPUTS
     # None.
     #
     # .OUTPUTS
-    # [string] Normalized comparison text.
+    # [string] Comparison text with validated version and date placeholders
+    # and normalized line endings and trailing whitespace. Preserves
+    # significant Markdown line breaks. An invalid header index throws.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -5316,6 +10336,8 @@ function Get-PublishedEndpointLastUpdatedFailure {
     # Validates Last Updated and any present Version. A newly introduced
     # Version uses revision zero while retaining the actual parent for date
     # and rendered-content checks; optional removal also retains that parent.
+    # Cleanup preserves any primary parsing or validation exception. A cleanup
+    # failure propagates when no primary exception is pending.
     #
     # .PARAMETER Name
     # The fixture or document name to use in diagnostics.
@@ -5324,7 +10346,8 @@ function Get-PublishedEndpointLastUpdatedFailure {
     # The exact content at the current event revision.
     #
     # .PARAMETER BaseContent
-    # The exact content at the comparison revision.
+    # The exact content at the comparison revision. Null means no parent;
+    # empty text is invalid when a published parent exists.
     #
     # .PARAMETER TrustedEventUtcDate
     # The authenticated event date in UTC.
@@ -5333,27 +10356,43 @@ function Get-PublishedEndpointLastUpdatedFailure {
     # Requires changed rendered content to use the latest allowed current date.
     #
     # .PARAMETER CurrentParseReuse
-    # Borrowed private structural slot for current content.
+    # Optional private structural slot for current content. Parsing may retain,
+    # replace or clear the snapshot and update the shared retention count.
+    # An identical successful parse may reuse a valid retained snapshot as a
+    # defensive copy. Changed or failed parses can release that entry.
+    # Metadata checks run anew.
     #
     # .PARAMETER ParentParseReuse
-    # Borrowed private structural slot for prior content.
+    # Optional private structural slot for prior content. Parsing may retain,
+    # replace or clear the snapshot and update the shared retention count.
+    # An identical successful parse may reuse a valid retained snapshot as a
+    # defensive copy. Changed or failed parses can release that entry.
+    # Metadata checks run anew.
     #
     # .EXAMPLE
     # Get-PublishedEndpointLastUpdatedFailure @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # Set CurrentContent and BaseContent to the same valid versioned text,
+    # # and set TrustedEventUtcDate to an empty string. Success writes no output.
+    #
+    # .EXAMPLE
+    # Get-PublishedEndpointLastUpdatedFailure -Name 'fixture.md' -CurrentContent $strValidDocument `
+    #     -BaseContent '' -TrustedEventUtcDate ''
+    # # Writes 'fixture.md parent content must not be empty when a published baseline entry exists.'
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] Zero or more diagnostics describing invalid metadata, dates, or transitions.
+    # Writes no output on success. Parser or cleanup errors can throw.
+    # When both fail, only the original error propagates.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 2.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -5367,21 +10406,30 @@ function Get-PublishedEndpointLastUpdatedFailure {
         [Parameter()][AllowNull()][object] $ParentParseReuse
     )
 
+    if ($null -ne $BaseContent -and $BaseContent -isnot [string]) {
+        Write-Output "$Name parent content must be text when a published baseline entry exists."
+        return
+    }
+    if ($BaseContent -is [string] -and $BaseContent.Length -eq 0) {
+        Write-Output "$Name parent content must not be empty when a published baseline entry exists."
+        return
+    }
+
     $boolOwnParseReuse = $null -eq $CurrentParseReuse -and $null -eq $ParentParseReuse
     $objReusePrimaryFailure = $null
     try {
         if ($boolOwnParseReuse) {
-            $CurrentParseReuse = Get-MarkdownParseReuseSlot
-            $ParentParseReuse = Get-MarkdownParseReuseSlot -Budget $CurrentParseReuse.Budget
+            $CurrentParseReuse = Get-MarkdownParseReuseSlot -ErrorAction Stop
+            $ParentParseReuse = Get-MarkdownParseReuseSlot -ErrorAction Stop -Budget $CurrentParseReuse.Budget
         }
-        $objCurrentMetadata = Get-DocumentMetadataContext `
+        $objCurrentMetadata = Get-DocumentMetadataContext -ErrorAction Stop `
             -Content $CurrentContent -RequiresVersion $false -ReuseSlot $CurrentParseReuse
         if ($null -ne $objCurrentMetadata.Failure) {
             Write-Output "$Name $($objCurrentMetadata.Failure)"
             return
         }
         $strCurrentDate = $objCurrentMetadata.UpdatedDate
-        if (-not (Test-MetadataCalendarDatePair `
+        if (-not (Test-MetadataCalendarDatePair -ErrorAction Stop `
                     -VersionDate $strCurrentDate.Replace('-', '') `
                     -UpdatedDate $strCurrentDate)) {
             Write-Output "$Name Last Updated must contain one real calendar date."
@@ -5396,24 +10444,27 @@ function Get-PublishedEndpointLastUpdatedFailure {
         $boolRenderedContentChanged = $true
         $objBaseMetadata = $null
         if ($null -ne $BaseContent) {
-            $objBaseMetadata = Get-DocumentMetadataContext `
+            $objBaseMetadata = Get-DocumentMetadataContext -ErrorAction Stop `
                 -Content $BaseContent -RequiresVersion $false -ReuseSlot $ParentParseReuse
             if ($null -ne $objBaseMetadata.Failure) {
                 Write-Output "The parent of $Name $($objBaseMetadata.Failure)"
                 return
             }
             $strBaseDate = $objBaseMetadata.UpdatedDate
-            if (-not (Test-MetadataCalendarDatePair `
+            if (-not (Test-MetadataCalendarDatePair -ErrorAction Stop `
                         -VersionDate $strBaseDate.Replace('-', '') `
                         -UpdatedDate $strBaseDate)) {
                 Write-Output "The parent of $Name Last Updated must contain one real calendar date."
                 return
             }
-            $boolRenderedContentChanged = (
-                (ConvertTo-MetadataComparisonText -Content $CurrentContent `
-                    -MetadataContext $objCurrentMetadata) -cne
-                (ConvertTo-MetadataComparisonText -Content $BaseContent `
-                    -MetadataContext $objBaseMetadata)
+            $strCurrentComparison = ConvertTo-MetadataComparisonText -ErrorAction Stop -Content $CurrentContent `
+                -MetadataContext $objCurrentMetadata
+            $strBaseComparison = ConvertTo-MetadataComparisonText -ErrorAction Stop -Content $BaseContent `
+                -MetadataContext $objBaseMetadata
+            $boolRenderedContentChanged = -not [string]::Equals(
+                $strCurrentComparison,
+                $strBaseComparison,
+                [StringComparison]::Ordinal
             )
             if ([string]::CompareOrdinal(
                     $strCurrentDate,
@@ -5428,7 +10479,7 @@ function Get-PublishedEndpointLastUpdatedFailure {
         }
         if ($null -ne $objBaseMetadata -and $null -ne $objBaseMetadata.VersionDate -and
             $null -eq $objCurrentMetadata.VersionDate) {
-            Write-Output @(Get-PublishedEndpointMetadataFailure -Name "The parent of $Name" `
+            Write-Output @(Get-PublishedEndpointMetadataFailure -ErrorAction Stop -Name "The parent of $Name" `
                     -CurrentContent $BaseContent -ParentContent $null -ExpectedUtcDate '' `
                     -IsNewDocumentTransition $false -RequireExpectedUtcDateForRenderedChange $false `
                     -CurrentParseReuse $ParentParseReuse)
@@ -5440,18 +10491,22 @@ function Get-PublishedEndpointLastUpdatedFailure {
             }
             # Null here describes only the new Version tuple. The actual parent
             # has already passed Last Updated and rendered-comparison checks above.
-            Write-Output @(Get-PublishedEndpointMetadataFailure -Name $Name `
+            Write-Output @(Get-PublishedEndpointMetadataFailure -ErrorAction Stop -Name $Name `
                     -CurrentContent $CurrentContent -ParentContent $objVersionParentContent `
                     -ExpectedUtcDate '' -IsNewDocumentTransition ($null -eq $objVersionParentContent) `
                     -RequireExpectedUtcDateForRenderedChange $false `
                     -CurrentParseReuse $CurrentParseReuse `
-                    -ParentParseReuse $(if ($null -ne $objVersionParentContent) { $ParentParseReuse } else { $null }))
+                    -ParentParseReuse $(if ($null -ne $objVersionParentContent) {
+                        $ParentParseReuse
+                    } else {
+                        $null
+                    }))
         }
         if (-not $boolRenderedContentChanged) {
             return
         }
         if (-not [string]::IsNullOrEmpty($TrustedEventUtcDate) -and
-            $strCurrentDate -cne $TrustedEventUtcDate) {
+            -not [string]::Equals($strCurrentDate, $TrustedEventUtcDate, [StringComparison]::Ordinal)) {
             Write-Output (
                 "$Name Last Updated must be $TrustedEventUtcDate after the current " +
                 'event input changes rendered content.'
@@ -5470,8 +10525,12 @@ function Get-PublishedEndpointLastUpdatedFailure {
     } finally {
         if ($boolOwnParseReuse) {
             foreach ($objSlot in @($CurrentParseReuse, $ParentParseReuse)) {
-                try { Clear-MarkdownParseReuseSlot -Slot $objSlot } catch {
-                    if ($null -eq $objReusePrimaryFailure) { throw }
+                try {
+                    Clear-MarkdownParseReuseSlot -Slot $objSlot -ErrorAction Stop
+                } catch {
+                    if ($null -eq $objReusePrimaryFailure) {
+                        throw
+                    }
                 }
             }
         }
@@ -5483,135 +10542,46 @@ function Get-MarkdownParserBootstrapFailure {
     # Reports a missing locked Markdown parser bootstrap.
     #
     # .DESCRIPTION
-    # Checks that the locked Markdown parser dependency and runtime are available.
+    # Checks for the Markdown parser package manifest in the pinned root
+    # node_modules install. A missing manifest produces one install diagnostic.
     #
     # .PARAMETER RepositoryRootPath
     # The absolute path of the trusted Git repository.
     #
     # .EXAMPLE
-    # Get-MarkdownParserBootstrapFailure @hashtableArguments
+    # $arrFailures = @(Get-MarkdownParserBootstrapFailure -RepositoryRootPath $strInstalledRoot)
     #
-    # # Runs with validated named arguments.
+    # # Count is 0 when the locked parser package manifest is present.
+    #
+    # .EXAMPLE
+    # $arrFailures = @(Get-MarkdownParserBootstrapFailure -RepositoryRootPath $strRootWithoutDependencies)
+    #
+    # # Count is 1. The diagnostic gives the locked dependency install command.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] One diagnostic if the parser package manifest is missing.
+    # Returns no output when the manifest is present. Path validation can throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][string] $RepositoryRootPath)
 
-    $strMarkdownParserPath = Join-Path -Path $RepositoryRootPath `
-        -ChildPath 'node_modules/markdown-it/package.json'
+    $strMarkdownParserPath = Get-WindowsSafeRepositoryPath `
+        -RepositoryRootPath $RepositoryRootPath `
+        -RepositoryRelativePath 'node_modules/markdown-it/package.json'
     if (-not (Test-Path -LiteralPath $strMarkdownParserPath -PathType Leaf)) {
         Write-Output (
             'Locked Node.js dependencies are missing. Run ' +
             '`node .github/workflows/NpmTools.mjs install` before pre-commit validation.'
         )
-    }
-}
-
-function Invoke-SafeTemporaryDirectoryRemoval {
-    # .SYNOPSIS
-    # Removes one validated temporary directory with bounded retries.
-    #
-    # .DESCRIPTION
-    # Confirms that the directory is a child of the supplied system temporary root,
-    # retries transient recursive-delete failures, and fails after the exact bound.
-    #
-    # .PARAMETER LiteralPath
-    # The exact temporary directory to remove.
-    #
-    # .PARAMETER SystemTemporaryRootPath
-    # The normalized system temporary root that must contain LiteralPath.
-    #
-    # .PARAMETER MaximumAttempts
-    # The maximum number of recursive-delete attempts.
-    #
-    # .PARAMETER InitialDelayMilliseconds
-    # The delay before the second attempt. Each later delay doubles.
-    #
-    # .EXAMPLE
-    # Invoke-SafeTemporaryDirectoryRemoval @hashtableArguments
-    #
-    # # Removes one validated fixture directory.
-    #
-    # .INPUTS
-    # None. Pipeline input is not accepted.
-    #
-    # .OUTPUTS
-    # None.
-    #
-    # .NOTES
-    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
-    # Parameters, return shape, and positional contract can change without notice.
-    # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
-    [CmdletBinding(PositionalBinding = $false)]
-    [OutputType([void])]
-    param(
-        [Parameter(Mandatory)]
-        [ValidateNotNullOrEmpty()]
-        [string] $LiteralPath,
-
-        [Parameter(Mandatory)]
-        [ValidateNotNullOrEmpty()]
-        [string] $SystemTemporaryRootPath,
-
-        [Parameter()]
-        [ValidateRange(1, 10)]
-        [int] $MaximumAttempts = 5,
-
-        [Parameter()]
-        [ValidateRange(1, 1000)]
-        [int] $InitialDelayMilliseconds = 50
-    )
-
-    $strValidatedTemporaryRoot = [IO.Path]::GetFullPath(
-        $SystemTemporaryRootPath
-    ).TrimEnd(
-        [IO.Path]::DirectorySeparatorChar,
-        [IO.Path]::AltDirectorySeparatorChar
-    )
-    $strValidatedDirectoryPath = [IO.Path]::GetFullPath($LiteralPath)
-    $strRequiredPrefix = $strValidatedTemporaryRoot +
-        [IO.Path]::DirectorySeparatorChar
-    if (-not $strValidatedDirectoryPath.StartsWith(
-            $strRequiredPrefix,
-            [StringComparison]::OrdinalIgnoreCase
-        )) {
-        throw 'Refusing to remove a directory outside the system temporary root.'
-    }
-
-    for ($intAttempt = 1; $intAttempt -le $MaximumAttempts; $intAttempt++) {
-        if (-not [IO.Directory]::Exists($strValidatedDirectoryPath)) {
-            return
-        }
-        try {
-            Remove-Item -LiteralPath $strValidatedDirectoryPath -Recurse -Force `
-                -ErrorAction Stop
-        } catch {
-            if ($intAttempt -eq $MaximumAttempts) {
-                throw
-            }
-        }
-        if (-not [IO.Directory]::Exists($strValidatedDirectoryPath)) {
-            return
-        }
-        if ($intAttempt -eq $MaximumAttempts) {
-            throw 'The temporary fixture directory still exists after cleanup.'
-        }
-        $intDelayMilliseconds = [int] (
-            $InitialDelayMilliseconds * [Math]::Pow(2, $intAttempt - 1)
-        )
-        Start-Sleep -Milliseconds $intDelayMilliseconds
     }
 }
 
@@ -5631,21 +10601,31 @@ function Test-RecursivePersonalMemoryIgnoreContract {
     # The complete bounded candidate tracked-path inventory.
     #
     # .EXAMPLE
-    # Test-RecursivePersonalMemoryIgnoreContract @hashtableArguments
+    # Test-RecursivePersonalMemoryIgnoreContract -GitIgnoreContent 'CLAUDE.local.md' `
+    #     -TrackedPath @('.gitignore')
     #
-    # # Returns true only for the supported root-only all-depth contract.
+    # # Returns $true for the recursive exclusion with only the canonical root
+    # # ignore file tracked.
+    #
+    # .EXAMPLE
+    # Test-RecursivePersonalMemoryIgnoreContract -GitIgnoreContent 'CLAUDE.local.md' `
+    #     -TrackedPath @()
+    #
+    # # Returns $false because the inventory lacks the canonical root ignore file.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Boolean] Whether the bounded recursive proof succeeds.
+    # [bool] $true when the tracked inventory has the canonical root ignore
+    # file and no other ignore file and a supported recursive exclusion
+    # follows any negations. $false when any of these checks fails.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261002.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -5653,10 +10633,13 @@ function Test-RecursivePersonalMemoryIgnoreContract {
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]] $TrackedPath
     )
 
-    if ($TrackedPath -cnotcontains '.gitignore') { return $false }
+    if (-not (Test-OrdinalStringArrayMembership -Value $TrackedPath -Candidate '.gitignore')) {
+        return $false
+    }
     foreach ($strTrackedPath in $TrackedPath) {
-        if ($strTrackedPath -imatch '(^|/)\.gitignore$' -and
-            $strTrackedPath -cne '.gitignore') {
+        $strIgnoreName = $strTrackedPath.Substring($strTrackedPath.LastIndexOf([char]'/') + 1)
+        if ([string]::Equals($strIgnoreName, '.gitignore', [StringComparison]::OrdinalIgnoreCase) -and
+            -not [string]::Equals($strTrackedPath, '.gitignore', [StringComparison]::Ordinal)) {
             return $false
         }
     }
@@ -5664,7 +10647,8 @@ function Test-RecursivePersonalMemoryIgnoreContract {
     foreach ($strRawLine in ($GitIgnoreContent -split '\r?\n')) {
         # Git ignores unescaped trailing spaces; leading spaces remain literal.
         $strLine = $strRawLine.TrimEnd([char]' ')
-        if (@('CLAUDE.local.md', '**/CLAUDE.local.md') -ccontains $strLine) {
+        if (Test-OrdinalStringArrayMembership `
+                -Value @('CLAUDE.local.md', '**/CLAUDE.local.md') -Candidate $strLine) {
             $boolRecursiveExclusion = $true
         } elseif ($strLine.Length -gt 1 -and
             $strLine.StartsWith('!', [StringComparison]::Ordinal)) {
@@ -5674,12 +10658,112 @@ function Test-RecursivePersonalMemoryIgnoreContract {
     return $boolRecursiveExclusion
 }
 
+function Assert-NewFixtureOutputWriteability {
+    # .SYNOPSIS
+    # Tests whether an exact unused fixture path can hold an output file.
+    #
+    # .DESCRIPTION
+    # Exclusively creates the temporary probe file and writes one byte. After
+    # creation, attempts to close and delete it even when the write fails.
+    # Reports the first failure and attaches later close or delete failures
+    # to its exception data. A failed create leaves any existing item alone.
+    #
+    # .PARAMETER Path
+    # The absolute literal probe path. The fixture checks the location before
+    # calling and selects an unused leaf at that location.
+    #
+    # .PARAMETER FailureMessage
+    # When supplied, wraps a create, write or close failure in an IOException
+    # with this message and the original exception as its cause. A standalone
+    # deletion failure propagates directly.
+    #
+    # .EXAMPLE
+    # Assert-NewFixtureOutputWriteability -Path $strUnusedProbePath
+    #
+    # # On success, leaves the tested destination absent.
+    #
+    # .EXAMPLE
+    # Assert-NewFixtureOutputWriteability -Path $strExistingFile -FailureMessage 'Could not create the fixture probe.'
+    #
+    # # An existing file triggers an IOException with the supplied message and the create error as its cause.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. Returns after a successful probe or throws on failure.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)][string] $Path,
+        [Parameter()][string] $FailureMessage
+    )
+
+    $strResolvedProbePath = Resolve-ExactFixtureFileSystemPath -Path $Path
+    $objProbeDeleteFailure = $null
+    try {
+        $objProbe = [IO.File]::Open($strResolvedProbePath, [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $objProbeWriteFailure = $null
+        try {
+            $objProbe.WriteByte(0)
+        } catch {
+            $objProbeWriteFailure = $_
+            throw
+        } finally {
+            $objProbeDisposeFailure = $null
+            try {
+                $objProbe.Dispose()
+            } catch {
+                $objProbeDisposeFailure = $_
+            }
+            try {
+                [IO.File]::Delete($strResolvedProbePath)
+            } catch {
+                $objProbeDeleteFailure = $_
+            }
+            if ($null -ne $objProbeWriteFailure) {
+                if ($null -ne $objProbeDisposeFailure) {
+                    Write-AgentInstructionFailureDetail -Failure $objProbeWriteFailure.Exception -Name 'FixtureProbeDisposeFailure' `
+                        -Value $objProbeDisposeFailure.Exception
+                }
+                if ($null -ne $objProbeDeleteFailure) {
+                    Write-AgentInstructionFailureDetail -Failure $objProbeWriteFailure.Exception -Name 'FixtureProbeDeleteFailure' `
+                        -Value $objProbeDeleteFailure.Exception
+                }
+            } elseif ($null -ne $objProbeDisposeFailure) {
+                if ($null -ne $objProbeDeleteFailure) {
+                    Write-AgentInstructionFailureDetail -Failure $objProbeDisposeFailure.Exception -Name 'FixtureProbeDeleteFailure' `
+                        -Value $objProbeDeleteFailure.Exception
+                }
+                throw $objProbeDisposeFailure
+            }
+        }
+    } catch {
+        if (-not [string]::IsNullOrEmpty($FailureMessage)) {
+            throw [IO.IOException]::new($FailureMessage, $_.Exception)
+        }
+        throw
+    }
+    if ($null -ne $objProbeDeleteFailure) {
+        throw $objProbeDeleteFailure
+    }
+}
+
 function Test-GitIgnorePathEffective {
     # .SYNOPSIS
     # Tests whether a Git ignore rule excludes one exact path.
     #
     # .DESCRIPTION
-    # Evaluates the supplied ignore rules against one exact repository-relative path.
+    # Evaluates the supplied ignore rules against one exact repository-relative path
+    # through a bounded Git process inside a protected owned fixture.
+    # Removes only that fixture. A failed or timed-out Git operation throws.
     #
     # .PARAMETER GitIgnoreContent
     # The exact .gitignore text to evaluate.
@@ -5688,21 +10772,27 @@ function Test-GitIgnorePathEffective {
     # The canonical repository-relative path to inspect.
     #
     # .EXAMPLE
-    # Test-GitIgnorePathEffective @hashtableArguments
+    # Test-GitIgnorePathEffective -GitIgnoreContent '/docs/draft.md' -RepositoryRelativePath 'docs/draft.md'
     #
-    # # Runs with validated named arguments.
+    # # Returns true because the supplied rule matches the exact candidate path.
+    #
+    # .EXAMPLE
+    # Test-GitIgnorePathEffective -GitIgnoreContent '/docs/draft.md' -RepositoryRelativePath 'docs/public.md'
+    #
+    # # Returns false because the supplied rule names a different file.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Boolean] True when the condition in the synopsis is satisfied; otherwise false.
+    # [bool] True when the supplied rules ignore the path. False if no rule ignores it.
+    # Invalid input or a failed Git operation throws.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.1.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -5721,29 +10811,53 @@ function Test-GitIgnorePathEffective {
         throw 'The effective-ignore probe path is invalid.'
     }
 
-    $strSystemTempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-    $strFixtureRoot = [IO.Path]::Combine(
-        $strSystemTempRoot,
-        'agent-instruction-gitignore-' + [Guid]::NewGuid().ToString('N')
-    )
-    [void][IO.Directory]::CreateDirectory($strFixtureRoot)
+    Write-Verbose 'Preparing the effective Git ignore fixture.'
+    $objIgnoreDirectory = New-ProtectedAgentTestDirectory -Role 'IntegrationFixtures'
+    $objPrimaryFixtureFailure = $null
     try {
+        $strFixtureRoot = Resolve-ExactFixtureFileSystemPath -ErrorAction Stop -Path (
+            [IO.Path]::Combine($objIgnoreDirectory.Path, 'fixture'))
+        [void][IO.Directory]::CreateDirectory($strFixtureRoot)
         $objUtf8WithoutBom = [Text.UTF8Encoding]::new($false)
-        $strEmptyExcludesPath = [IO.Path]::Combine($strFixtureRoot, 'empty-excludes')
+        $strIgnorePath = Resolve-ExactFixtureFileSystemPath -ErrorAction Stop -Path (
+            [IO.Path]::Combine($strFixtureRoot, '.gitignore'))
+        $strEmptyExcludesPath = Resolve-ExactFixtureFileSystemPath -ErrorAction Stop -Path (
+            [IO.Path]::Combine($strFixtureRoot, 'empty-excludes'))
+        # Probe both absolute paths in this owned fixture before writing either output.
+        foreach ($strOutputPath in @($strIgnorePath, $strEmptyExcludesPath)) {
+            Assert-NewFixtureOutputWriteability -ErrorAction Stop -Path $strOutputPath
+            if (Test-Path -LiteralPath $strOutputPath -ErrorAction Stop) {
+                throw 'The effective-ignore output probe remained after deletion.'
+            }
+        }
         [IO.File]::WriteAllText(
-            [IO.Path]::Combine($strFixtureRoot, '.gitignore'),
+            $strIgnorePath,
             $GitIgnoreContent,
             $objUtf8WithoutBom
         )
         [IO.File]::WriteAllText($strEmptyExcludesPath, '', $objUtf8WithoutBom)
-        & git -C $strFixtureRoot init --quiet
+        & git -C $strFixtureRoot init --quiet --template=
         if ($LASTEXITCODE -ne 0) {
             throw 'Could not initialize the effective-ignore fixture.'
         }
-        & git -C $strFixtureRoot `
-            -c "core.excludesFile=$strEmptyExcludesPath" `
-            check-ignore --no-index --quiet -- $RepositoryRelativePath
-        $intCheckIgnoreExitCode = $LASTEXITCODE
+        Write-Verbose 'Checking the supplied rules with bounded Git output.'
+        $objGitStartInfo = [Diagnostics.ProcessStartInfo]::new('git')
+        $objGitStartInfo.UseShellExecute = $false
+        $objGitStartInfo.CreateNoWindow = $true
+        $objGitStartInfo.RedirectStandardOutput = $true
+        $objGitStartInfo.RedirectStandardError = $true
+        $arrGitArguments = @(
+            '-C', $strFixtureRoot, '-c', "core.excludesFile=$strEmptyExcludesPath",
+            'check-ignore', '--no-index', '--quiet', '--', $RepositoryRelativePath
+        )
+        foreach ($strGitArgument in $arrGitArguments) {
+            $objGitStartInfo.ArgumentList.Add($strGitArgument)
+        }
+        $objGitProcess = [Diagnostics.Process]::new()
+        $objGitProcess.StartInfo = $objGitStartInfo
+        $objGitResult = Read-BoundedProcessData -ErrorAction Stop -Process $objGitProcess -MaximumBytes 1 `
+            -TimeoutMilliseconds 10000 -DisplayName 'Git effective-ignore probe'
+        $intCheckIgnoreExitCode = $objGitResult.ExitCode
         if ($intCheckIgnoreExitCode -eq 0) {
             return $true
         }
@@ -5751,15 +10865,63 @@ function Test-GitIgnorePathEffective {
             return $false
         }
         throw 'Git could not evaluate the proposed ignore rules.'
+    } catch {
+        $objPrimaryFixtureFailure = $_
+        throw
     } finally {
-        if ([IO.Directory]::Exists($strFixtureRoot) -and
-            $strFixtureRoot.StartsWith(
-                $strSystemTempRoot,
-                [StringComparison]::OrdinalIgnoreCase
-            )) {
-            Remove-Item -LiteralPath $strFixtureRoot -Recurse -Force
+        Remove-ProtectedAgentTestFixture -Directory $objIgnoreDirectory -ChildName 'fixture' `
+            -PrimaryFailure $objPrimaryFixtureFailure -Confirm:$false -WhatIf:$false
+    }
+}
+
+function ConvertTo-OrdinalAsciiLowercase {
+    # .SYNOPSIS
+    # Lowercases only ASCII uppercase characters in a string.
+    #
+    # .DESCRIPTION
+    # Preserves all non-ASCII UTF-16 code units. This supports ordinal,
+    # case-insensitive matching for policy names that contain ASCII only.
+    #
+    # .PARAMETER Value
+    # The string to transform. An empty string is valid.
+    #
+    # .EXAMPLE
+    # ConvertTo-OrdinalAsciiLowercase -Value 'GEMINI.md'
+    #
+    # # Returns 'gemini.md'.
+    #
+    # .EXAMPLE
+    # ConvertTo-OrdinalAsciiLowercase -Value ('GEM' + [char]0x0130 + 'NI.md')
+    #
+    # # Preserves U+0130 and changes only ASCII uppercase characters.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [string] The input string with only ASCII A through Z changed to a through z.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261223.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Value
+    )
+
+    $arrCharacters = $Value.ToCharArray()
+    for ($intIndex = 0; $intIndex -lt $arrCharacters.Length; $intIndex++) {
+        $intCharacterCode = [int]$arrCharacters[$intIndex]
+        if ($intCharacterCode -ge 65 -and $intCharacterCode -le 90) {
+            $arrCharacters[$intIndex] = [char]($intCharacterCode + 32)
         }
     }
+    return (-join $arrCharacters)
 }
 
 function Test-ProhibitedClaudeLocalPath {
@@ -5773,9 +10935,14 @@ function Test-ProhibitedClaudeLocalPath {
     # The canonical repository-relative path to inspect.
     #
     # .EXAMPLE
-    # Test-ProhibitedClaudeLocalPath @hashtableArguments
+    # Test-ProhibitedClaudeLocalPath -RepositoryRelativePath 'docs/CLAUDE.local.md'
     #
-    # # Runs with validated named arguments.
+    # # Returns $true because the nested path has the prohibited basename.
+    #
+    # .EXAMPLE
+    # Test-ProhibitedClaudeLocalPath -RepositoryRelativePath 'docs/CLAUDE.md'
+    #
+    # # Returns $false because CLAUDE.md is a different basename.
     #
     # .INPUTS
     # None. No pipeline input.
@@ -5787,12 +10954,149 @@ function Test-ProhibitedClaudeLocalPath {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param([Parameter(Mandatory)][string] $RepositoryRelativePath)
 
-    return $RepositoryRelativePath -imatch '^(?:[^/]+/)*CLAUDE\.local\.md$'
+    $strOrdinalAsciiLowerPath = ConvertTo-OrdinalAsciiLowercase -Value $RepositoryRelativePath
+    return $strOrdinalAsciiLowerPath -cmatch '^(?:[^/]+/)*claude\.local\.md$'
+}
+
+function Test-OrdinalStringArrayMembership {
+    # .SYNOPSIS
+    # Tests exact or ordinal case-insensitive string membership.
+    #
+    # .DESCRIPTION
+    # Uses an explicit ordinal comparer for string identity. The optional
+    # case-insensitive mode uses ordinal casing rules and does not use linguistic
+    # equivalence.
+    #
+    # .PARAMETER Value
+    # The string values to inspect. The collection may be empty.
+    #
+    # .PARAMETER Candidate
+    # The string to find.
+    #
+    # .PARAMETER IgnoreCase
+    # Uses ordinal case-insensitive comparison.
+    #
+    # .EXAMPLE
+    # Test-OrdinalStringArrayMembership -Value @('AGENTS.md') -Candidate 'AGENTS.md'
+    #
+    # # Returns $true because the strings are ordinally equal.
+    #
+    # .EXAMPLE
+    # Test-OrdinalStringArrayMembership -Value @('AGENTS.md') -Candidate 'agents.md' -IgnoreCase
+    #
+    # # Returns $true because only letter casing differs.
+    #
+    # .EXAMPLE
+    # Test-OrdinalStringArrayMembership -Value @('AGENTS.md') -Candidate 'agents.md'
+    #
+    # # Returns $false because ordinal identity is case-sensitive by default.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [bool] True when the candidate matches a value under the selected ordinal
+    # comparison; otherwise, false.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261225.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]] $Value,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Candidate,
+
+        [Parameter()]
+        [switch] $IgnoreCase
+    )
+
+    $objComparer = if ($IgnoreCase) {
+        [System.StringComparer]::OrdinalIgnoreCase
+    } else {
+        [System.StringComparer]::Ordinal
+    }
+    $setValues = [System.Collections.Generic.HashSet[string]]::new($objComparer)
+    foreach ($strValue in $Value) {
+        if ($null -ne $strValue) {
+            [void]$setValues.Add($strValue)
+        }
+    }
+    return $setValues.Contains($Candidate)
+}
+
+function Test-OrdinalStringArraySequenceEqual {
+    # .SYNOPSIS
+    # Tests whether two string arrays have the same ordinal items in order.
+    #
+    # .DESCRIPTION
+    # Compares both array length and each item with ordinal string equality.
+    #
+    # .PARAMETER Left
+    # The first ordered string array. The collection may be empty.
+    #
+    # .PARAMETER Right
+    # The second ordered string array. The collection may be empty.
+    #
+    # .EXAMPLE
+    # Test-OrdinalStringArraySequenceEqual -Left @('a.md', 'b.md') -Right @('a.md', 'b.md')
+    #
+    # # Returns $true because both arrays contain the same ordinal strings in order.
+    #
+    # .EXAMPLE
+    # Test-OrdinalStringArraySequenceEqual -Left @('README.md') -Right @('READ' + [char]0x200B + 'ME.md')
+    #
+    # # Returns $false because the path strings differ by U+200B.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [bool] True when both arrays contain the same ordinal strings in the same
+    # order; otherwise, false.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261223.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]] $Left,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]] $Right
+    )
+
+    if ($Left.Count -ne $Right.Count) {
+        return $false
+    }
+    for ($intIndex = 0; $intIndex -lt $Left.Count; $intIndex++) {
+        if (-not [string]::Equals(
+                $Left[$intIndex],
+                $Right[$intIndex],
+                [System.StringComparison]::Ordinal
+            )) {
+            return $false
+        }
+    }
+    return $true
 }
 
 function Test-GovernedInstructionPath {
@@ -5835,7 +11139,7 @@ function Test-GovernedInstructionPath {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261223.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -5848,7 +11152,7 @@ function Test-GovernedInstructionPath {
     )
 
     return (
-        $GovernedRootPaths -ccontains $RepositoryRelativePath -or
+        (Test-OrdinalStringArrayMembership -Value $GovernedRootPaths -Candidate $RepositoryRelativePath) -or
         $RepositoryRelativePath -cmatch `
             '^(?:(?!\.\.?/)[^/]+/)*GEMINI\.md$' -or
         $RepositoryRelativePath -cmatch `
@@ -5878,9 +11182,16 @@ function Test-GovernedInstructionPathCaseMismatch {
     # The canonical governed root instruction paths.
     #
     # .EXAMPLE
-    # Test-GovernedInstructionPathCaseMismatch @hashtableArguments
+    # Test-GovernedInstructionPathCaseMismatch -RepositoryRelativePath 'agents.md' `
+    #     -GovernedRootPaths @('AGENTS.md')
     #
-    # # Runs with validated named arguments.
+    # # Returns $true for a case variant of a governed root.
+    #
+    # .EXAMPLE
+    # Test-GovernedInstructionPathCaseMismatch -RepositoryRelativePath 'AGENTS.md' `
+    #     -GovernedRootPaths @('AGENTS.md')
+    #
+    # # Returns $false for the exact governed root.
     #
     # .INPUTS
     # None. No pipeline input.
@@ -5892,7 +11203,7 @@ function Test-GovernedInstructionPathCaseMismatch {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -5909,20 +11220,22 @@ function Test-GovernedInstructionPathCaseMismatch {
             -GovernedRootPaths $GovernedRootPaths) {
         return $false
     }
+    $strOrdinalAsciiLowerPath = ConvertTo-OrdinalAsciiLowercase -Value $RepositoryRelativePath
+    $hashtableRootCaseMismatchArguments = @{
+        Value = $GovernedRootPaths
+        Candidate = $RepositoryRelativePath
+        IgnoreCase = $true
+    }
+    $boolGovernedRootCaseMismatch =
+        Test-OrdinalStringArrayMembership @hashtableRootCaseMismatchArguments
     return (
-        $GovernedRootPaths -icontains $RepositoryRelativePath -or
-        $RepositoryRelativePath -imatch `
-            '^(?:(?!\.\.?/)[^/]+/)*GEMINI\.md$' -or
-        $RepositoryRelativePath -imatch `
-            '^(?:[^/]+/)*AGENTS(?:\.override)?\.md$' -or
-        $RepositoryRelativePath -imatch `
-            '^(?:[^/]+/)*CLAUDE\.md$' -or
-        $RepositoryRelativePath -imatch `
-            '^\.github/instructions/(?:[^/]+/)*[^/]+\.instructions\.md$' -or
-        $RepositoryRelativePath -imatch `
-            '^\.cursor/rules/(?:[^/]+/)*[^/]+\.mdc$' -or
-        $RepositoryRelativePath -imatch `
-            '^\.claude/rules/(?:[^/]+/)*[^/]+\.md$'
+        $boolGovernedRootCaseMismatch -or
+        $strOrdinalAsciiLowerPath -cmatch '^(?:(?!\.\.?/)[^/]+/)*gemini\.md$' -or
+        $strOrdinalAsciiLowerPath -cmatch '^(?:[^/]+/)*agents(?:\.override)?\.md$' -or
+        $strOrdinalAsciiLowerPath -cmatch '^(?:[^/]+/)*claude\.md$' -or
+        $strOrdinalAsciiLowerPath -cmatch '^\.github/instructions/(?:[^/]+/)*[^/]+\.instructions\.md$' -or
+        $strOrdinalAsciiLowerPath -cmatch '^\.cursor/rules/(?:[^/]+/)*[^/]+\.mdc$' -or
+        $strOrdinalAsciiLowerPath -cmatch '^\.claude/rules/(?:[^/]+/)*[^/]+\.md$'
     )
 }
 
@@ -5940,9 +11253,16 @@ function Test-ExactPathCaseMismatch {
     # The exact canonical paths accepted by the policy.
     #
     # .EXAMPLE
-    # Test-ExactPathCaseMismatch @hashtableArguments
+    # Test-ExactPathCaseMismatch -RepositoryRelativePath 'docs/guide.md' `
+    #     -CanonicalPaths @('docs/Guide.md')
     #
-    # # Runs with validated named arguments.
+    # # Returns $true for the case variant.
+    #
+    # .EXAMPLE
+    # Test-ExactPathCaseMismatch -RepositoryRelativePath 'docs/Guide.md' `
+    #     -CanonicalPaths @('docs/Guide.md')
+    #
+    # # Returns $false for the canonical spelling.
     #
     # .INPUTS
     # None. No pipeline input.
@@ -5954,7 +11274,7 @@ function Test-ExactPathCaseMismatch {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -5967,37 +11287,54 @@ function Test-ExactPathCaseMismatch {
     )
 
     return (
-        $CanonicalPaths -icontains $RepositoryRelativePath -and
-        $CanonicalPaths -cnotcontains $RepositoryRelativePath
+        (Test-OrdinalStringArrayMembership -Value $CanonicalPaths -Candidate $RepositoryRelativePath -IgnoreCase) -and
+        -not (Test-OrdinalStringArrayMembership -Value $CanonicalPaths -Candidate $RepositoryRelativePath)
     )
 }
 
 function Test-GovernedInstructionInventoryPath {
     # .SYNOPSIS
-    # Selects canonical governed instructions and case-folded near-matches.
+    # Selects paths for the closed-world governed instruction inventory.
     #
     # .DESCRIPTION
-    # Selects canonical governed instruction paths and their case-folded near-matches for closed-world inventory checks.
+    # Includes canonical governed instructions, their case variants, prohibited
+    # local Claude memory files, and case variants of the exact push paths.
+    # A canonical push path is included only when another condition selects it.
     #
     # .PARAMETER RepositoryRelativePath
     # The canonical repository-relative path to inspect.
     #
     # .EXAMPLE
-    # Test-GovernedInstructionInventoryPath @hashtableArguments
+    # Test-GovernedInstructionInventoryPath -RepositoryRelativePath 'AGENTS.md'
     #
-    # # Runs with validated named arguments.
+    # # Returns $true for the governed root instruction file.
+    #
+    # .EXAMPLE
+    # Test-GovernedInstructionInventoryPath -RepositoryRelativePath 'docs/guide.md'
+    #
+    # # Returns $false for an unrelated document path.
+    #
+    # .EXAMPLE
+    # Test-GovernedInstructionInventoryPath -RepositoryRelativePath 'Package.json'
+    #
+    # # Returns $true because the configured push path 'package.json' has different casing.
+    #
+    # .EXAMPLE
+    # Test-GovernedInstructionInventoryPath -RepositoryRelativePath 'package.json'
+    #
+    # # Returns $false because the canonical push path does not otherwise match the inventory rules.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Boolean] True when the condition in the synopsis is satisfied; otherwise false.
+    # [bool] True for any inventory condition in the description. Otherwise false.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -6025,27 +11362,34 @@ function Test-AgentInstructionWorkflowPath {
     # Tests whether one exact changed path requires agent validation.
     #
     # .DESCRIPTION
-    # Tests one changed path against the exact set that activates agent-instruction validation.
+    # Selects changes under the decision-record directory, prohibited local
+    # Claude memory files, governed instruction names and directory families,
+    # exact push paths, and the applicable case variants of governed or push paths.
     #
     # .PARAMETER RepositoryRelativePath
     # The canonical repository-relative path to inspect.
     #
     # .EXAMPLE
-    # Test-AgentInstructionWorkflowPath @hashtableArguments
+    # Test-AgentInstructionWorkflowPath -RepositoryRelativePath 'AGENTS.md'
     #
-    # # Runs with validated named arguments.
+    # # Returns $true for the governed root instruction file.
+    #
+    # .EXAMPLE
+    # Test-AgentInstructionWorkflowPath -RepositoryRelativePath 'docs/guide.md'
+    #
+    # # Returns $false for an unrelated document path.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Boolean] True when the condition in the synopsis is satisfied; otherwise false.
+    # [bool] True for a path selected by any condition in the description. Otherwise false.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -6057,7 +11401,7 @@ function Test-AgentInstructionWorkflowPath {
         (Test-ProhibitedClaudeLocalPath `
             -RepositoryRelativePath $RepositoryRelativePath) -or
         $RepositoryRelativePath -cmatch $script:strDecisionRecordDirectoryPathPattern -or
-        $script:arrPushGovernedExactPaths -ccontains $RepositoryRelativePath -or
+        (Test-OrdinalStringArrayMembership -Value $script:arrPushGovernedExactPaths -Candidate $RepositoryRelativePath) -or
         (Test-ExactPathCaseMismatch `
             -RepositoryRelativePath $RepositoryRelativePath `
             -CanonicalPaths $script:arrPushGovernedExactPaths) -or
@@ -6081,21 +11425,27 @@ function Get-DecisionRecordPathFailure {
     # The canonical repository-relative path to inspect.
     #
     # .EXAMPLE
-    # Get-DecisionRecordPathFailure @hashtableArguments
+    # Get-DecisionRecordPathFailure -RepositoryRelativePath 'docs/decisions/0001-scope.md'
     #
-    # # Runs with validated named arguments.
+    # # Emits no output for this valid decision-record path.
+    #
+    # .EXAMPLE
+    # Get-DecisionRecordPathFailure -RepositoryRelativePath 'docs/decisions/scope.md'
+    #
+    # # Emits one diagnostic requiring the numbered decision-record filename.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] One diagnostic if a path under docs/decisions has an invalid name.
+    # Emits no output for a valid decision path or a path outside that directory.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261230.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param([Parameter(Mandatory)][string] $RepositoryRelativePath)
@@ -6220,6 +11570,12 @@ function Get-DocumentationClaimFailure {
     #
     # # Returns one string for each false or unowned repository claim.
     #
+    # .EXAMPLE
+    # $arrClaims = @(Get-DocumentationClaimFailure -Content $strVerifiedDocs -TrackedPaths $arrReviewedPaths)
+    # $arrClaims.Count
+    #
+    # # Returns 0 when every claim and its exact tracked owner agree.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
@@ -6230,7 +11586,7 @@ function Get-DocumentationClaimFailure {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -6254,13 +11610,13 @@ function Get-DocumentationClaimFailure {
     $objMarkdownContext = Get-OperativeMarkdownContext -Content $Content
     $arrVisibleCodeSpans = [string[]]@($objMarkdownContext.ProseBlocks.Code)
     foreach ($strOwnerPath in $script:arrDocumentationClaimOwnerPaths) {
-        if ($arrVisibleCodeSpans -cnotcontains $strOwnerPath) {
+        if (-not (Test-OrdinalStringArrayMembership -Value $arrVisibleCodeSpans -Candidate $strOwnerPath)) {
             Write-Output (
                 'Documentation instructions are missing the named claim owner: ' +
                 $strOwnerPath
             )
         }
-        if ($TrackedPaths -cnotcontains $strOwnerPath) {
+        if (-not (Test-OrdinalStringArrayMembership -Value $TrackedPaths -Candidate $strOwnerPath)) {
             Write-Output (
                 'Documentation claim owner is not tracked at the validation ' +
                 "revision: $strOwnerPath"
@@ -6365,7 +11721,7 @@ function Test-DecisionLifecycleStatusLabel {
     #
     # .DESCRIPTION
     # Returns true only for Status or Decision Status after trimming and
-    # collapsing whitespace. Comparison is case-insensitive.
+    # collapsing whitespace. Uses an ordinal case-insensitive comparison.
     #
     # .PARAMETER Label
     # The heading or field label to test.
@@ -6373,19 +11729,25 @@ function Test-DecisionLifecycleStatusLabel {
     # .EXAMPLE
     # Test-DecisionLifecycleStatusLabel -Label 'Decision Status'
     #
-    # # Returns true.
+    # # Returns $true for the supported decision status label.
+    #
+    # .EXAMPLE
+    # Test-DecisionLifecycleStatusLabel -Label 'Project Status'
+    #
+    # # Returns $false because this is not a decision lifecycle label.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [bool] True only for one exact supported lifecycle label.
+    # [bool] $true when the normalized label matches Status or Decision Status
+    # using ordinal, case-insensitive comparison. $false for any other label.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -6396,8 +11758,8 @@ function Test-DecisionLifecycleStatusLabel {
 
     $strNormalizedLabel = [regex]::Replace($Label.Trim(), '\s+', ' ')
     return (
-        $strNormalizedLabel -ieq 'Status' -or
-        $strNormalizedLabel -ieq 'Decision Status'
+        [string]::Equals($strNormalizedLabel, 'Status', [StringComparison]::OrdinalIgnoreCase) -or
+        [string]::Equals($strNormalizedLabel, 'Decision Status', [StringComparison]::OrdinalIgnoreCase)
     )
 }
 
@@ -6426,6 +11788,12 @@ function Get-DecisionRecordLifecycleFailure {
     #
     # # Returns lifecycle failures for one changed decision record.
     #
+    # .EXAMPLE
+    # Get-DecisionRecordLifecycleFailure -Name 'docs/decisions/adr-0001.md' `
+    #     -CurrentContent $strPublishedRecord -BaselineContent $strPublishedRecord
+    #
+    # # Returns no failures for an unchanged published record.
+    #
     # .INPUTS
     # None. No pipeline input.
     #
@@ -6436,7 +11804,7 @@ function Get-DecisionRecordLifecycleFailure {
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.1
+    # Version: 1.0.20261228.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -6446,7 +11814,7 @@ function Get-DecisionRecordLifecycleFailure {
     )
 
     if ($null -ne $BaselineContent -and
-        $CurrentContent -ceq $BaselineContent) {
+        [string]::Equals($CurrentContent, $BaselineContent, [StringComparison]::Ordinal)) {
         return
     }
     $objMetadata = Get-DocumentMetadataContext `
@@ -6457,7 +11825,7 @@ function Get-DecisionRecordLifecycleFailure {
     $arrAllowedStatuses = @(
         'Proposed', 'Accepted', 'Superseded', 'Deprecated'
     )
-    if ($arrAllowedStatuses -cnotcontains $objMetadata.Status) {
+    if (-not (Test-OrdinalStringArrayMembership -Value $arrAllowedStatuses -Candidate $objMetadata.Status)) {
         Write-Output (
             "$Name Status must be Proposed, Accepted, Superseded, or Deprecated."
         )
@@ -6465,14 +11833,16 @@ function Get-DecisionRecordLifecycleFailure {
     $objMarkdownContext = $objMetadata.MarkdownParseContext
     if (@($objMarkdownContext.Headings |
             Where-Object {
-                $_.Tag -cne 'h1' -and
+                -not [string]::Equals($_.Tag, 'h1', [StringComparison]::Ordinal) -and
                 (Test-DecisionLifecycleStatusLabel -Label $_.Text)
             }).Count -ne 0) {
         Write-Output "$Name must not contain a separate operative Status section."
     }
     $arrTopLevelLifecycleFieldBlocks = @(
         $objMarkdownContext.TopLevelBlocks |
-            Where-Object { $_.Type -ceq 'paragraph_open' }
+            Where-Object {
+                [string]::Equals($_.Type, 'paragraph_open', [StringComparison]::Ordinal)
+            }
         $objMarkdownContext.TopLevelListItems
     )
     if (@($arrTopLevelLifecycleFieldBlocks |
@@ -6525,11 +11895,15 @@ function Get-DocumentMetadataClassificationContext {
     # .DESCRIPTION
     # Requires a strict, bounded JSON object with one schema version and sorted
     # exact-path arrays for Tier 2, generated, and future authorized exemptions.
-    # Active exemptions must be safe tracked Markdown paths. Authorization paths
-    # are inert until they exist in a trusted published baseline.
+    # Known JSON, schema, and unsafe or untracked path input failures return a result
+    # whose Failure property describes the problem; unexpected operational errors
+    # propagate. Success returns validated arrays with Failure set to null. Active
+    # exemptions must be safe tracked Markdown paths. Authorization paths are inert
+    # until they exist in a trusted published baseline. Handled input exceptions
+    # write a diagnostic to the Debug stream before returning a failure.
     #
     # .PARAMETER Content
-    # The strict JSON manifest text.
+    # Nonempty strict JSON manifest text. Parameter binding rejects an empty string.
     #
     # .PARAMETER TrackedPath
     # The complete tracked repository path inventory at the validation revision.
@@ -6541,11 +11915,36 @@ function Get-DocumentMetadataClassificationContext {
     #
     # # Returns an empty, valid exemption set.
     #
+    # .EXAMPLE
+    # $strClassification = @{
+    #     schemaVersion = 2
+    #     authorizedExemptionPaths = @()
+    #     tier2Paths = @('docs/../unsafe.md')
+    #     generatedPaths = @()
+    # } | ConvertTo-Json -Compress
+    # Get-DocumentMetadataClassificationContext -Content $strClassification `
+    #     -TrackedPath @('docs/../unsafe.md')
+    #
+    # # Returns a failure that identifies the unsafe original path in JSON.
+    #
+    # .EXAMPLE
+    # Get-DocumentMetadataClassificationContext -Content '' -TrackedPath @()
+    #
+    # # Fails parameter binding before producing any classification result.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
     # .OUTPUTS
-    # [pscustomobject] Failure, schema, exact categories, and authorization paths.
+    # [pscustomobject] On success, Failure is null and SchemaVersion ([int]) is 2.
+    # Tier2Paths and GeneratedPaths contain the validated paths in each active
+    # category. ExemptPaths combines both active categories in category order.
+    # AuthorizedExemptionPaths lists candidate authorizations without activating
+    # them. All four path fields are [string[]]. A handled input failure sets
+    # Failure to a [string] diagnostic, SchemaVersion to 0 and all arrays to empty.
+    # An empty Content argument fails parameter binding before a result.
+    # If Debug stops execution or an unexpected operational error occurs, the
+    # function throws.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the
@@ -6553,7 +11952,7 @@ function Get-DocumentMetadataClassificationContext {
     # contract may change without notice.
     #
     # This function does not support positional parameters.
-    # Version: 1.2.20261002.0
+    # Version: 1.3.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -6605,20 +12004,35 @@ function Get-DocumentMetadataClassificationContext {
             'tier2Paths',
             'generatedPaths'
         )
+        $setAllowedProperties = [Collections.Generic.HashSet[string]]::new(
+            [StringComparer]::Ordinal)
+        foreach ($strAllowedProperty in $arrAllowedProperties) {
+            [void]$setAllowedProperties.Add($strAllowedProperty)
+        }
         foreach ($objProperty in $objRoot.EnumerateObject()) {
-            if ($arrAllowedProperties -cnotcontains $objProperty.Name) {
+            try {
+                $strPropertyName = $objProperty.get_Name()
+            } catch [ObjectDisposedException] {
+                throw
+            } catch [InvalidOperationException] {
+                Write-Debug -Message 'Decoding a document classification property name failed because Unicode is invalid.'
+                return & $scriptBlockFailure -Message (
+                    'The document classification contains a property name with invalid Unicode.'
+                )
+            }
+            if (-not $setAllowedProperties.Contains($strPropertyName)) {
                 return & $scriptBlockFailure -Message (
                     'The document classification manifest contains an unknown property: ' +
-                    $objProperty.Name
+                    $strPropertyName
                 )
             }
-            if ($dictionaryProperties.ContainsKey($objProperty.Name)) {
+            if ($dictionaryProperties.ContainsKey($strPropertyName)) {
                 return & $scriptBlockFailure -Message (
                     'The document classification manifest contains a duplicate property: ' +
-                    $objProperty.Name
+                    $strPropertyName
                 )
             }
-            $dictionaryProperties.Add($objProperty.Name, $objProperty.Value.Clone())
+            $dictionaryProperties.Add($strPropertyName, $objProperty.Value.Clone())
         }
         foreach ($strRequiredProperty in $arrAllowedProperties) {
             if (-not $dictionaryProperties.ContainsKey($strRequiredProperty)) {
@@ -6662,15 +12076,29 @@ function Get-DocumentMetadataClassificationContext {
                         "The document classification $strArrayProperty entries must be strings."
                     )
                 }
-                $strPath = $objPathValue.GetString()
+                try {
+                    $strPath = $objPathValue.GetString()
+                } catch [ObjectDisposedException] {
+                    throw
+                } catch [InvalidOperationException] {
+                    Write-Debug -Message 'Decoding a categorized document classification path failed because Unicode is invalid.'
+                    return & $scriptBlockFailure -Message (
+                        'The document classification contains a path string with invalid Unicode.'
+                    )
+                }
+                $strEscapedPath = Format-RepositoryPathDiagnostic -Path $strPath
+                try {
+                    Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $strPath -ErrorAction Stop
+                } catch [IO.InvalidDataException] {
+                    Write-Debug -Message 'Validating a categorized document classification path failed because the path is unsafe.'
+                    return & $scriptBlockFailure -Message (
+                        "The document classification contains an unsafe path: $strEscapedPath"
+                    )
+                }
                 if ([string]::IsNullOrWhiteSpace($strPath) -or
-                    [System.IO.Path]::IsPathRooted($strPath) -or
-                    $strPath.Contains('\', [System.StringComparison]::Ordinal) -or
-                    $strPath -match '(?:^|/)\.\.(?:/|$)' -or
-                    $strPath -match '[\x00-\x1f\x7f]' -or
                     $strPath -inotmatch '\.(?:md|mdc)$') {
                     return & $scriptBlockFailure -Message (
-                        "The document classification contains an unsafe path: $strPath"
+                        "The document classification contains an unsafe path: $strEscapedPath"
                     )
                 }
                 if ($null -ne $strPreviousPath -and
@@ -6711,15 +12139,29 @@ function Get-DocumentMetadataClassificationContext {
                     'The document classification authorizedExemptionPaths entries must be strings.'
                 )
             }
-            $strPath = $objPathValue.GetString()
+            try {
+                $strPath = $objPathValue.GetString()
+            } catch [ObjectDisposedException] {
+                throw
+            } catch [InvalidOperationException] {
+                Write-Debug -Message 'Decoding a document classification authorization path failed because Unicode is invalid.'
+                return & $scriptBlockFailure -Message (
+                    'The document classification contains a path string with invalid Unicode.'
+                )
+            }
+            $strEscapedPath = Format-RepositoryPathDiagnostic -Path $strPath
+            try {
+                Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $strPath -ErrorAction Stop
+            } catch [IO.InvalidDataException] {
+                Write-Debug -Message 'Validating a document classification authorization path failed because the path is unsafe.'
+                return & $scriptBlockFailure -Message (
+                    "The document classification contains an unsafe path: $strEscapedPath"
+                )
+            }
             if ([string]::IsNullOrWhiteSpace($strPath) -or
-                [System.IO.Path]::IsPathRooted($strPath) -or
-                $strPath.Contains('\', [System.StringComparison]::Ordinal) -or
-                $strPath -match '(?:^|/)\.\.(?:/|$)' -or
-                $strPath -match '[\x00-\x1f\x7f]' -or
                 $strPath -inotmatch '\.(?:md|mdc)$') {
                 return & $scriptBlockFailure -Message (
-                    "The document classification contains an unsafe path: $strPath"
+                    "The document classification contains an unsafe path: $strEscapedPath"
                 )
             }
             if ($null -ne $strPreviousAuthorizationPath -and
@@ -6751,12 +12193,11 @@ function Get-DocumentMetadataClassificationContext {
             AuthorizedExemptionPaths =
                 [string[]]$listAuthorizedExemptionPaths.ToArray()
         }
-    }
-    catch [System.Text.Json.JsonException] {
+    } catch [System.Text.Json.JsonException] {
+        Write-Debug -Message 'Decoding the document classification manifest failed because JSON is invalid.'
         return & $scriptBlockFailure `
             -Message 'The document classification manifest is not strict JSON.'
-    }
-    finally {
+    } finally {
         if ($null -ne $objJsonDocument) {
             $objJsonDocument.Dispose()
         }
@@ -6782,21 +12223,38 @@ function Get-InitialDocumentMetadataClassificationFailure {
     # The result from the shared strict classification parser.
     #
     # .EXAMPLE
-    # Get-InitialDocumentMetadataClassificationFailure @hashtableArguments
+    # Get-InitialDocumentMetadataClassificationFailure @hashtableExactInitialArguments
     #
-    # # Returns no failure only for the closed initial mapping.
+    # # Emits nothing for the exact trusted inputs and reviewed mapping.
+    #
+    # .EXAMPLE
+    # Get-InitialDocumentMetadataClassificationFailure -BaselineRevision '' `
+    #     -TrustedBaselineValidatorSha256 '' -CandidateContext $objInitialContext
+    #
+    # # Emits the unsupported exact initialization diagnostic for an unrecognized baseline.
+    #
+    # .EXAMPLE
+    # $hashtableChangedMapping = $hashtableExactInitialArguments.Clone()
+    # $hashtableChangedMapping.CandidateContext = $objContextWithChangedTier2Paths
+    # Get-InitialDocumentMetadataClassificationFailure @hashtableChangedMapping
+    #
+    # # With exact trusted identities, emits the reviewed mapping diagnostic.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more bootstrap failures.
+    # [string] One diagnostic for unsupported baseline identities, or one
+    # diagnostic for a rejected classification result when the identities are
+    # exact. Rejection covers a parser failure, a schema version other than 2,
+    # nonempty authorizations, or a changed Tier 2 or generated path mapping.
+    # Exact identities and the reviewed mapping produce no output.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261002.0
+    # Version: 1.0.20261229.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -6805,9 +12263,11 @@ function Get-InitialDocumentMetadataClassificationFailure {
         [Parameter(Mandatory)][pscustomobject] $CandidateContext
     )
 
-    if ($BaselineRevision -cne 'a71f16a8d76beeca1ba8fdc3b1c95e1958e0973c' -or
-        $TrustedBaselineValidatorSha256 -cne
-        '5a61845f756be1d1bc4ddb772ffbc6c71ab525f0394d11d8c672f998a05fb4a5') {
+    if (-not [string]::Equals($BaselineRevision, 'a71f16a8d76beeca1ba8fdc3b1c95e1958e0973c',
+            [StringComparison]::Ordinal) -or
+        -not [string]::Equals($TrustedBaselineValidatorSha256,
+            '5a61845f756be1d1bc4ddb772ffbc6c71ab525f0394d11d8c672f998a05fb4a5',
+            [StringComparison]::Ordinal)) {
         Write-Output 'The manifest-absent classification baseline is not the supported exact initialization.'
         return
     }
@@ -6820,8 +12280,8 @@ function Get-InitialDocumentMetadataClassificationFailure {
     if ($null -ne $CandidateContext.Failure -or
         $CandidateContext.SchemaVersion -ne 2 -or
         $CandidateContext.AuthorizedExemptionPaths.Count -ne 0 -or
-        ($CandidateContext.Tier2Paths -join "`n") -cne ($arrInitialTier2Paths -join "`n") -or
-        ($CandidateContext.GeneratedPaths -join "`n") -cne ($arrInitialGeneratedPaths -join "`n")) {
+        -not (Test-OrdinalStringArraySequenceEqual -Left $CandidateContext.Tier2Paths -Right $arrInitialTier2Paths) -or
+        -not (Test-OrdinalStringArraySequenceEqual -Left $CandidateContext.GeneratedPaths -Right $arrInitialGeneratedPaths)) {
         Write-Output 'The initial classification must retain the exact reviewed Tier 2/generated mappings and empty authorizations.'
     }
 }
@@ -6980,11 +12440,18 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
     #
     # # Returns docs/RELEASE-RUNBOOK.md for Tier 1 metadata validation.
     #
+    # .EXAMPLE
+    # Get-DiscoveredGovernedMarkdownDocumentPath `
+    #     -CandidatePath @('docs/NUL .md') `
+    #     -KnownGovernedPath @() -ExemptPath @()
+    #
+    # # Throws with the original unsafe path JSON-escaped in its diagnostic.
+    #
     # .INPUTS
     # None. You can't pipe objects to this function.
     #
     # .OUTPUTS
-    # [string] One newly discovered governed Markdown path.
+    # [string] Zero or more newly discovered governed Markdown paths.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the
@@ -6992,7 +12459,7 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
     # contract may change without notice.
     #
     # This function does not support positional parameters.
-    # Version: 1.1.20261002.0
+    # Version: 1.1.20261225.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -7015,13 +12482,11 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
             [string] $InventoryName
         )
 
+        $strEscapedPath = ConvertTo-Json -InputObject $Path -Compress
+        Assert-WindowsSafeRepositoryRelativePath -RepositoryRelativePath $Path
         if ([string]::IsNullOrWhiteSpace($Path) -or
-            [System.IO.Path]::IsPathRooted($Path) -or
-            $Path.Contains('\', [System.StringComparison]::Ordinal) -or
-            $Path -match '(?:^|/)\.\.(?:/|$)' -or
-            $Path -match '[\x00-\x1f\x7f]' -or
             $Path -inotmatch '\.(?:md|mdc)$') {
-            throw "$InventoryName contains an unsafe Markdown path: $Path"
+            throw "$InventoryName contains an unsafe Markdown path: $strEscapedPath"
         }
     }
 
@@ -7029,7 +12494,7 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
         [System.StringComparer]::Ordinal
     )
     foreach ($strCandidatePath in $CandidatePath) {
-        if ($strCandidatePath -inotmatch '\.(?:md|mdc)$') {
+        if ($strCandidatePath -inotmatch '\.(?:md|mdc)[ .\p{Cc}]*\z') {
             continue
         }
         & $scriptBlockAssertSafeMarkdownPath `
@@ -7070,14 +12535,333 @@ function Get-DiscoveredGovernedMarkdownDocumentPath {
         }
     }
 
-    return @(
-        $setCandidates |
-            Where-Object {
-                -not $setKnownGoverned.Contains($_) -and
-                -not $setExempt.Contains($_)
-            } |
-            Sort-Object -CaseSensitive
+    $setSortedCandidates = [System.Collections.Generic.SortedSet[string]]::new(
+        [System.StringComparer]::Ordinal
     )
+    foreach ($strCandidatePath in $setCandidates) {
+        if (-not $setKnownGoverned.Contains($strCandidatePath) -and
+            -not $setExempt.Contains($strCandidatePath)) {
+            [void]($setSortedCandidates.Add($strCandidatePath))
+        }
+    }
+    foreach ($strCandidatePath in $setSortedCandidates) {
+        Write-Output $strCandidatePath
+    }
+}
+
+function Get-GovernedInstructionContentDictionary {
+    # .SYNOPSIS
+    # Creates the ordinal path cache for governed instruction content.
+    #
+    # .DESCRIPTION
+    # Keeps repository-relative document paths distinct by exact spelling.
+    # A null input has no cache entry; an empty document remains a present
+    # entry with an empty string value.
+    #
+    # .PARAMETER AgentsContent
+    # The AGENTS.md content. Null means no cache entry for that path.
+    #
+    # .PARAMETER ClaudeContent
+    # The CLAUDE.md content. Null means no cache entry for that path.
+    #
+    # .PARAMETER DocsInstructionsContent
+    # The documentation-instruction content. Null means no cache entry for that path.
+    #
+    # .EXAMPLE
+    # Get-GovernedInstructionContentDictionary @hashtableArguments
+    #
+    # # Returns an ordinal dictionary seeded with the three core instruction paths.
+    #
+    # .EXAMPLE
+    # $dictionaryContent = Get-GovernedInstructionContentDictionary @hashtableArguments
+    # $dictionaryContent.Add('docs/reader-skill-rating-scale.md', $strRatingScaleContent)
+    #
+    # # Adds another exact repository-relative path without folding its case.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [Collections.Generic.Dictionary[string, string]] Exact-path content values.
+    # A missing key means no content; a present empty string means empty content.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261223.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([Collections.Generic.Dictionary[string, string]])]
+    param(
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object] $AgentsContent,
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object] $ClaudeContent,
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object] $DocsInstructionsContent
+    )
+
+    if (($null -ne $AgentsContent -and $AgentsContent -isnot [string]) -or
+        ($null -ne $ClaudeContent -and $ClaudeContent -isnot [string]) -or
+        ($null -ne $DocsInstructionsContent -and $DocsInstructionsContent -isnot [string])) {
+        throw [IO.InvalidDataException]::new(
+            'Governed instruction content must be a string or null.')
+    }
+    $dictionaryContent = [Collections.Generic.Dictionary[string, string]]::new(
+        [StringComparer]::Ordinal)
+    if ($null -ne $AgentsContent) {
+        $dictionaryContent.Add('AGENTS.md', $AgentsContent)
+    }
+    if ($null -ne $ClaudeContent) {
+        $dictionaryContent.Add('CLAUDE.md', $ClaudeContent)
+    }
+    if ($null -ne $DocsInstructionsContent) {
+        $dictionaryContent.Add('.github/instructions/docs.instructions.md', $DocsInstructionsContent)
+    }
+    return $dictionaryContent
+}
+
+function Add-GovernedInstructionContentIfPresent {
+    # .SYNOPSIS
+    # Adds a present governed document to the exact-path content cache.
+    #
+    # .DESCRIPTION
+    # Skips null content so a missing baseline document remains absent from the cache.
+    # Adds an empty string because a present zero-byte document is distinct from a
+    # missing document. A duplicate path propagates the dictionary add error and
+    # leaves its existing value unchanged.
+    #
+    # .PARAMETER ContentCache
+    # The ordinal exact-path content dictionary to update.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The exact repository-relative document path.
+    #
+    # .PARAMETER Content
+    # The document text, or null when the baseline document is absent.
+    #
+    # .EXAMPLE
+    # Add-GovernedInstructionContentIfPresent `
+    #     -ContentCache $dictionaryContent `
+    #     -RepositoryRelativePath 'docs/deleted-baseline.md' `
+    #     -Content $null
+    #
+    # # Leaves the missing baseline path absent from the cache.
+    #
+    # .EXAMPLE
+    # Add-GovernedInstructionContentIfPresent `
+    #     -ContentCache $dictionaryContent `
+    #     -RepositoryRelativePath 'docs/empty.md' `
+    #     -Content ''
+    #
+    # # Stores the empty document as a present cache entry.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract may change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261223.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [Collections.Generic.Dictionary[string, string]] $ContentCache,
+
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRelativePath,
+
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        [AllowEmptyString()]
+        [object] $Content
+    )
+
+    if ($null -ne $Content -and $Content -isnot [string]) {
+        throw [IO.InvalidDataException]::new(
+            'Governed instruction content must be a string or null.')
+    }
+    if ($null -ne $Content) {
+        $ContentCache.Add($RepositoryRelativePath, [string]$Content)
+    }
+}
+
+function Add-DiscoveredGovernedDocumentContent {
+    # .SYNOPSIS
+    # Loads one governed document into the production ordinal content cache.
+    #
+    # .DESCRIPTION
+    # Reads a bounded worktree or exact Git document according to the caller's
+    # existing path limits. Adds present content, including empty text, to the
+    # caller's ordinal cache at its exact path. A historical-only entry skips
+    # the content read and stays absent after exact path validation. Invalid
+    # path resolution still throws. An existing key stays unchanged and skips
+    # both path resolution and the read. A required worktree or revision
+    # read throws if it fails, including when the input is missing.
+    #
+    # .PARAMETER ContentCache
+    # The existing ordinal dictionary for the candidate document inventory.
+    #
+    # .PARAMETER RepositoryRootPath
+    # The absolute root of the repository that supplies the input.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The exact governed path selected by the document inventory.
+    #
+    # .PARAMETER MaximumBytes
+    # The byte limit chosen by the caller for this exact path.
+    #
+    # .PARAMETER Revision
+    # The Git revision. An empty value selects the worktree.
+    #
+    # .PARAMETER PublishedBaselineOnly
+    # Keeps a document absent if it exists only in the historical baseline.
+    #
+    # .PARAMETER RequireStagedInputMatch
+    # Requires the worktree read to match staged content.
+    #
+    # .PARAMETER StagedEntry
+    # The optional exact staged path/mode/object map from the parent validator.
+    # A null map preserves the standalone helper's ordinary index behavior.
+    #
+    # .EXAMPLE
+    # Add-DiscoveredGovernedDocumentContent @hashtableDocumentRead
+    #
+    # # Loads a discovered Markdown document into the same cache as other documents.
+    #
+    # .EXAMPLE
+    # Add-DiscoveredGovernedDocumentContent @hashtableDocumentRead -PublishedBaselineOnly
+    #
+    # # Given an uncached path present only in the baseline, leaves the key
+    # # absent and writes no output.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # None. A successful read of a new path adds its text to ContentCache,
+    # including empty text. Existing keys and historical-only entries leave
+    # the cache unchanged. A failed path resolution or required read throws.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.1.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [Collections.Generic.Dictionary[string, string]] $ContentCache,
+
+        [Parameter(Mandatory)][string] $RepositoryRootPath,
+        [Parameter(Mandatory)][string] $RepositoryRelativePath,
+        [Parameter(Mandatory)][ValidateRange(1, 2147483646)][int] $MaximumBytes,
+        [Parameter()][AllowEmptyString()][string] $Revision = '',
+        [Parameter()][switch] $PublishedBaselineOnly,
+        [Parameter()][switch] $RequireStagedInputMatch,
+        [Parameter()][AllowNull()][AllowEmptyCollection()]
+        [Collections.Generic.SortedDictionary[string, pscustomobject]] $StagedEntry
+    )
+
+    if ($ContentCache.ContainsKey($RepositoryRelativePath)) {
+        return
+    }
+    $strDocumentPath = Get-WindowsSafeRepositoryPath `
+        -RepositoryRootPath $RepositoryRootPath -RepositoryRelativePath $RepositoryRelativePath
+    $strDocumentContent = if ($PublishedBaselineOnly) {
+        $null
+    } elseif ([string]::IsNullOrEmpty($Revision)) {
+        $hashtableReadArguments = @{
+            Path = $strDocumentPath
+            RepositoryRootPath = $RepositoryRootPath
+            RepositoryRelativePath = $RepositoryRelativePath
+            DisplayName = $RepositoryRelativePath
+            MaximumBytes = $MaximumBytes
+            RequireIndexContentMatch = $RequireStagedInputMatch
+            StagedEntry = $StagedEntry
+        }
+        $arrDocumentBytes = Read-RepositoryInputData @hashtableReadArguments
+        ConvertFrom-StrictUtf8Data -Bytes $arrDocumentBytes -DisplayName $RepositoryRelativePath
+    } else {
+        Read-GitRevisionText -RepositoryRootPath $RepositoryRootPath -Revision $Revision `
+            -RepositoryRelativePath $RepositoryRelativePath -MaximumBytes $MaximumBytes -RequireRegularFile
+    }
+    Add-GovernedInstructionContentIfPresent `
+        -ContentCache $ContentCache -RepositoryRelativePath $RepositoryRelativePath -Content $strDocumentContent
+}
+
+
+function Get-DiscoveredGovernedMarkdownInputLimit {
+    # .SYNOPSIS
+    # Gets the exact bounded input size for a discovered Markdown path.
+    #
+    # .DESCRIPTION
+    # Grants the rating-scale capacity only to its exact ordinal repository path.
+    # Other discovered Markdown keeps the ordinary instruction-document bound.
+    #
+    # .PARAMETER RepositoryRelativePath
+    # The exact repository-relative path selected for bounded metadata checks.
+    #
+    # .PARAMETER DefaultMaximumBytes
+    # The ordinary byte limit for discovered Markdown documents.
+    #
+    # .PARAMETER RatingScaleMaximumBytes
+    # The byte limit for the exact reader-rating-scale path.
+    #
+    # .EXAMPLE
+    # $hashtableArguments = @{
+    #     RepositoryRelativePath = 'docs/reader-skill-rating-scale.md'
+    #     DefaultMaximumBytes = 131072
+    #     RatingScaleMaximumBytes = 196608
+    # }
+    # Get-DiscoveredGovernedMarkdownInputLimit @hashtableArguments
+    #
+    # # Returns 196608 because the path matches the rating-scale path exactly.
+    #
+    # .EXAMPLE
+    # $hashtableArguments.RepositoryRelativePath = 'docs/reader-skill-Rating-scale.md'
+    # Get-DiscoveredGovernedMarkdownInputLimit @hashtableArguments
+    #
+    # # Returns 131072 because a case variant uses the ordinary limit.
+    #
+    # .INPUTS
+    # None. No pipeline input.
+    #
+    # .OUTPUTS
+    # [int] The maximum UTF-8 input size in bytes.
+    #
+    # .NOTES
+    # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
+    # Positional parameters are disabled; internal callers use named arguments.
+    # Version: 1.0.20261231.0
+    [CmdletBinding(PositionalBinding = $false)]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string] $RepositoryRelativePath,
+
+        [Parameter(Mandatory)]
+        [ValidateRange(1, 2147483646)]
+        [int] $DefaultMaximumBytes,
+
+        [Parameter(Mandatory)]
+        [ValidateRange(1, 2147483646)]
+        [int] $RatingScaleMaximumBytes
+    )
+
+    if ([string]::Equals(
+            $RepositoryRelativePath,
+            'docs/reader-skill-rating-scale.md',
+            [StringComparison]::Ordinal)) {
+        return $RatingScaleMaximumBytes
+    }
+    return $DefaultMaximumBytes
 }
 
 function Test-DocumentMetadataHeaderIntent {
@@ -7085,34 +12869,47 @@ function Test-DocumentMetadataHeaderIntent {
     # Detects intentional optional metadata without accepting its structure.
     #
     # .DESCRIPTION
-    # Uses parsed document-level header blocks, excluding leading front matter,
-    # quoted or fenced examples and later ordinary sections. Peer H2 Metadata
-    # sections select validation even when misplaced. Incomplete fields
-    # still select the strict metadata validator. Generated paths are excluded
-    # by the caller, not inferred from their copied source contents.
+    # Normally uses parsed document-level header blocks. Excludes closed
+    # leading front matter, quoted or fenced examples, and later ordinary
+    # sections. Peer H2 Metadata sections and recognized incomplete fields
+    # still select strict validation. An unclosed leading front-matter
+    # delimiter uses the published line-anchored fallback on raw text.
+    # A positive fallback selects strict validation, which reports the
+    # delimiter error. The caller excludes generated paths first.
     #
     # .PARAMETER Content
     # The bounded document text supplied by the existing safe input reader.
     #
     # .PARAMETER ReuseSlot
-    # Optional private slot passed only to structural parsing.
+    # A private document slot passed to structural parsing. The parser may
+    # retain, replace or clear its snapshot and update its shared retention
+    # count. An identical successful parse may reuse a valid retained snapshot
+    # as a defensive copy. Changed or failed parses can release the old entry.
+    # Metadata checks run anew.
     #
     # .EXAMPLE
-    # Test-DocumentMetadataHeaderIntent -Content $strDocument
+    # Test-DocumentMetadataHeaderIntent -Content "# Reader`n`n## Metadata"
     #
-    # # Reports recognizable header intent, not valid metadata.
+    # # Returns $true because the Metadata heading selects validation.
+    #
+    # .EXAMPLE
+    # Test-DocumentMetadataHeaderIntent -Content "# Reader`n`nGetting started."
+    #
+    # # Returns $false because the document contains no metadata markers.
     #
     # .INPUTS
     # None. This function does not accept pipeline input.
     #
     # .OUTPUTS
-    # [bool] True when the document header contains metadata markers.
+    # [bool] $true when recognized metadata markers select strict validation,
+    # including supported misplaced or incomplete markers. $false when no
+    # recognized markers select validation. The result does not attest validity.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 1.2.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([bool])]
     param(
@@ -7120,21 +12917,25 @@ function Test-DocumentMetadataHeaderIntent {
         [Parameter()][AllowNull()][object] $ReuseSlot
     )
 
+    $objMarkerOptions = [Text.RegularExpressions.RegexOptions]::IgnoreCase -bor
+        [Text.RegularExpressions.RegexOptions]::CultureInvariant
     $arrLines = [regex]::Split($Content, '\r\n|\r|\n')
     $arrParserLines = [string[]]$arrLines.Clone()
     $intBodyStart = 0
-    if ($arrLines[0] -ceq '---') {
+    if ([string]::Equals($arrLines[0], '---', [StringComparison]::Ordinal)) {
         $intFrontMatterEnd = -1
         for ($intLine = 1; $intLine -lt $arrLines.Count; $intLine++) {
-            if ($arrLines[$intLine] -ceq '---') {
+            if ([string]::Equals($arrLines[$intLine], '---', [StringComparison]::Ordinal)) {
                 $intFrontMatterEnd = $intLine
                 break
             }
         }
-        # A marked header behind an unclosed delimiter must not disappear as
-        # successful optional coverage. The strict parser reports that error.
         if ($intFrontMatterEnd -lt 0) {
-            return $Content -imatch '(?m)^(?:#+\s+Metadata|[-+*]\s+\*\*(?:Status|Owner|Last Updated|Scope)|\*\*Version:)'
+            # Keep the published selection on the original text. Strict metadata
+            # validation, when selected, diagnoses the unclosed delimiter.
+            return [regex]::IsMatch($Content,
+                '(?m)^(?:#+\s+Metadata|[-+*]\s+\*\*(?:Status|Owner|Last Updated|Scope)|\*\*Version:)',
+                $objMarkerOptions)
         }
         for ($intLine = 0; $intLine -le $intFrontMatterEnd; $intLine++) {
             $arrParserLines[$intLine] = ''
@@ -7147,12 +12948,26 @@ function Test-DocumentMetadataHeaderIntent {
     # A later peer Metadata section is misplaced intent, not an ordinary
     # subsection example. Leave deeper headings to the existing header window.
     foreach ($objBlock in $arrBlocks) {
-        if ($objBlock.Type -ceq 'heading_open' -and $objBlock.Tag -ceq 'h2' -and
-            $objBlock.Text -imatch '^Metadata\s*:?$') { return $true }
+        if ([string]::Equals(
+                $objBlock.Type, 'heading_open',
+                [StringComparison]::Ordinal
+            ) -and [string]::Equals(
+                $objBlock.Tag, 'h2',
+                [StringComparison]::Ordinal
+            ) -and
+            [regex]::IsMatch($objBlock.Text, '^Metadata\s*:?$', $objMarkerOptions)) {
+            return $true
+        }
     }
     $intHeaderStart = $intBodyStart
     foreach ($objBlock in $arrBlocks) {
-        if ($objBlock.Type -ceq 'heading_open' -and $objBlock.Tag -ceq 'h1' -and
+        if ([string]::Equals(
+                $objBlock.Type, 'heading_open',
+                [StringComparison]::Ordinal
+            ) -and [string]::Equals(
+                $objBlock.Tag, 'h1',
+                [StringComparison]::Ordinal
+            ) -and
             ($objBlock.Start - $intBodyStart) -lt 30) {
             $intHeaderStart = $objBlock.End
             break
@@ -7163,18 +12978,31 @@ function Test-DocumentMetadataHeaderIntent {
     $intPrefixEnd = $intHeaderStart
     foreach ($objBlock in $arrBlocks) {
         if ($objBlock.Start -ge $intBodyStart -and $objBlock.Start -lt $intHeaderStart -and
-            $objBlock.Type -ceq 'heading_open') {
-            if ($objBlock.Tag -cne 'h1' -and $objBlock.Text -imatch '^Metadata\s*:?$') { return $true }
+            [string]::Equals($objBlock.Type, 'heading_open', [StringComparison]::Ordinal)) {
+            if (-not [string]::Equals(
+                    $objBlock.Tag, 'h1',
+                    [StringComparison]::Ordinal
+                ) -and [regex]::IsMatch($objBlock.Text, '^Metadata\s*:?$', $objMarkerOptions)) {
+                return $true
+            }
             $intPrefixEnd = $objBlock.Start
             break
         }
     }
     $intHeaderEnd = $arrLines.Count
     foreach ($objBlock in $arrBlocks) {
-        if ($objBlock.Start -lt $intHeaderStart -or $objBlock.Type -cne 'heading_open') {
+        if ($objBlock.Start -lt $intHeaderStart -or -not [string]::Equals(
+                $objBlock.Type, 'heading_open',
+                [StringComparison]::Ordinal
+            )) {
             continue
         }
-        if ($objBlock.Tag -cne 'h1' -and $objBlock.Text -imatch '^Metadata\s*:?$') { return $true }
+        if (-not [string]::Equals(
+                $objBlock.Tag, 'h1',
+                [StringComparison]::Ordinal
+            ) -and [regex]::IsMatch($objBlock.Text, '^Metadata\s*:?$', $objMarkerOptions)) {
+            return $true
+        }
         $intHeaderEnd = $objBlock.Start
         break
     }
@@ -7182,19 +13010,25 @@ function Test-DocumentMetadataHeaderIntent {
         $boolInHeader = ($objBlock.Start -ge $intHeaderStart -and $objBlock.Start -lt $intHeaderEnd) -or
             ($objBlock.Start -ge $intBodyStart -and $objBlock.Start -lt $intPrefixEnd)
         if ($boolInHeader -and
-            $objBlock.Type -ceq 'paragraph_open' -and $objBlock.Text -imatch '^Version\s*:') {
+            [string]::Equals(
+                $objBlock.Type, 'paragraph_open',
+                [StringComparison]::Ordinal
+            ) -and [regex]::IsMatch($objBlock.Text, '^Version\s*:', $objMarkerOptions)) {
             return $true
         }
     }
     foreach ($objItem in $objParseContext.TopLevelListItems) {
         $boolInHeader = ($objItem.Start -ge $intHeaderStart -and $objItem.Start -lt $intHeaderEnd) -or
             ($objItem.Start -ge $intBodyStart -and $objItem.Start -lt $intPrefixEnd)
-        if (-not $boolInHeader) { continue }
+        if (-not $boolInHeader) {
+            continue
+        }
         # Status/date labels are distinctive. Generic Owner/Scope prose alone
         # is not an opt-in; explicitly emphasized reserved fields are markers.
-        if ($objItem.Text -imatch '^(?:Status|Last\s+Updated)\s*(?::|$)' -or
-            $arrLines[$objItem.Start] -imatch
-                '^\s*[-+*]\s+\*\*(?:Status|Owner|Last\s+Updated|Scope)\s*(?::|\*\*)') {
+        if ([regex]::IsMatch($objItem.Text, '^(?:Status|Last\s+Updated)\s*(?::|$)', $objMarkerOptions) -or
+            [regex]::IsMatch($arrLines[$objItem.Start],
+                '^\s*[-+*]\s+\*\*(?:Status|Owner|Last\s+Updated|Scope)\s*(?::|\*\*)',
+                $objMarkerOptions)) {
             return $true
         }
     }
@@ -7220,24 +13054,49 @@ function Get-DocumentMetadataContext {
     # Indicates whether the document header must contain Version metadata.
     #
     # .PARAMETER ReuseSlot
-    # Optional private slot; metadata policy is always evaluated anew.
+    # A private document slot passed to structural parsing. The parser may
+    # retain, replace or clear its snapshot and update its shared retention
+    # count. An identical successful parse may reuse a valid retained snapshot
+    # as a defensive copy. Changed or failed parses can release the old entry.
+    # Metadata checks run anew.
     #
     # .EXAMPLE
-    # Get-DocumentMetadataContext @hashtableArguments
+    # $objContext = Get-DocumentMetadataContext -Content $strValidDocument
+    # if ($null -eq $objContext.Failure) {
+    #     $objContext.Status
+    # }
     #
-    # # Runs with validated named arguments.
+    # # Returns the validated Status from a document with required metadata.
+    #
+    # .EXAMPLE
+    # $objContext = Get-DocumentMetadataContext -Content '# Missing metadata' `
+    #     -RequiresVersion $false
+    # $objContext.Failure
+    #
+    # # Returns a placement diagnostic because the document has no metadata list.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Management.Automation.PSCustomObject] One validated context object described in the function description.
+    # [pscustomobject] One success or validation-failure result. Check Failure
+    # before accessing fields that are present only on success.
+    # On success, Failure is null. Status and UpdatedDate are strings; the date
+    # text uses yyyy-MM-dd. Major, Minor, VersionDate (yyyyMMdd), and Revision
+    # are strings when a Version is present, or null when it is absent.
+    # VersionLineIndex, UpdatedLineIndex, MetadataListStart, and StatusLineIndex
+    # are zero-based integer line positions. VersionLineIndex is -1 when Version is absent.
+    # MetadataListEnd is a zero-based exclusive boundary. It can equal the line count.
+    # MarkdownParseContext is the validated parser result object.
+    # On validation failure, Failure is a diagnostic string, and VersionDate,
+    # UpdatedDate, and Revision are null. No other fields are present.
+    # Parser or runtime errors can throw instead of returning either result.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.8.20261006.0
+    # Version: 1.8.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -7253,10 +13112,10 @@ function Get-DocumentMetadataContext {
     $arrLines = [regex]::Split($Content, '\r\n|\r|\n')
     $arrParserLines = [string[]]$arrLines.Clone()
     $intBodyStart = 0
-    if ($arrLines.Count -gt 0 -and $arrLines[0] -ceq '---') {
+    if ($arrLines.Count -gt 0 -and [string]::Equals($arrLines[0], '---', [StringComparison]::Ordinal)) {
         $intFrontMatterEnd = -1
         for ($intLine = 1; $intLine -lt $arrLines.Count; $intLine++) {
-            if ($arrLines[$intLine] -ceq '---') {
+            if ([string]::Equals($arrLines[$intLine], '---', [StringComparison]::Ordinal)) {
                 $intFrontMatterEnd = $intLine
                 break
             }
@@ -7285,9 +13144,21 @@ function Get-DocumentMetadataContext {
     $listH2Indices = [Collections.Generic.List[int]]::new()
     for ($intIndex = 0; $intIndex -lt $arrTopLevelBlocks.Count; $intIndex++) {
         $objBlock = $arrTopLevelBlocks[$intIndex]
-        if ($objBlock.Type -ceq 'heading_open' -and $objBlock.Tag -ceq 'h1') {
+        if ([string]::Equals(
+                $objBlock.Type, 'heading_open',
+                [StringComparison]::Ordinal
+            ) -and [string]::Equals(
+                $objBlock.Tag, 'h1',
+                [StringComparison]::Ordinal
+            )) {
             $listH1Indices.Add($intIndex)
-        } elseif ($objBlock.Type -ceq 'heading_open' -and $objBlock.Tag -ceq 'h2') {
+        } elseif ([string]::Equals(
+                $objBlock.Type, 'heading_open',
+                [StringComparison]::Ordinal
+            ) -and [string]::Equals(
+                $objBlock.Tag, 'h2',
+                [StringComparison]::Ordinal
+            )) {
             $listH2Indices.Add($intIndex)
         }
     }
@@ -7310,9 +13181,9 @@ function Get-DocumentMetadataContext {
     if ($intH1Index -ge 0) {
         $intMetadataIndex = $intH1Index + 1
     } elseif ($arrTopLevelBlocks.Count -gt 0 -and
-        $arrTopLevelBlocks[0].Type -ceq 'html_block') {
+        [string]::Equals($arrTopLevelBlocks[0].Type, 'html_block', [StringComparison]::Ordinal)) {
         $objLeadingBlock = $arrTopLevelBlocks[0]
-        $strLeadingBlock = ($arrLines[$objLeadingBlock.Start..($objLeadingBlock.End - 1)] -join "`n").Trim()
+        $strLeadingBlock = ($arrLines[$objLeadingBlock.Start .. ($objLeadingBlock.End - 1)] -join "`n").Trim()
         if ($strLeadingBlock -cmatch '^<!-- markdownlint-disable(?: [A-Za-z0-9_-]+)* -->$') {
             $intMetadataIndex = 1
         }
@@ -7325,11 +13196,11 @@ function Get-DocumentMetadataContext {
     }
     foreach ($objHeaderBlock in $arrTopLevelBlocks) {
         if ($objHeaderBlock.Start -lt $intVersionRegionStart -or
-            $objHeaderBlock.Type -cne 'heading_open') {
+            -not [string]::Equals($objHeaderBlock.Type, 'heading_open', [StringComparison]::Ordinal)) {
             continue
         }
-        if ($intH1Index -ge 0 -and $objHeaderBlock.Tag -ceq 'h2' -and
-            $objHeaderBlock.Text -ceq 'Metadata') {
+        if ($intH1Index -ge 0 -and [string]::Equals($objHeaderBlock.Tag, 'h2', [StringComparison]::Ordinal) -and
+            [string]::Equals($objHeaderBlock.Text, 'Metadata', [StringComparison]::Ordinal)) {
             continue
         }
         $intHeaderRegionEnd = $objHeaderBlock.Start
@@ -7343,7 +13214,7 @@ function Get-DocumentMetadataContext {
         $objBlock = $arrTopLevelBlocks[$intIndex]
         if ($objBlock.Start -ge $intVersionRegionStart -and
             $objBlock.Start -lt $intHeaderRegionEnd -and
-            $objBlock.Type -ceq 'paragraph_open' -and
+            [string]::Equals($objBlock.Type, 'paragraph_open', [StringComparison]::Ordinal) -and
             $objBlock.Text -is [string] -and
             [regex]::IsMatch($objBlock.Text, '^Version\s*:',
                 ([Text.RegularExpressions.RegexOptions]::IgnoreCase -bor
@@ -7374,7 +13245,9 @@ function Get-DocumentMetadataContext {
     $strMetadataPlacementFailure = 'must place one document-level metadata list immediately after ' +
         'the early H1 and optional Version, or at body start after an optional leading markdownlint-disable directive; ' +
         'an optional Metadata section must be the first H2 immediately after the early H1 and optional Version.'
-    $arrMetadataHeadings = @($listH2Indices | Where-Object { $arrTopLevelBlocks[$_].Text -ceq 'Metadata' })
+    $arrMetadataHeadings = @($listH2Indices | Where-Object {
+        [string]::Equals($arrTopLevelBlocks[$_].Text, 'Metadata', [StringComparison]::Ordinal)
+    })
     if ($arrMetadataHeadings.Count -gt 0) {
         if ($intH1Index -lt 0 -or $arrMetadataHeadings.Count -ne 1 -or
             $listH2Indices[0] -ne $intMetadataIndex -or $arrMetadataHeadings[0] -ne $intMetadataIndex) {
@@ -7388,7 +13261,10 @@ function Get-DocumentMetadataContext {
         $intMetadataIndex++
     }
     if ($intMetadataIndex -ge $arrTopLevelBlocks.Count -or
-        $arrTopLevelBlocks[$intMetadataIndex].Type -cne 'bullet_list_open') {
+        -not [string]::Equals(
+            $arrTopLevelBlocks[$intMetadataIndex].Type, 'bullet_list_open',
+            [StringComparison]::Ordinal
+        )) {
         return [pscustomobject]@{
             Failure = $strMetadataPlacementFailure
             VersionDate = $null
@@ -7420,7 +13296,9 @@ function Get-DocumentMetadataContext {
     $hashtableFieldLineIndices = @{}
     foreach ($objField in $arrRequiredFields) {
         $strFieldLabelPattern = '^' +
-            (($objField.Name.Split(' ') | ForEach-Object { [regex]::Escape($_) }) -join '\s+') + '\s*:'
+            (($objField.Name.Split(' ') | ForEach-Object {
+                [regex]::Escape($_)
+            }) -join '\s+') + '\s*:'
         $arrFieldRecords = @(
             $arrTopLevelListItems |
                 Where-Object {
@@ -7515,7 +13393,8 @@ function Get-PublishedEndpointMetadataFailure {
     #
     # .DESCRIPTION
     # Validates structure, dates, version order, rendered changes, and the
-    # optional expected UTC date for current and parent content.
+    # optional expected UTC date for current and parent content. Null parent
+    # content means absence; an existing empty parent is invalid.
     #
     # .PARAMETER Name
     # The document name for diagnostics.
@@ -7527,7 +13406,9 @@ function Get-PublishedEndpointMetadataFailure {
     # The parent content, or null for creation.
     #
     # .PARAMETER ExpectedUtcDate
-    # The optional authenticated yyyy-MM-dd date.
+    # The authenticated yyyy-MM-dd date, when available. If the check is
+    # required after a rendered change, an omitted, empty, or invalid date
+    # produces a validation diagnostic.
     #
     # .PARAMETER IsNewDocumentTransition
     # True when null parent content means document creation.
@@ -7536,28 +13417,42 @@ function Get-PublishedEndpointMetadataFailure {
     # True to require the expected date after rendered changes.
     #
     # .PARAMETER CurrentParseReuse
-    # Borrowed private structural slot for current content.
+    # Optional private structural slot for current content. Parsing may retain,
+    # replace or clear the snapshot and update the shared retention count.
+    # An identical successful parse may reuse a valid retained snapshot as a
+    # defensive copy. Changed or failed parses can release that entry.
+    # Metadata checks run anew.
     #
     # .PARAMETER ParentParseReuse
-    # Borrowed private structural slot for prior content.
+    # Optional private structural slot for prior content. Parsing may retain,
+    # replace or clear the snapshot and update the shared retention count.
+    # An identical successful parse may reuse a valid retained snapshot as a
+    # defensive copy. Changed or failed parses can release that entry.
+    # Metadata checks run anew.
     #
     # .EXAMPLE
-    # $arrFailure = @(Get-PublishedEndpointMetadataFailure `
-    #     -Name 'AGENTS.md' -CurrentContent $strCurrent `
-    #     -ParentContent $strParent -ExpectedUtcDate '2026-08-27' `
-    #     -IsNewDocumentTransition $false)
+    # Get-PublishedEndpointMetadataFailure -Name 'fixture.md' -CurrentContent $strValidDocument `
+    #     -ParentContent $null -IsNewDocumentTransition $true -RequireExpectedUtcDateForRenderedChange $false
+    # # Use valid current metadata with revision 0. This creation case writes no output.
+    #
+    # .EXAMPLE
+    # Get-PublishedEndpointMetadataFailure -Name 'fixture.md' -CurrentContent $strValidDocument `
+    #     -ParentContent '' -IsNewDocumentTransition $false
+    # # Given valid current metadata, writes this string:
+    # # fixture.md parent content must not be empty when a published baseline entry exists.
     #
     # .INPUTS
     # None.
     #
     # .OUTPUTS
-    # [string] Zero or more failure diagnostics.
+    # [string] Zero or more diagnostics about structure, dates, or version transitions.
+    # Writes no output on success. Parser or runtime errors can throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.1.20261006.0
+    # Version: 2.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -7569,7 +13464,8 @@ function Get-PublishedEndpointMetadataFailure {
 
         [Parameter()]
         [AllowNull()]
-        [string] $ParentContent,
+        [AllowEmptyString()]
+        [object] $ParentContent,
 
         [Parameter()]
         [AllowEmptyString()]
@@ -7620,12 +13516,12 @@ function Get-PublishedEndpointMetadataFailure {
         return
     }
 
-    if ([string]::IsNullOrEmpty($ParentContent)) {
+    if ($null -eq $ParentContent) {
         if (-not $IsNewDocumentTransition) {
             return
         }
         if ($RequireExpectedUtcDateForRenderedChange) {
-            if ([string]::IsNullOrEmpty($ExpectedUtcDate) -or
+            if ($ExpectedUtcDate -cnotmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z' -or
                 -not (Test-MetadataCalendarDatePair `
                     -VersionDate $ExpectedUtcDate.Replace('-', '') `
                     -UpdatedDate $ExpectedUtcDate)) {
@@ -7643,6 +13539,15 @@ function Get-PublishedEndpointMetadataFailure {
                 "$Name Version revision must be exactly 0 when no published baseline exists."
             )
         }
+        return
+    }
+
+    if ($ParentContent -isnot [string]) {
+        Write-Output "$Name parent content must be text when a published baseline entry exists."
+        return
+    }
+    if ($ParentContent.Length -eq 0) {
+        Write-Output "$Name parent content must not be empty when a published baseline entry exists."
         return
     }
 
@@ -7698,7 +13603,11 @@ function Get-PublishedEndpointMetadataFailure {
         -Content $CurrentContent -MetadataContext $objCurrentMetadata
     $strParentComparison = ConvertTo-MetadataComparisonText `
         -Content $ParentContent -MetadataContext $objParentMetadata
-    $boolRenderedContentChanged = $strCurrentComparison -cne $strParentComparison
+    $boolRenderedContentChanged = -not [string]::Equals(
+        $strCurrentComparison,
+        $strParentComparison,
+        [StringComparison]::Ordinal
+    )
     if ($intVersionDateComparison -lt 0) {
         Write-Output (
             "$Name Version date must not move backward from $strParentVersionDate to " +
@@ -7752,7 +13661,8 @@ function Get-PublishedEndpointMetadataFailure {
     }
 
     if ($RequireExpectedUtcDateForRenderedChange) {
-        if (-not (Test-MetadataCalendarDatePair `
+        if ($ExpectedUtcDate -cnotmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z' -or
+            -not (Test-MetadataCalendarDatePair `
                 -VersionDate $ExpectedUtcDate.Replace('-', '') `
                 -UpdatedDate $ExpectedUtcDate)) {
             Write-Output "The expected UTC date for $Name is unavailable or invalid."
@@ -7842,21 +13752,45 @@ function Get-GitHubPluginEnablementContext {
     # The trusted input text to parse or transform.
     #
     # .EXAMPLE
-    # Get-GitHubPluginEnablementContext @hashtableArguments
+    # $strConfig = @(
+    #     'project_doc_max_bytes = 65536'
+    #     '[plugins."github@openai-curated"]'
+    #     'enabled = true'
+    # ) -join [char]10
+    # $objContext = Get-GitHubPluginEnablementContext -Content $strConfig
+    # $objContext | Select-Object TableMatchCount, EnablementMatchCount, EnabledValue
     #
-    # # Runs with validated named arguments.
+    # # Returns one table match and one assignment match with the token true.
+    #
+    # .EXAMPLE
+    # Get-GitHubPluginEnablementContext -Content 'project_doc_max_bytes = 65536'
+    #
+    # # Returns zero matches, an empty token, index -1 and length 0.
+    #
+    # .EXAMPLE
+    # $strConfig = @(
+    #     'project_doc_max_bytes = 65536'
+    #     '[plugins."github@openai-curated"]'
+    # ) -join [char]10
+    # Get-GitHubPluginEnablementContext -Content $strConfig
+    #
+    # # Returns one table match, zero assignment matches, an empty token, index -1 and length 0.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.Management.Automation.PSCustomObject] One validated context object described in the function description.
+    # [pscustomobject] One context when parsing completes. TableMatchCount and
+    # EnablementMatchCount ([int]) are each 0 or 1 for the required table and assignment.
+    # EnabledValue ([string]) is the exact token, or an empty string without a match.
+    # EnabledValueIndex and EnabledValueLength ([int]) locate the token in UTF-16
+    # code units, or are -1 and 0 when absent. A parser operation can throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261230.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
     param(
@@ -7908,21 +13842,38 @@ function ConvertTo-DisabledGitHubPluginMutation {
     # The trusted input text to parse or transform.
     #
     # .EXAMPLE
-    # ConvertTo-DisabledGitHubPluginMutation @hashtableArguments
+    # $strConfig = @(
+    #     'project_doc_max_bytes = 65536'
+    #     '[plugins."github@openai-curated"]'
+    #     'enabled = true'
+    # ) -join [char]10
+    # $strMutation = ConvertTo-DisabledGitHubPluginMutation -Content $strConfig
+    # $strMutation -split [char]10 | Select-Object -Last 1
     #
-    # # Runs with validated named arguments.
+    # # Displays enabled = false. The original text and active settings stay unchanged.
+    #
+    # .EXAMPLE
+    # $strConfig = @(
+    #     'project_doc_max_bytes = 65536'
+    #     '[plugins."github@openai-curated"]'
+    #     'enabled = false'
+    # ) -join [char]10
+    # ConvertTo-DisabledGitHubPluginMutation -Content $strConfig
+    #
+    # # Throws because there is no enabled true value to mutate.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] The configuration text with the GitHub plugin disabled.
+    # [string] The input text with exactly the matched true token replaced by
+    # false. Throws if there is no unique true match or the text does not change.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 1.0.20261231.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -7933,7 +13884,7 @@ function ConvertTo-DisabledGitHubPluginMutation {
     $objContext = Get-GitHubPluginEnablementContext -Content $Content
     if ($objContext.TableMatchCount -ne 1 -or
         $objContext.EnablementMatchCount -ne 1 -or
-        $objContext.EnabledValue -cne 'true' -or
+        -not [string]::Equals($objContext.EnabledValue, 'true', [StringComparison]::Ordinal) -or
         $objContext.EnabledValueIndex -lt 0 -or
         $objContext.EnabledValueLength -ne 4) {
         throw 'Could not locate one enabled GitHub plugin value for the disabled mutation.'
@@ -7946,7 +13897,7 @@ function ConvertTo-DisabledGitHubPluginMutation {
         $objContext.EnabledValueIndex,
         'false'
     )
-    if ($strMutation -ceq $Content) {
+    if ([string]::Equals($strMutation, $Content, [StringComparison]::Ordinal)) {
         throw 'The disabled GitHub plugin mutation did not change the configuration.'
     }
 
@@ -7970,10 +13921,12 @@ function Get-AgentInstructionFailure {
     # The Codex configuration content to validate.
     #
     # .PARAMETER ParentAgentsContent
-    # The optional parent AGENTS.md content used by the fixture.
+    # The optional parent AGENTS.md content used by the fixture. Null means no
+    # parent; empty text is invalid when a published parent exists.
     #
     # .PARAMETER ParentClaudeContent
-    # The optional parent CLAUDE.md content used by the fixture.
+    # The optional parent CLAUDE.md content used by the fixture. Null means no
+    # parent; empty text is invalid when a published parent exists.
     #
     # .PARAMETER AgentsExpectedUtcDate
     # The expected AGENTS.md metadata date in UTC.
@@ -7984,19 +13937,25 @@ function Get-AgentInstructionFailure {
     # .EXAMPLE
     # Get-AgentInstructionFailure @hashtableArguments
     #
-    # # Runs with validated named arguments.
+    # # Supply valid agent instructions and configuration. Success writes no output.
+    #
+    # .EXAMPLE
+    # $hashtableArguments['ParentAgentsContent'] = 7
+    # Get-AgentInstructionFailure @hashtableArguments
+    # # With otherwise valid inputs, writes 'Published parent instruction content must be text or null.'
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # [System.String] Zero or more validated values or diagnostics described in the function description.
+    # [string] Zero or more agent instruction or configuration diagnostics.
+    # Writes no output on success. Parser or runtime errors can throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 2.0.20261228.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([string])]
     param(
@@ -8011,11 +13970,13 @@ function Get-AgentInstructionFailure {
 
         [Parameter()]
         [AllowNull()]
-        [string] $ParentAgentsContent,
+        [AllowEmptyString()]
+        [object] $ParentAgentsContent,
 
         [Parameter()]
         [AllowNull()]
-        [string] $ParentClaudeContent,
+        [AllowEmptyString()]
+        [object] $ParentClaudeContent,
 
         [Parameter()]
         [AllowEmptyString()]
@@ -8036,6 +13997,12 @@ function Get-AgentInstructionFailure {
         Write-Output 'project_doc_max_bytes must be the first semantic TOML statement.'
     }
 
+    if (($null -ne $ParentAgentsContent -and $ParentAgentsContent -isnot [string]) -or
+        ($null -ne $ParentClaudeContent -and $ParentClaudeContent -isnot [string])) {
+        Write-Output 'Published parent instruction content must be text or null.'
+        return
+    }
+
     if (-not $objTomlParseContext.PluginHeaderIsSecondStatement) {
         Write-Output (
             'The github@openai-curated plugin table must be the second semantic TOML statement.'
@@ -8050,7 +14017,7 @@ function Get-AgentInstructionFailure {
 
     $intConfiguredMaximumBytes = [int64]0
     if (-not $objTomlParseContext.CapacityPresent -or
-        $objTomlParseContext.CapacityType -cne 'int') {
+        -not [string]::Equals($objTomlParseContext.CapacityType, 'int', [StringComparison]::Ordinal)) {
         Write-Output 'project_doc_max_bytes must be an integer.'
     } elseif (-not $objTomlParseContext.CapacityFitsInt64) {
         Write-Output 'project_doc_max_bytes must fit in a signed 64-bit integer.'
@@ -8062,12 +14029,12 @@ function Get-AgentInstructionFailure {
     }
 
     if (-not $objTomlParseContext.PluginTablePresent -or
-        $objTomlParseContext.PluginTableType -cne 'dict') {
+        -not [string]::Equals($objTomlParseContext.PluginTableType, 'dict', [StringComparison]::Ordinal)) {
         Write-Output (
             'The project configuration must declare [plugins."github@openai-curated"] exactly once.'
         )
     } elseif (-not $objTomlParseContext.PluginEnabledPresent -or
-        $objTomlParseContext.PluginEnabledType -cne 'bool' -or
+        -not [string]::Equals($objTomlParseContext.PluginEnabledType, 'bool', [StringComparison]::Ordinal) -or
         -not $objTomlParseContext.PluginEnabledValue) {
         Write-Output (
             'The github@openai-curated plugin table must declare enabled = true exactly once.'
@@ -8075,10 +14042,10 @@ function Get-AgentInstructionFailure {
     }
 
     if (-not $objTomlParseContext.FeatureTablePresent -or
-        $objTomlParseContext.FeatureTableType -cne 'dict') {
+        -not [string]::Equals($objTomlParseContext.FeatureTableType, 'dict', [StringComparison]::Ordinal)) {
         Write-Output 'The project configuration must declare [features] exactly once.'
     } elseif (-not $objTomlParseContext.MultiAgentPresent -or
-        $objTomlParseContext.MultiAgentType -cne 'bool' -or
+        -not [string]::Equals($objTomlParseContext.MultiAgentType, 'bool', [StringComparison]::Ordinal) -or
         -not $objTomlParseContext.MultiAgentValue) {
         Write-Output 'The [features] table must declare multi_agent = true exactly once.'
     }
@@ -8152,7 +14119,9 @@ function Get-AgentInstructionFailure {
     foreach ($objDocument in $arrDocuments) {
         $intDeferringWorkHeadingCount = @(
             $objDocument.LevelTwoHeadings |
-                Where-Object Text -CEQ 'Deferring Work'
+                Where-Object {
+                    [string]::Equals($_.Text, 'Deferring Work', [StringComparison]::Ordinal)
+                }
         ).Count
         if ($intDeferringWorkHeadingCount -ne 1) {
             Write-Output (
@@ -8190,7 +14159,9 @@ function Get-AgentInstructionFailure {
             $intLiteralCount = if ($arrOwners.Count -eq 1) {
                 @(
                     $arrOwners[0].Code |
-                        Where-Object { $_ -ceq $strLiteral.Trim([char]96) }
+                        Where-Object {
+                            [string]::Equals($_, $strLiteral.Trim([char]96), [StringComparison]::Ordinal)
+                        }
                 ).Count
             } else {
                 0
@@ -8296,7 +14267,9 @@ function Get-AgentInstructionFailure {
     foreach ($strHeading in $arrAgentsLevelTwoHeadings) {
         $intHeadingCount = @(
             $objAgentsMarkdownContext.LevelTwoHeadings |
-                Where-Object Text -CEQ $strHeading
+                Where-Object {
+                    [string]::Equals($_.Text, $strHeading, [StringComparison]::Ordinal)
+                }
         ).Count
         if ($intHeadingCount -ne 1) {
             Write-Output "AGENTS.md must contain one exact level-two heading: $strHeading"
@@ -8306,7 +14279,9 @@ function Get-AgentInstructionFailure {
         $objAgentsMarkdownContext.ProseBlocks.Code
     )
     foreach ($strLiteral in $script:arrAgentsTechnicalCodeSpans) {
-        if (@($arrAgentsVisibleCodeSpans | Where-Object { $_ -ceq $strLiteral }).Count -eq 0) {
+        if (@($arrAgentsVisibleCodeSpans | Where-Object {
+            [string]::Equals($_, $strLiteral, [StringComparison]::Ordinal)
+        }).Count -eq 0) {
             Write-Output "AGENTS.md is missing required Codex marker: $strLiteral"
         }
     }
@@ -8340,7 +14315,9 @@ function Get-AgentInstructionFailure {
         $objClaudeMarkdownContext.ProseBlocks.Code
     )
     foreach ($strLiteral in $script:arrClaudeTechnicalCodeSpans) {
-        if (@($arrClaudeVisibleCodeSpans | Where-Object { $_ -ceq $strLiteral }).Count -eq 0) {
+        if (@($arrClaudeVisibleCodeSpans | Where-Object {
+            [string]::Equals($_, $strLiteral, [StringComparison]::Ordinal)
+        }).Count -eq 0) {
             Write-Output "CLAUDE.md is missing required Claude marker: $strLiteral"
         }
     }
@@ -8355,7 +14332,9 @@ function Get-AgentInstructionFailure {
     }
     foreach ($objSafetyLimitContract in $script:arrSafetyLimitContracts) {
         $objSafetyDocument = $arrDocuments |
-            Where-Object { $_.Name -ceq $objSafetyLimitContract.DocumentName }
+            Where-Object {
+                $_.Name -ceq $objSafetyLimitContract.DocumentName
+            }
         $strStructuralLimitPattern = '(?m)^' +
             [regex]::Escape($objSafetyLimitContract.StructuralLiteral)
         $strProseLimitPattern = '(?m)^' +
@@ -8393,7 +14372,9 @@ function Assert-Failure {
     # Confirms that an agent-instruction mutation fails closed.
     #
     # .DESCRIPTION
-    # Applies one mutated agent-instruction fixture and confirms that validation returns the exact expected failure.
+    # Confirms that a mutated fixture reports the expected diagnostic.
+    # The default uses a case-insensitive literal substring. ExactDiagnostic
+    # requires ordinal equality with the complete diagnostic.
     #
     # .PARAMETER Name
     # The fixture or document name to use in diagnostics.
@@ -8408,13 +14389,18 @@ function Assert-Failure {
     # The Codex configuration content to validate.
     #
     # .PARAMETER Failure
-    # The exact diagnostic that the fixture must produce.
+    # The expected literal fragment, or the complete string with ExactDiagnostic.
+    #
+    # .PARAMETER ExactDiagnostic
+    # Requires an exact ordinal match against the full diagnostic string.
     #
     # .PARAMETER ParentAgentsContent
-    # The optional parent AGENTS.md content used by the fixture.
+    # The optional parent AGENTS.md content used by the fixture. Null means no
+    # parent; empty text is invalid when a published parent exists.
     #
     # .PARAMETER ParentClaudeContent
-    # The optional parent CLAUDE.md content used by the fixture.
+    # The optional parent CLAUDE.md content used by the fixture. Null means no
+    # parent; empty text is invalid when a published parent exists.
     #
     # .PARAMETER AgentsExpectedUtcDate
     # The expected AGENTS.md metadata date in UTC.
@@ -8424,20 +14410,25 @@ function Assert-Failure {
     #
     # .EXAMPLE
     # Assert-Failure @hashtableArguments
+    # # Use fixture content with invalid TOML and a Failure value of 'valid TOML'.
+    # # Writes no success output when a diagnostic contains the fragment.
     #
-    # # Runs with validated named arguments.
+    # .EXAMPLE
+    # Assert-Failure @hashtableArguments -ExactDiagnostic
+    # # Set Failure to 'The project configuration must contain valid TOML.' for that same fixture.
+    # # Writes no success output when the complete diagnostic matches exactly. Otherwise throws.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # None.
+    # None. Throws when validation reports no failure or no diagnostic matches.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 2.0.20261228.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param(
@@ -8455,13 +14446,17 @@ function Assert-Failure {
         [Parameter(Mandatory)]
         [string] $Failure,
 
-        [Parameter()]
-        [AllowNull()]
-        [string] $ParentAgentsContent,
+        [Parameter()][switch] $ExactDiagnostic,
 
         [Parameter()]
         [AllowNull()]
-        [string] $ParentClaudeContent,
+        [AllowEmptyString()]
+        [object] $ParentAgentsContent,
+
+        [Parameter()]
+        [AllowNull()]
+        [AllowEmptyString()]
+        [object] $ParentClaudeContent,
 
         [Parameter()]
         [AllowEmptyString()]
@@ -8488,7 +14483,12 @@ function Assert-Failure {
     if ($arrFailures.Count -eq 0) {
         throw "Mutation for '$Failure' did not fail closed."
     }
-    if (-not ($arrFailures -match [regex]::Escape($Failure))) {
+    $boolExpectedFailure = if ($ExactDiagnostic) {
+        Test-OrdinalStringArrayMembership -Value $arrFailures -Candidate $Failure
+    } else {
+        @($arrFailures -match [regex]::Escape($Failure)).Count -gt 0
+    }
+    if (-not $boolExpectedFailure) {
         throw "Mutation for '$Failure' failed for the wrong reason. Failures: $($arrFailures -join '; ')"
     }
 }
@@ -8513,10 +14513,12 @@ function Assert-FixtureAccepted {
     # The Codex configuration content to validate.
     #
     # .PARAMETER ParentAgentsContent
-    # The optional parent AGENTS.md content used by the fixture.
+    # The optional parent AGENTS.md content used by the fixture. Null means no
+    # parent; empty text is invalid when a published parent exists.
     #
     # .PARAMETER ParentClaudeContent
-    # The optional parent CLAUDE.md content used by the fixture.
+    # The optional parent CLAUDE.md content used by the fixture. Null means no
+    # parent; empty text is invalid when a published parent exists.
     #
     # .PARAMETER AgentsExpectedUtcDate
     # The expected AGENTS.md metadata date in UTC.
@@ -8525,21 +14527,28 @@ function Assert-FixtureAccepted {
     # The expected CLAUDE.md metadata date in UTC.
     #
     # .EXAMPLE
-    # Assert-FixtureAccepted @hashtableArguments
+    # Assert-FixtureAccepted -AgentsContent $strNewDayReset `
+    #     -ParentAgentsContent $strPreviousDateParent -AgentsExpectedUtcDate '2024-03-01'
     #
-    # # Runs with validated named arguments.
+    # # With prepared content expected to pass validation, returns no output.
+    # # The helper throws if validation reports a failure for that content.
+    #
+    # .EXAMPLE
+    # Assert-FixtureAccepted -ParentAgentsContent $strAgentsContent
+    # # With the admitted AGENTS.md content as both endpoints, the unchanged
+    # # metadata passes and returns no pipeline output.
     #
     # .INPUTS
     # None. No pipeline input.
     #
     # .OUTPUTS
-    # None.
+    # None. Fixture validation failures throw.
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
     # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled; internal callers use named arguments.
-    # Version: 1.0.20261005.0
+    # Version: 2.0.20261230.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([void])]
     param(
@@ -8556,11 +14565,13 @@ function Assert-FixtureAccepted {
 
         [Parameter()]
         [AllowNull()]
-        [string] $ParentAgentsContent,
+        [AllowEmptyString()]
+        [object] $ParentAgentsContent,
 
         [Parameter()]
         [AllowNull()]
-        [string] $ParentClaudeContent,
+        [AllowEmptyString()]
+        [object] $ParentClaudeContent,
 
         [Parameter()]
         [AllowEmptyString()]
@@ -8596,12 +14607,18 @@ function Assert-FixtureAccepted {
 $strWorkflowsDirectoryPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PSScriptRoot)
 $strGitHubDirectoryPath = [IO.Path]::GetDirectoryName($strWorkflowsDirectoryPath)
 $strRepositoryRootPath = [IO.Path]::GetDirectoryName($strGitHubDirectoryPath)
-$strAgentsPath = Join-Path -Path $strRepositoryRootPath -ChildPath 'AGENTS.md'
-$strClaudePath = Join-Path -Path $strRepositoryRootPath -ChildPath 'CLAUDE.md'
-$strCodexConfigPath = Join-Path -Path $strRepositoryRootPath -ChildPath '.codex/config.toml'
-$strDocsInstructionsPath = Join-Path `
-    -Path $strRepositoryRootPath `
-    -ChildPath '.github/instructions/docs.instructions.md'
+$strAgentsPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath 'AGENTS.md'
+$strClaudePath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath 'CLAUDE.md'
+$strCodexConfigPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath '.codex/config.toml'
+$strDocsInstructionsPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath '.github/instructions/docs.instructions.md'
 $arrGovernedInstructionDocuments = @(
     [pscustomobject]@{
         Path = 'AGENTS.md'
@@ -8658,14 +14675,16 @@ $arrGovernedMetadataDocuments += @(
         }
     }
 )
+$boolInputRevisionBound = $PSBoundParameters.ContainsKey('InputRevision')
+$boolPublishedBaselineBound = $PSBoundParameters.ContainsKey('PublishedBaselineRevision')
+$boolRevisionArgumentBound = $boolInputRevisionBound -or $boolPublishedBaselineBound
 if ($RequireStagedInputMatch -and ($MetadataClassificationOnly -or $FinalizeMetadataNow -or
-        $ProposedPolicy -or -not [string]::IsNullOrEmpty($InputRevision) -or
-        -not [string]::IsNullOrEmpty($PublishedBaselineRevision))) {
+        $ProposedPolicy -or $boolRevisionArgumentBound)) {
     throw 'Staged-input matching cannot be combined with revision validation or endpoint modes.'
 }
 $strValidatedInputRevision = $InputRevision
 $strEffectivePublishedBaselineRevision = $PublishedBaselineRevision
-$PublishedFinalRevision = $InputRevision
+$strPublishedFinalRevision = $InputRevision
 $boolPublishedEndpointsRequested = -not [string]::IsNullOrEmpty($PublishedBaselineRevision)
 if ($ProposedPolicy -and ($SelfTest -or $MetadataClassificationOnly -or $FinalizeMetadataNow -or
         -not $boolPublishedEndpointsRequested -or [string]::IsNullOrEmpty($InputRevision) -or
@@ -8683,21 +14702,42 @@ if ($FinalizeMetadataNow -and ($SelfTest -or $MetadataClassificationOnly -or
 if ($boolPublishedEndpointsRequested -and [string]::IsNullOrEmpty($InputRevision)) {
     throw 'An exact published baseline requires an exact input commit.'
 }
+$boolLocalPullRequestBaseHasOtherMode = $MetadataClassificationOnly -or $FinalizeMetadataNow -or
+    $ProposedPolicy -or $boolRevisionArgumentBound
+if ($SelfTest -and $boolLocalPullRequestBaseHasOtherMode) {
+    throw 'SelfTest cannot be combined with revision validation or endpoint modes.'
+}
+if ($boolInputRevisionBound -and [string]::IsNullOrEmpty($InputRevision)) {
+    throw 'InputRevision requires a nonempty full lowercase commit hash when supplied.'
+}
+if ($boolPublishedBaselineBound -and [string]::IsNullOrEmpty($PublishedBaselineRevision)) {
+    throw 'PublishedBaselineRevision requires a nonempty full lowercase commit hash when supplied.'
+}
+$strCheckedOutRevision = Resolve-GitCommitRevision `
+    -RepositoryRootPath $strRepositoryRootPath -Revision 'HEAD'
+$strVerifiedLocalBranch = ''
+$hashtableLocalPullRequestBaseEnvironmentArguments = @{
+    RepositoryRootPath = $strRepositoryRootPath
+    SelfTest = [bool]$SelfTest
+    HasOtherMode = $boolLocalPullRequestBaseHasOtherMode
+    CheckedOutRevision = $strCheckedOutRevision
+    ReferenceToCheckedOutBranch = [ref]$strVerifiedLocalBranch
+}
+$strLocalPullRequestBaseRevision =
+    Get-LocalPullRequestBaseRevisionFromEnvironment @hashtableLocalPullRequestBaseEnvironmentArguments
 foreach ($strRevision in @($InputRevision, $PublishedBaselineRevision)) {
-    if ([string]::IsNullOrEmpty($strRevision)) { continue }
-    if ($strRevision -cnotmatch '^[0-9a-f]{40}$') {
+    if ([string]::IsNullOrEmpty($strRevision)) {
+        continue
+    }
+    if ($strRevision -cnotmatch '\A[0-9a-f]{40}\z') {
         throw 'Instruction validation requires a full lowercase commit hash.'
     }
-    $strResolvedRevision = [string] (& git -C $strRepositoryRootPath rev-parse --verify "$strRevision`^{commit}")
-    if ($LASTEXITCODE -ne 0 -or $strResolvedRevision.Trim() -cne $strRevision) {
+    $strResolvedRevision = Resolve-GitCommitRevision `
+        -RepositoryRootPath $strRepositoryRootPath -Revision $strRevision
+    if ($strResolvedRevision -cne $strRevision) {
         throw "The instruction input commit is unavailable: $strRevision"
     }
 }
-$strCheckedOutRevision = [string] (& git -C $strRepositoryRootPath rev-parse --verify 'HEAD^{commit}')
-if ($LASTEXITCODE -ne 0 -or $strCheckedOutRevision.Trim() -cnotmatch '^[0-9a-f]{40}$') {
-    throw 'The checked-out instruction policy revision is unavailable.'
-}
-$strCheckedOutRevision = $strCheckedOutRevision.Trim()
 if ($ProposedPolicy) {
     if ($strCheckedOutRevision -cne $InputRevision) {
         throw 'The proposed instruction checker must be checked out at the exact candidate head.'
@@ -8708,27 +14748,101 @@ if ($ProposedPolicy) {
     throw 'The trusted instruction checker must be checked out at the accepted baseline.'
 }
 
-$setStagedInputPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$strMainValidatorRelativePath = '.github/workflows/Test-AgentInstructions.ps1'
+$strExtractedSelfTestPath = '.github/workflows/Test-AgentInstructions.SelfTest.ps1'
+$arrAdmittedSelfTestBytes = $null
+$boolExactStagedSelfTest = $RequireStagedInputMatch -and $SelfTest
+$dictionaryAdmittedStagedEntry = $null
+$setStagedInputPath = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$setStagedSetupPath = $setStagedInputPath
+$dictionaryStagedValidatorDigest = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
 if ($RequireStagedInputMatch) {
-    foreach ($strStagedPath in @(Read-GitStagedInputPath -RepositoryRootPath $strRepositoryRootPath `
-            -MaximumBytes $intGitPathListMaximumBytes)) {
-        [void]$setStagedInputPaths.Add($strStagedPath)
-    }
-    foreach ($strExecutableInputPath in @('.github/workflows/Test-AgentInstructions.ps1',
-            '.github/workflows/Test-AgentInstructions.SelfTest.ps1')) {
-        if ($setStagedInputPaths.Contains($strExecutableInputPath)) {
-            $null = Read-RepositoryInputData -Path (Join-Path $strRepositoryRootPath $strExecutableInputPath) `
-                -RepositoryRootPath $strRepositoryRootPath -RepositoryRelativePath $strExecutableInputPath `
-                -DisplayName $strExecutableInputPath -MaximumBytes $intGitPathListMaximumBytes `
-                -RequireIndexContentMatch
+    $dictionaryAdmittedStagedEntry = Get-StagedCandidateEntryMap -RepositoryRootPath $strRepositoryRootPath `
+        -MaximumPathBytes $intGitPathListMaximumBytes
+    $dictionaryCheckoutEntry = Get-StagedCandidateEntryMap -RepositoryRootPath $strRepositoryRootPath `
+        -MaximumPathBytes $intGitPathListMaximumBytes -Revision $strCheckedOutRevision
+    foreach ($objCandidateEntry in $dictionaryAdmittedStagedEntry.GetEnumerator()) {
+        $objCheckoutEntry = $null
+        if (-not $dictionaryCheckoutEntry.TryGetValue($objCandidateEntry.Key, [ref]$objCheckoutEntry)) {
+            [void]$setStagedInputPath.Add($objCandidateEntry.Key)
+            continue
+        }
+        $objIndexValue = $objCandidateEntry.Value
+        # Git's A/C/M/R filter excludes deletions and changes between file types.
+        # Within the regular-file type, staged executable-mode changes are M.
+        $boolSameEntryType = $objIndexValue.Mode -ceq $objCheckoutEntry.Mode -or
+            ($objIndexValue.Mode.StartsWith('100', [StringComparison]::Ordinal) -and
+                $objCheckoutEntry.Mode.StartsWith('100', [StringComparison]::Ordinal))
+        if ($boolSameEntryType -and ($objIndexValue.Mode -cne $objCheckoutEntry.Mode -or
+                $objIndexValue.ObjectId -cne $objCheckoutEntry.ObjectId)) {
+            [void]$setStagedInputPath.Add($objCandidateEntry.Key)
         }
     }
+    # Required setup bytes must match even when a previously nonregular
+    # checkout entry becomes a regular staged file. Other paths keep ACMR selection.
+    $setStagedSetupPath = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $arrStagedSetupPath = @((Get-AgentSetupInputSpec -ErrorAction Stop).Path) +
+        @($strMainValidatorRelativePath, $strExtractedSelfTestPath, '.codex/config.toml')
+    foreach ($strStagedSetupPath in $arrStagedSetupPath) {
+        if ($setStagedInputPath.Contains($strStagedSetupPath)) {
+            [void]$setStagedSetupPath.Add($strStagedSetupPath)
+            continue
+        }
+        $objSetupCandidateEntry = $null
+        $objSetupCheckoutEntry = $null
+        if ($dictionaryAdmittedStagedEntry.TryGetValue($strStagedSetupPath, [ref]$objSetupCandidateEntry) -and
+            $objSetupCandidateEntry.Mode -ceq '100644' -and
+            $dictionaryCheckoutEntry.TryGetValue($strStagedSetupPath, [ref]$objSetupCheckoutEntry) -and
+            -not $objSetupCheckoutEntry.Mode.StartsWith('100', [StringComparison]::Ordinal)) {
+            [void]$setStagedSetupPath.Add($strStagedSetupPath)
+        }
+    }
+    $objValidatorDigest = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($strExecutableInputPath in @($strMainValidatorRelativePath, $strExtractedSelfTestPath)) {
+            $boolSelectedExecutable = $setStagedSetupPath.Contains($strExecutableInputPath)
+            if (-not ($boolSelectedExecutable -or $boolExactStagedSelfTest)) {
+                continue
+            }
+            $strExecutableInputFullPath = Get-WindowsSafeRepositoryPath `
+                -RepositoryRootPath $strRepositoryRootPath -RepositoryRelativePath $strExecutableInputPath
+            $arrAdmittedValidator = Read-RepositoryInputData -Path $strExecutableInputFullPath `
+                -RepositoryRootPath $strRepositoryRootPath -RepositoryRelativePath $strExecutableInputPath `
+                -DisplayName $strExecutableInputPath -MaximumBytes $intGitPathListMaximumBytes `
+                -RequireIndexContentMatch -StagedEntry $dictionaryAdmittedStagedEntry
+            if ([string]::Equals($strExecutableInputPath, $strExtractedSelfTestPath, [StringComparison]::Ordinal)) {
+                $arrAdmittedSelfTestBytes = $arrAdmittedValidator
+            } else {
+                $objExecutingValidatorExtent = $MyInvocation.MyCommand.ScriptBlock.Ast.Extent
+                $strAdmittedValidator = ConvertFrom-StrictUtf8Data -Bytes $arrAdmittedValidator `
+                    -DisplayName 'Admitted staged main validator'
+                if (-not [string]::Equals($objExecutingValidatorExtent.File, $strExecutableInputFullPath,
+                        [StringComparison]::Ordinal) -or
+                    -not [string]::Equals($objExecutingValidatorExtent.Text, $strAdmittedValidator,
+                        [StringComparison]::Ordinal)) {
+                    throw 'The executing checker differs from the admitted staged main validator.'
+                }
+            }
+            if ($SelfTest) {
+                $dictionaryStagedValidatorDigest.Add($strExecutableInputPath,
+                    [BitConverter]::ToString($objValidatorDigest.ComputeHash($arrAdmittedValidator)).Replace('-', '').ToLowerInvariant())
+            }
+        }
+    } finally {
+        $objValidatorDigest.Dispose()
+    }
+    Assert-StagedCandidateEntryMap -RepositoryRootPath $strRepositoryRootPath `
+        -Expected $dictionaryAdmittedStagedEntry -MaximumPathBytes $intGitPathListMaximumBytes
 }
 
-$arrTrackedRepositoryPaths = @(Read-GitTrackedPath `
-        -RepositoryRootPath $strRepositoryRootPath `
-        -Revision $strValidatedInputRevision `
-        -MaximumBytes $intGitPathListMaximumBytes)
+$arrTrackedRepositoryPaths = if ($RequireStagedInputMatch) {
+    # Git path keys can share names with PowerShell dictionary members.
+    @($dictionaryAdmittedStagedEntry.psbase.Keys)
+} else {
+    @(Read-GitTrackedPath -RepositoryRootPath $strRepositoryRootPath `
+        -Revision $strValidatedInputRevision -MaximumBytes $intGitPathListMaximumBytes)
+}
+$arrTrackedRepositoryPaths = @($arrTrackedRepositoryPaths)
 
 # Apply the name-wide rule before classification-only can return. The complete
 # target inventory is independent of checkout state and metadata exemptions.
@@ -8739,8 +14853,9 @@ if ($arrCompiledPythonFailures.Count -gt 0) {
 
 # Classification is candidate data. Use only the existing bounded safe readers.
 $strDocumentClassificationRelativePath = '.github/document-metadata-classification.json'
-$strDocumentClassificationPath = Join-Path -Path $strRepositoryRootPath `
-    -ChildPath $strDocumentClassificationRelativePath
+$strDocumentClassificationPath = Get-WindowsSafeRepositoryPath `
+    -RepositoryRootPath $strRepositoryRootPath `
+    -RepositoryRelativePath $strDocumentClassificationRelativePath
 $strDocumentClassificationContent = if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
     ConvertFrom-StrictUtf8Data `
         -Bytes (Read-RepositoryInputData `
@@ -8749,7 +14864,7 @@ $strDocumentClassificationContent = if ([string]::IsNullOrEmpty($strValidatedInp
             -RepositoryRelativePath $strDocumentClassificationRelativePath `
             -DisplayName $strDocumentClassificationRelativePath `
             -MaximumBytes $intDocumentClassificationMaximumInputBytes `
-            -RequireIndexContentMatch:($RequireStagedInputMatch -and $setStagedInputPaths.Contains($strDocumentClassificationRelativePath))) `
+            -RequireIndexContentMatch:$RequireStagedInputMatch -StagedEntry $dictionaryAdmittedStagedEntry) `
         -DisplayName $strDocumentClassificationRelativePath
 } else {
     Read-GitRevisionText `
@@ -8767,25 +14882,28 @@ if ($null -ne $objDocumentClassificationContext.Failure) {
 }
 $strDocumentClassificationBaselineRevision = if ($boolPublishedEndpointsRequested) {
     $PublishedBaselineRevision
+} elseif (-not [string]::IsNullOrEmpty($strLocalPullRequestBaseRevision)) {
+    $strLocalPullRequestBaseRevision
 } elseif (-not [string]::IsNullOrEmpty($strValidatedInputRevision)) {
     $strValidatedInputRevision
-} else { $strCheckedOutRevision }
+} else {
+    $strCheckedOutRevision
+}
 $boolHasTrustedBaselineClassificationManifest = $false
 $arrTrustedBaselineClassificationExemptPaths = @()
 $arrTrustedBaselineClassificationGeneratedPaths = @()
 $arrTrustedBaselineClassificationAuthorizedExemptionPaths = @()
 if (-not [string]::IsNullOrEmpty($strDocumentClassificationBaselineRevision)) {
-    $arrBaselineClassificationTrackedPaths = @(Read-GitTrackedPath `
+    $strBaselineDocumentClassificationContent = Read-OptionalPublishedBaselineDocumentText `
         -RepositoryRootPath $strRepositoryRootPath `
         -Revision $strDocumentClassificationBaselineRevision `
-        -MaximumBytes $intGitPathListMaximumBytes)
-    if ($arrBaselineClassificationTrackedPaths -ccontains $strDocumentClassificationRelativePath) {
-        $strBaselineDocumentClassificationContent = Read-GitRevisionText `
-            -RepositoryRootPath $strRepositoryRootPath `
-            -Revision $strDocumentClassificationBaselineRevision `
-            -RepositoryRelativePath $strDocumentClassificationRelativePath `
-            -MaximumBytes $intDocumentClassificationMaximumInputBytes `
-            -RequireRegularFile
+        -RepositoryRelativePath $strDocumentClassificationRelativePath `
+        -CurrentMaximumBytes $intDocumentClassificationMaximumInputBytes
+    if ($null -ne $strBaselineDocumentClassificationContent) {
+        $arrBaselineClassificationTrackedPaths = @(Read-GitTrackedPath `
+                -RepositoryRootPath $strRepositoryRootPath `
+                -Revision $strDocumentClassificationBaselineRevision `
+                -MaximumBytes $intGitPathListMaximumBytes)
         $objBaselineDocumentClassificationContext = Get-DocumentMetadataClassificationContext `
             -Content $strBaselineDocumentClassificationContent `
             -TrackedPath $arrBaselineClassificationTrackedPaths
@@ -8805,17 +14923,23 @@ if (-not [string]::IsNullOrEmpty($strDocumentClassificationBaselineRevision)) {
 $strTrustedBaselineValidatorSha256 = ''
 if (-not $boolHasTrustedBaselineClassificationManifest -and
     -not [string]::IsNullOrEmpty($strDocumentClassificationBaselineRevision)) {
-    $strTrustedPriorValidator = Read-GitRevisionText `
-        -RepositoryRootPath $strRepositoryRootPath `
-        -Revision $strDocumentClassificationBaselineRevision `
-        -RepositoryRelativePath '.github/workflows/Test-AgentInstructions.ps1' `
-        -MaximumBytes 573440 -RequireRegularFile
+    $strValidatorRelativePath = '.github/workflows/Test-AgentInstructions.ps1'
+    $strBaselineValidatorId = Get-GitRegularFileBlobId -RepositoryRootPath $strRepositoryRootPath `
+        -Revision $strDocumentClassificationBaselineRevision -RepositoryRelativePath $strValidatorRelativePath
+    $strBaselineValidatorDisplayName = "$strDocumentClassificationBaselineRevision`:$strValidatorRelativePath"
+    $arrTrustedPriorValidatorBytes = Read-ExactGitBlobData -RepositoryRootPath $strRepositoryRootPath `
+        -BlobId $strBaselineValidatorId -MaximumBytes 573440 -DisplayName $strBaselineValidatorDisplayName `
+        -ReadFailureMessage "Could not read $strBaselineValidatorDisplayName from Git."
+    $null = ConvertFrom-StrictUtf8Data -Bytes $arrTrustedPriorValidatorBytes `
+        -DisplayName $strBaselineValidatorDisplayName
     $objPriorValidatorSha256 = [Security.Cryptography.SHA256]::Create()
     try {
         $strTrustedBaselineValidatorSha256 = ([BitConverter]::ToString(
-                $objPriorValidatorSha256.ComputeHash([Text.Encoding]::UTF8.GetBytes(
-                        $strTrustedPriorValidator)))).Replace('-', '').ToLowerInvariant()
-    } finally { $objPriorValidatorSha256.Dispose() }
+                $objPriorValidatorSha256.ComputeHash($arrTrustedPriorValidatorBytes)
+            )).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $objPriorValidatorSha256.Dispose()
+    }
 }
 
 $arrDocumentClassificationExpansionFailures = @(if ($boolHasTrustedBaselineClassificationManifest) {
@@ -8838,8 +14962,12 @@ if ($arrDocumentClassificationExpansionFailures.Count -gt 0) {
 }
 # Generated exemption affects metadata content only, not candidate Git type.
 foreach ($strGeneratedMetadataPath in $objDocumentClassificationContext.GeneratedPaths) {
-    $null = Get-GitRegularFileBlobId -RepositoryRootPath $strRepositoryRootPath `
-        -Revision $strValidatedInputRevision -RepositoryRelativePath $strGeneratedMetadataPath
+    $strGeneratedBlobId = Get-GitRegularFileBlobId -RepositoryRootPath $strRepositoryRootPath `
+        -Revision $strValidatedInputRevision -RepositoryRelativePath $strGeneratedMetadataPath `
+        -RequireStagedTreeMembership:$RequireStagedInputMatch -StagedEntry $dictionaryAdmittedStagedEntry
+    $null = Read-ExactGitBlobData -RepositoryRootPath $strRepositoryRootPath -BlobId $strGeneratedBlobId `
+        -MaximumBytes 16 -DisplayName $strGeneratedMetadataPath `
+        -ReadFailureMessage "Generated Git object unavailable: $strGeneratedMetadataPath" -TypeOnly
 }
 if ($MetadataClassificationOnly) {
     Write-Output ("Metadata classification data validated: B=$PublishedBaselineRevision H=$InputRevision. " +
@@ -8847,8 +14975,17 @@ if ($MetadataClassificationOnly) {
     return
 }
 
-$hashtableAgentSetupContent = Read-AgentSetupInputContent -RepositoryRootPath $strRepositoryRootPath `
-    -Revision $strValidatedInputRevision -StagedInputPaths $setStagedInputPaths
+Write-Verbose 'Checking repository setup inputs and the locked Markdown parser.'
+$hashtableAgentSetupReadArguments = @{
+    RepositoryRootPath = $strRepositoryRootPath
+    Revision = $strValidatedInputRevision
+    RequireStagedInputMatch = $RequireStagedInputMatch
+    StagedEntry = $dictionaryAdmittedStagedEntry
+}
+if (-not $boolExactStagedSelfTest) {
+    $hashtableAgentSetupReadArguments.StagedInputPath = $setStagedSetupPath
+}
+$hashtableAgentSetupContent = Read-AgentSetupInputContent @hashtableAgentSetupReadArguments
 
 $arrBootstrapFailures = @(Get-MarkdownParserBootstrapFailure `
         -RepositoryRootPath $strRepositoryRootPath)
@@ -8867,16 +15004,20 @@ if ($boolPublishedEndpointsRequested) {
             -Revision $strEffectivePublishedBaselineRevision `
             -MaximumBytes $intGitPathListMaximumBytes)
     }
-    $arrPublishedChangedPaths = @(Read-GitPublishedEndpointChangedPath `
-        -RepositoryRootPath $strRepositoryRootPath `
-        -BaselineRevision $PublishedBaselineRevision `
-        -FinalRevision $PublishedFinalRevision `
-        -MaximumBytes $intGitPathListMaximumBytes) | Sort-Object -Unique
+    $arrPublishedChangedPaths = @(
+        Read-GitPublishedEndpointChangedPath `
+            -RepositoryRootPath $strRepositoryRootPath `
+            -BaselineRevision $PublishedBaselineRevision `
+            -FinalRevision $strPublishedFinalRevision `
+            -MaximumBytes $intGitPathListMaximumBytes
+    )
 }
 $arrPublishedDecisionPaths = @(
     @($arrPublishedBaselinePaths + $arrTrackedRepositoryPaths +
         $arrPublishedChangedPaths) |
-        Where-Object { $_ -cmatch $script:strDecisionRecordDirectoryPathPattern }
+        Where-Object {
+            $_ -cmatch $script:strDecisionRecordDirectoryPathPattern
+        }
 )
 $arrPublishedGovernedInstructionPaths = @(
     @($arrPublishedBaselinePaths + $arrTrackedRepositoryPaths +
@@ -8886,29 +15027,35 @@ $arrPublishedGovernedInstructionPaths = @(
                 -RepositoryRelativePath ([string]$_)
         }
 )
-$arrDecisionRecordInventoryPaths = @(
+$arrDecisionRecordInventoryCandidates = @(
     @($arrTrackedRepositoryPaths + $arrPublishedDecisionPaths) |
-        Where-Object { $_ -cmatch $script:strDecisionRecordDirectoryPathPattern } |
-        Sort-Object -Unique
-)
-$arrGovernedMetadataDocuments += @(
-    $arrDecisionRecordInventoryPaths |
-        ForEach-Object {
-            [pscustomobject]@{
-                Path = $_
-                MaximumBytes = $intInstructionDocumentMaximumInputBytes
-                RequiresMetadata = $true
-                RequiresVersion = $false
-            }
+        Where-Object {
+            $_ -cmatch $script:strDecisionRecordDirectoryPathPattern
         }
 )
-$arrTrackedGovernedInstructionPaths = @(
+$arrDecisionRecordInventoryPaths = @(
+    Get-OrdinalUniqueString -Value $arrDecisionRecordInventoryCandidates
+)
+$arrDecisionRecordDocuments = @(
+    foreach ($strDecisionRecordPath in $arrDecisionRecordInventoryPaths) {
+        [pscustomobject]@{
+            Path = $strDecisionRecordPath
+            MaximumBytes = $intInstructionDocumentMaximumInputBytes
+            RequiresMetadata = $true
+            RequiresVersion = $false
+        }
+    }
+)
+$arrGovernedMetadataDocuments += $arrDecisionRecordDocuments
+$arrTrackedGovernedInstructionPathCandidates = @(
     @($arrTrackedRepositoryPaths + $arrPublishedGovernedInstructionPaths) |
         Where-Object {
             Test-GovernedInstructionInventoryPath `
                 -RepositoryRelativePath ([string] $_)
-        } |
-        Sort-Object -Unique
+        }
+)
+$arrTrackedGovernedInstructionPaths = @(
+    Get-OrdinalUniqueString -Value $arrTrackedGovernedInstructionPathCandidates
 )
 $arrGovernedInstructionInventoryFailures = @(
     Get-GovernedInstructionInventoryFailure `
@@ -8933,20 +15080,56 @@ $arrDiscoveredGovernedMarkdownPaths = @(
         -CandidatePath $arrTrackedRepositoryPaths `
         -KnownGovernedPath @($arrGovernedMetadataDocuments.Path) `
         -ExemptPath $objDocumentClassificationContext.ExemptPaths)
-foreach ($strDiscoveredGovernedMarkdownPath in $arrDiscoveredGovernedMarkdownPaths) {
-    $arrGovernedMetadataDocuments += [pscustomobject]@{
-        Path = $strDiscoveredGovernedMarkdownPath
-        MaximumBytes = $intInstructionDocumentMaximumInputBytes
-        RequiresMetadata = $true
-        RequiresVersion = $false
+$arrDiscoveredGovernedMetadataDocuments = @(
+    foreach ($strDiscoveredGovernedMarkdownPath in $arrDiscoveredGovernedMarkdownPaths) {
+        $hashtableDiscoveredMaximumArguments = @{
+            RepositoryRelativePath = $strDiscoveredGovernedMarkdownPath
+            DefaultMaximumBytes = $intInstructionDocumentMaximumInputBytes
+            RatingScaleMaximumBytes = $intReaderSkillRatingScaleMaximumInputBytes
+        }
+        $intDiscoveredGovernedMarkdownMaximumBytes = Get-DiscoveredGovernedMarkdownInputLimit `
+            @hashtableDiscoveredMaximumArguments
+        [pscustomobject]@{
+            Path = $strDiscoveredGovernedMarkdownPath
+            MaximumBytes = $intDiscoveredGovernedMarkdownMaximumBytes
+            RequiresMetadata = $true
+            RequiresVersion = $false
+        }
     }
-}
-foreach ($strOptionalMetadataPath in $objDocumentClassificationContext.Tier2Paths) {
-    $arrGovernedMetadataDocuments += [pscustomobject]@{
-        Path = $strOptionalMetadataPath
-        MaximumBytes = $intInstructionDocumentMaximumInputBytes
-        RequiresMetadata = $false
-        RequiresVersion = $false
+)
+$arrGovernedMetadataDocuments += $arrDiscoveredGovernedMetadataDocuments
+$arrOptionalMetadataDocuments = @(
+    foreach ($strOptionalMetadataPath in $objDocumentClassificationContext.Tier2Paths) {
+        [pscustomobject]@{
+            Path = $strOptionalMetadataPath
+            MaximumBytes = $intInstructionDocumentMaximumInputBytes
+            RequiresMetadata = $false
+            RequiresVersion = $false
+        }
+    }
+)
+$arrGovernedMetadataDocuments += $arrOptionalMetadataDocuments
+
+$setStagedDocumentInputPath = $setStagedInputPath
+if ($RequireStagedInputMatch -and -not [string]::IsNullOrEmpty($strLocalPullRequestBaseRevision)) {
+    # A task-branch commit can already contain a PR-relative document change.
+    # Its metadata text must still match the candidate used for the date check.
+    $setStagedDocumentInputPath = [Collections.Generic.HashSet[string]]::new(
+        $setStagedInputPath, [StringComparer]::Ordinal)
+    $dictionaryPullRequestBaseEntry = Get-StagedCandidateEntryMap -RepositoryRootPath $strRepositoryRootPath `
+        -MaximumPathBytes $intGitPathListMaximumBytes -Revision $strLocalPullRequestBaseRevision
+    foreach ($objDocumentSpecification in $arrGovernedMetadataDocuments) {
+        $strDocumentRelativePath = $objDocumentSpecification.Path
+        $objSelectedDocument = $null
+        if (-not $dictionaryAdmittedStagedEntry.TryGetValue($strDocumentRelativePath, [ref]$objSelectedDocument)) {
+            continue
+        }
+        $objParentDocument = $null
+        if (-not $dictionaryPullRequestBaseEntry.TryGetValue($strDocumentRelativePath, [ref]$objParentDocument) -or
+            $objSelectedDocument.Mode -cne $objParentDocument.Mode -or
+            $objSelectedDocument.ObjectId -cne $objParentDocument.ObjectId) {
+            [void]$setStagedDocumentInputPath.Add($strDocumentRelativePath)
+        }
     }
 }
 
@@ -8955,11 +15138,15 @@ if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
     $arrRequiredPaths += @(
         $arrGovernedMetadataDocuments |
             Where-Object {
-                $arrPublishedChangedPaths -cnotcontains $_.Path -or
-                $arrTrackedRepositoryPaths -ccontains $_.Path
+                -not (Test-OrdinalStringArrayMembership `
+                    -Value $arrPublishedChangedPaths -Candidate $_.Path) -or
+                (Test-OrdinalStringArrayMembership `
+                    -Value $arrTrackedRepositoryPaths -Candidate $_.Path)
             } |
             ForEach-Object {
-                Join-Path -Path $strRepositoryRootPath -ChildPath $_.Path
+                Get-WindowsSafeRepositoryPath `
+                    -RepositoryRootPath $strRepositoryRootPath `
+                    -RepositoryRelativePath $_.Path
             }
     )
     foreach ($strRequiredPath in $arrRequiredPaths) {
@@ -8977,7 +15164,7 @@ $strAgentsContent = if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
             -RepositoryRelativePath 'AGENTS.md' `
             -DisplayName 'AGENTS.md' `
             -MaximumBytes $intAgentsMaximumInputBytes `
-            -RequireIndexContentMatch:($RequireStagedInputMatch -and $setStagedInputPaths.Contains('AGENTS.md'))) `
+            -RequireIndexContentMatch:($boolExactStagedSelfTest -or $setStagedDocumentInputPath.Contains('AGENTS.md')) -StagedEntry $dictionaryAdmittedStagedEntry) `
         -DisplayName 'AGENTS.md'
 } else {
     Read-GitRevisionText `
@@ -8995,7 +15182,7 @@ $strClaudeContent = if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
             -RepositoryRelativePath 'CLAUDE.md' `
             -DisplayName 'CLAUDE.md' `
             -MaximumBytes $intClaudeMaximumInputBytes `
-            -RequireIndexContentMatch:($RequireStagedInputMatch -and $setStagedInputPaths.Contains('CLAUDE.md'))) `
+            -RequireIndexContentMatch:($boolExactStagedSelfTest -or $setStagedDocumentInputPath.Contains('CLAUDE.md')) -StagedEntry $dictionaryAdmittedStagedEntry) `
         -DisplayName 'CLAUDE.md'
 } else {
     Read-GitRevisionText `
@@ -9013,7 +15200,7 @@ $strCodexConfigContent = if ([string]::IsNullOrEmpty($strValidatedInputRevision)
             -RepositoryRelativePath '.codex/config.toml' `
             -DisplayName '.codex/config.toml' `
             -MaximumBytes $intCodexConfigMaximumInputBytes `
-            -RequireIndexContentMatch:($RequireStagedInputMatch -and $setStagedInputPaths.Contains('.codex/config.toml'))) `
+            -RequireIndexContentMatch:($boolExactStagedSelfTest -or $setStagedSetupPath.Contains('.codex/config.toml')) -StagedEntry $dictionaryAdmittedStagedEntry) `
         -DisplayName '.codex/config.toml'
 } else {
     Read-GitRevisionText `
@@ -9031,7 +15218,7 @@ $strDocsInstructionsContent = if ([string]::IsNullOrEmpty($strValidatedInputRevi
             -RepositoryRelativePath '.github/instructions/docs.instructions.md' `
             -DisplayName '.github/instructions/docs.instructions.md' `
             -MaximumBytes $intDocsInstructionsMaximumInputBytes `
-            -RequireIndexContentMatch:($RequireStagedInputMatch -and $setStagedInputPaths.Contains('.github/instructions/docs.instructions.md'))) `
+            -RequireIndexContentMatch:($boolExactStagedSelfTest -or $setStagedDocumentInputPath.Contains('.github/instructions/docs.instructions.md')) -StagedEntry $dictionaryAdmittedStagedEntry) `
         -DisplayName '.github/instructions/docs.instructions.md'
 } else {
     Read-GitRevisionText `
@@ -9041,68 +15228,59 @@ $strDocsInstructionsContent = if ([string]::IsNullOrEmpty($strValidatedInputRevi
         -MaximumBytes $intDocsInstructionsMaximumInputBytes `
         -RequireRegularFile
 }
-$hashtableGovernedInstructionContent = @{
-    'AGENTS.md' = $strAgentsContent
-    'CLAUDE.md' = $strClaudeContent
-    '.github/instructions/docs.instructions.md' = $strDocsInstructionsContent
+$hashtableGovernedInstructionContentArguments = @{
+    AgentsContent = $strAgentsContent
+    ClaudeContent = $strClaudeContent
+    DocsInstructionsContent = $strDocsInstructionsContent
 }
-foreach ($objDocumentSpec in $arrGovernedMetadataDocuments) {
-    if ($hashtableGovernedInstructionContent.ContainsKey($objDocumentSpec.Path)) {
+$dictionaryGovernedInstructionContent = Get-GovernedInstructionContentDictionary `
+    @hashtableGovernedInstructionContentArguments
+foreach ($objDocumentSpecification in $arrGovernedMetadataDocuments) {
+    if ($dictionaryGovernedInstructionContent.ContainsKey($objDocumentSpecification.Path)) {
         continue
     }
-    $strDocumentPath = Join-Path `
-        -Path $strRepositoryRootPath `
-        -ChildPath $objDocumentSpec.Path
     $boolPublishedBaselineOnlyDocument =
-        $arrPublishedBaselinePaths -ccontains $objDocumentSpec.Path -and
-        $arrTrackedRepositoryPaths -cnotcontains $objDocumentSpec.Path
-    $strDocumentContent = if ($boolPublishedBaselineOnlyDocument) {
-        $null
-    } elseif ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
-        ConvertFrom-StrictUtf8Data `
-            -Bytes (Read-RepositoryInputData `
-                -Path $strDocumentPath `
-                -RepositoryRootPath $strRepositoryRootPath `
-                -RepositoryRelativePath $objDocumentSpec.Path `
-                -DisplayName $objDocumentSpec.Path `
-                -MaximumBytes $objDocumentSpec.MaximumBytes `
-            -RequireIndexContentMatch:($RequireStagedInputMatch -and $setStagedInputPaths.Contains($objDocumentSpec.Path))) `
-            -DisplayName $objDocumentSpec.Path
-    } else {
-        Read-GitRevisionText `
-            -RepositoryRootPath $strRepositoryRootPath `
-            -Revision $strValidatedInputRevision `
-            -RepositoryRelativePath $objDocumentSpec.Path `
-            -MaximumBytes $objDocumentSpec.MaximumBytes `
-            -RequireRegularFile
+        (Test-OrdinalStringArrayMembership `
+            -Value $arrPublishedBaselinePaths -Candidate $objDocumentSpecification.Path) -and
+        -not (Test-OrdinalStringArrayMembership `
+            -Value $arrTrackedRepositoryPaths -Candidate $objDocumentSpecification.Path)
+    $hashtableDocumentRead = @{
+        ContentCache = $dictionaryGovernedInstructionContent
+        RepositoryRootPath = $strRepositoryRootPath
+        RepositoryRelativePath = $objDocumentSpecification.Path
+        MaximumBytes = $objDocumentSpecification.MaximumBytes
+        Revision = $strValidatedInputRevision
+        PublishedBaselineOnly = $boolPublishedBaselineOnlyDocument
+        RequireStagedInputMatch = $boolExactStagedSelfTest -or $setStagedDocumentInputPath.Contains($objDocumentSpecification.Path)
+        StagedEntry = $dictionaryAdmittedStagedEntry
     }
-    $hashtableGovernedInstructionContent[$objDocumentSpec.Path] = $strDocumentContent
+    Add-DiscoveredGovernedDocumentContent @hashtableDocumentRead
 }
 
+Write-Verbose 'Validating governed documents and their metadata.'
 $objDocumentParseBudget = [pscustomobject]@{ Retained = 0 }
-$listDocumentParseSlots = [Collections.Generic.List[object]]::new()
+$listDocumentParseSlots = [Collections.Generic.List[pscustomobject]]::new()
 $objDocumentParseFailure = $null
 try {
     $listGovernedDocumentContexts = [Collections.Generic.List[pscustomobject]]::new()
-    foreach ($objDocumentSpec in $arrGovernedMetadataDocuments) {
-        $objCurrentParseReuse = Get-MarkdownParseReuseSlot -Budget $objDocumentParseBudget
+    foreach ($objDocumentSpecification in $arrGovernedMetadataDocuments) {
+        $objCurrentParseReuse = Get-MarkdownParseReuseSlot -ErrorAction Stop -Budget $objDocumentParseBudget
         $listDocumentParseSlots.Add($objCurrentParseReuse)
-        $objParentParseReuse = Get-MarkdownParseReuseSlot -Budget $objDocumentParseBudget
+        $objParentParseReuse = Get-MarkdownParseReuseSlot -ErrorAction Stop -Budget $objDocumentParseBudget
         $listDocumentParseSlots.Add($objParentParseReuse)
         $objParentContext = if ($boolPublishedEndpointsRequested) {
             $strPublishedBaselineContent = $null
             $strMetadataBaselineRevision =
                 $strEffectivePublishedBaselineRevision
             if (-not [string]::IsNullOrEmpty($strMetadataBaselineRevision)) {
-                & git -C $strRepositoryRootPath cat-file -e `
-                    "$strMetadataBaselineRevision`:$($objDocumentSpec.Path)" 2>$null
-                if ($LASTEXITCODE -eq 0) {
-                    $strPublishedBaselineContent = Read-PublishedBaselineDocumentText `
-                        -RepositoryRootPath $strRepositoryRootPath `
-                        -Revision $strMetadataBaselineRevision `
-                        -RepositoryRelativePath $objDocumentSpec.Path `
-                        -CurrentMaximumBytes $objDocumentSpec.MaximumBytes
+                $hashtableOptionalBaselineReadArguments = @{
+                    RepositoryRootPath = $strRepositoryRootPath
+                    Revision = $strMetadataBaselineRevision
+                    RepositoryRelativePath = $objDocumentSpecification.Path
+                    CurrentMaximumBytes = $objDocumentSpecification.MaximumBytes
                 }
+                $strPublishedBaselineContent = Read-OptionalPublishedBaselineDocumentText -ErrorAction Stop `
+                    @hashtableOptionalBaselineReadArguments
             }
             [pscustomobject]@{
                 ParentContent = $strPublishedBaselineContent
@@ -9111,13 +15289,19 @@ try {
                 IsWorktreeTransition = $false
             }
         } elseif ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
-            Get-PublishedBaselineDocumentContext `
-                -RepositoryRootPath $strRepositoryRootPath `
-                -RepositoryRelativePath $objDocumentSpec.Path `
-                -MaximumBytes $objDocumentSpec.MaximumBytes
+            $hashtableLocalBaselineArguments = @{
+                RepositoryRootPath = $strRepositoryRootPath
+                RepositoryRelativePath = $objDocumentSpecification.Path
+                MaximumBytes = $objDocumentSpecification.MaximumBytes
+                BaselineRevision = $strDocumentClassificationBaselineRevision
+                StagedEntry = $dictionaryAdmittedStagedEntry
+                UseIndexForWorkingTreeTransition = $RequireStagedInputMatch
+                CurrentContent = $dictionaryGovernedInstructionContent[$objDocumentSpecification.Path]
+            }
+            Get-PublishedBaselineDocumentContext -ErrorAction Stop @hashtableLocalBaselineArguments
         } else {
             [pscustomobject]@{
-                ParentContent = $hashtableGovernedInstructionContent[$objDocumentSpec.Path]
+                ParentContent = $dictionaryGovernedInstructionContent[$objDocumentSpecification.Path]
                 ExpectedUtcDate = ''
                 ParentRevision = $strValidatedInputRevision
                 IsWorktreeTransition = $false
@@ -9128,37 +15312,38 @@ try {
         }
         $boolInitialMetadataCoverage = $false
         $objMetadataParentContent = $objParentContext.ParentContent
-        $boolValidateMetadata = $objDocumentSpec.RequiresMetadata
+        $strGovernedInstructionContent = $dictionaryGovernedInstructionContent[$objDocumentSpecification.Path]
+        $boolValidateMetadata = $objDocumentSpecification.RequiresMetadata
         if (-not $boolValidateMetadata -and
-            $null -ne $hashtableGovernedInstructionContent[$objDocumentSpec.Path]) {
-            $boolValidateMetadata = Test-DocumentMetadataHeaderIntent `
-                -Content $hashtableGovernedInstructionContent[$objDocumentSpec.Path] -ReuseSlot $objCurrentParseReuse
+            $null -ne $strGovernedInstructionContent) {
+            $boolValidateMetadata = Test-DocumentMetadataHeaderIntent -ErrorAction Stop `
+                -Content $strGovernedInstructionContent -ReuseSlot $objCurrentParseReuse
         }
-        if ($boolValidateMetadata -and -not $objDocumentSpec.RequiresVersion -and
-            $null -ne $objMetadataParentContent) {
-            $boolPriorMetadataIntent = Test-DocumentMetadataHeaderIntent -Content $objMetadataParentContent -ReuseSlot $objParentParseReuse
+        if ($boolValidateMetadata -and -not $objDocumentSpecification.RequiresVersion -and
+            $null -ne $objMetadataParentContent -and $objMetadataParentContent.Length -gt 0) {
+            $boolPriorMetadataIntent = Test-DocumentMetadataHeaderIntent -ErrorAction Stop -Content $objMetadataParentContent -ReuseSlot $objParentParseReuse
             if (-not $boolPriorMetadataIntent) {
-                $boolInitialMetadataCoverage = -not $objDocumentSpec.RequiresMetadata -or
-                    (Test-InitialMetadataCoveragePath `
+                $boolInitialMetadataCoverage = -not $objDocumentSpecification.RequiresMetadata -or
+                    (Test-InitialMetadataCoveragePath -ErrorAction Stop `
                         -HasTrustedBaselineManifest $boolHasTrustedBaselineClassificationManifest `
                         -TrustedBaselineExemptPath $arrTrustedBaselineClassificationExemptPaths `
-                        -RepositoryRelativePath $objDocumentSpec.Path)
+                        -RepositoryRelativePath $objDocumentSpecification.Path)
                 if ($boolInitialMetadataCoverage) {
                     $objMetadataParentContent = $null
-                    Clear-MarkdownParseReuseSlot -Slot $objParentParseReuse
+                    Clear-MarkdownParseReuseSlot -Slot $objParentParseReuse -ErrorAction Stop
                 }
             }
         }
         if (-not $boolValidateMetadata) {
-            Clear-MarkdownParseReuseSlot -Slot $objCurrentParseReuse
-            Clear-MarkdownParseReuseSlot -Slot $objParentParseReuse
+            Clear-MarkdownParseReuseSlot -Slot $objCurrentParseReuse -ErrorAction Stop
+            Clear-MarkdownParseReuseSlot -Slot $objParentParseReuse -ErrorAction Stop
         }
         $listGovernedDocumentContexts.Add([pscustomobject]@{
                 CurrentParseReuse = $objCurrentParseReuse
                 ParentParseReuse = $objParentParseReuse
-                Path = $objDocumentSpec.Path
-                MaximumBytes = $objDocumentSpec.MaximumBytes
-                Content = $hashtableGovernedInstructionContent[$objDocumentSpec.Path]
+                Path = $objDocumentSpecification.Path
+                MaximumBytes = $objDocumentSpecification.MaximumBytes
+                Content = $strGovernedInstructionContent
                 ParentContent = $objParentContext.ParentContent
                 MetadataParentContent = $objMetadataParentContent
                 IsInitialMetadataCoverage = $boolInitialMetadataCoverage
@@ -9166,37 +15351,20 @@ try {
                 IsWorktreeTransition = $objParentContext.IsWorktreeTransition
                 RequireFinalizationDate = ($objParentContext.IsWorktreeTransition -or $FinalizeMetadataNow)
                 RequiresMetadata = $boolValidateMetadata
-                RequiresVersion = $objDocumentSpec.RequiresVersion
-                RequiredDocument = $arrDecisionRecordInventoryPaths -cnotcontains `
-                    $objDocumentSpec.Path
+                RequiresVersion = $objDocumentSpecification.RequiresVersion
+                RequiredDocument = -not (Test-OrdinalStringArrayMembership -ErrorAction Stop `
+                    -Value $arrDecisionRecordInventoryPaths -Candidate $objDocumentSpecification.Path)
             })
     }
 
     $listRepositoryFailures = [Collections.Generic.List[string]]::new()
-    $listRepositoryFailures.AddRange([string[]] @(Get-AgentSetupContractFailure -Content $hashtableAgentSetupContent))
-    $listRepositoryFailures.AddRange([string[]] @(Get-AgentInstructionFailure `
+    $listRepositoryFailures.AddRange([string[]] @(Get-AgentSetupContractFailure -ErrorAction Stop -Content $hashtableAgentSetupContent))
+    $listRepositoryFailures.AddRange([string[]] @(Get-AgentInstructionFailure -ErrorAction Stop `
             -AgentsContent $strAgentsContent `
             -ClaudeContent $strClaudeContent `
             -CodexConfigContent $strCodexConfigContent))
-    $strGitIgnoreContent = if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
-        ConvertFrom-StrictUtf8Data `
-            -Bytes (Read-RepositoryInputData `
-                -Path (Join-Path $strRepositoryRootPath '.gitignore') `
-                -RepositoryRootPath $strRepositoryRootPath `
-                -RepositoryRelativePath '.gitignore' `
-                -DisplayName '.gitignore' `
-                -MaximumBytes $intGitIgnoreMaximumInputBytes `
-                -RequireIndexContentMatch:($RequireStagedInputMatch -and $setStagedInputPaths.Contains('.gitignore'))) `
-            -DisplayName '.gitignore'
-    } else {
-        Read-GitRevisionText `
-            -RepositoryRootPath $strRepositoryRootPath `
-            -Revision $strValidatedInputRevision `
-            -RepositoryRelativePath '.gitignore' `
-            -MaximumBytes $intGitIgnoreMaximumInputBytes `
-            -RequireRegularFile
-    }
-    if (-not (Test-RecursivePersonalMemoryIgnoreContract `
+    $strGitIgnoreContent = [string]$hashtableAgentSetupContent['.gitignore']
+    if (-not (Test-RecursivePersonalMemoryIgnoreContract -ErrorAction Stop `
             -GitIgnoreContent $strGitIgnoreContent -TrackedPath $arrTrackedRepositoryPaths)) {
         $listRepositoryFailures.AddRange([string[]] (
             'The root .gitignore must exclude CLAUDE.local.md at every depth with ' +
@@ -9205,7 +15373,7 @@ try {
         ))
     }
     foreach ($strPersonalMemoryPath in @('CLAUDE.local.md', 'nested/CLAUDE.local.md', 'tools/project/CLAUDE.local.md')) {
-        if (-not (Test-GitIgnorePathEffective `
+        if (-not (Test-GitIgnorePathEffective -ErrorAction Stop `
                 -GitIgnoreContent $strGitIgnoreContent `
                 -RepositoryRelativePath $strPersonalMemoryPath)) {
             $listRepositoryFailures.AddRange([string[]] (
@@ -9213,17 +15381,17 @@ try {
         }
     }
     foreach ($strPublicInstructionPath in @('CLAUDE.md', 'nested/CLAUDE.md', 'tools/project/CLAUDE.md')) {
-        if (Test-GitIgnorePathEffective `
+        if (Test-GitIgnorePathEffective -ErrorAction Stop `
                 -GitIgnoreContent $strGitIgnoreContent `
                 -RepositoryRelativePath $strPublicInstructionPath) {
             $listRepositoryFailures.AddRange([string[]] (
                 "The public instruction file must not be ignored: $strPublicInstructionPath"))
         }
     }
-    $listRepositoryFailures.AddRange([string[]] @(Get-DocumentationClaimFailure `
+    $listRepositoryFailures.AddRange([string[]] @(Get-DocumentationClaimFailure -ErrorAction Stop `
             -Content $strDocsInstructionsContent `
             -TrackedPaths $arrTrackedRepositoryPaths))
-    $listRepositoryFailures.AddRange([string[]] @(Get-DecisionLifecyclePolicyFailure `
+    $listRepositoryFailures.AddRange([string[]] @(Get-DecisionLifecyclePolicyFailure -ErrorAction Stop `
             -Content $strDocsInstructionsContent))
     $arrCanonicalDecisionGuideLinks = @(
         '../../STYLE_GUIDE.md',
@@ -9231,33 +15399,40 @@ try {
     )
     foreach ($objDecisionContext in @(
             $listGovernedDocumentContexts |
-                Where-Object { $_.Path -cmatch $script:strDecisionRecordDirectoryPathPattern }
+                Where-Object -ErrorAction Stop {
+                    $_.Path -cmatch $script:strDecisionRecordDirectoryPathPattern
+                }
         )) {
-        $listRepositoryFailures.AddRange([string[]] @(Get-DecisionRecordPathFailure `
+        $listRepositoryFailures.AddRange([string[]] @(Get-DecisionRecordPathFailure -ErrorAction Stop `
                 -RepositoryRelativePath $objDecisionContext.Path))
         if ($null -eq $objDecisionContext.Content) {
             continue
         }
-        $listRepositoryFailures.AddRange([string[]] @(Get-DecisionRecordLifecycleFailure `
+        $listRepositoryFailures.AddRange([string[]] @(Get-DecisionRecordLifecycleFailure -ErrorAction Stop `
                 -Name $objDecisionContext.Path `
                 -CurrentContent $objDecisionContext.Content `
                 -BaselineContent $objDecisionContext.ParentContent))
-        $objDecisionMarkdownContext = Get-OperativeMarkdownContext `
+        $objDecisionMarkdownContext = Get-OperativeMarkdownContext -ErrorAction Stop `
             -Content $objDecisionContext.Content
         $arrDecisionLinks = [string[]]@(
             $objDecisionMarkdownContext.ProseBlocks.Links
         )
         foreach ($strGuideLink in $arrCanonicalDecisionGuideLinks) {
-            if ($arrDecisionLinks -cnotcontains $strGuideLink) {
+            if (-not (Test-OrdinalStringArrayMembership -ErrorAction Stop `
+                    -Value $arrDecisionLinks -Candidate $strGuideLink)) {
                 $listRepositoryFailures.AddRange([string[]] "$($objDecisionContext.Path) must contain an operative link to $strGuideLink")
             }
         }
     }
-    $listRepositoryFailures.AddRange([string[]] @(Get-NestedClaudeImportFailure `
+    $listRepositoryFailures.AddRange([string[]] @(Get-NestedClaudeImportFailure -ErrorAction Stop `
             -DocumentContexts @(
                 $listGovernedDocumentContexts |
-                    Where-Object { $arrGovernedInstructionDocuments.Path -ccontains $_.Path } |
-                    Select-Object -Property Path, Content
+                    Where-Object -ErrorAction Stop {
+                        Test-OrdinalStringArrayMembership -ErrorAction Stop `
+                            -Value ([string[]]@($arrGovernedInstructionDocuments.Path)) `
+                            -Candidate $_.Path
+                    } |
+                    Select-Object -ErrorAction Stop -Property Path, Content
             )))
     foreach ($objDocumentContext in $listGovernedDocumentContexts) {
         $objDocumentEndpointFailure = $null
@@ -9272,7 +15447,7 @@ try {
                 continue
             }
             if ($objDocumentContext.RequiresVersion) {
-                $listRepositoryFailures.AddRange([string[]] @(Get-PublishedEndpointMetadataFailure `
+                $listRepositoryFailures.AddRange([string[]] @(Get-PublishedEndpointMetadataFailure -ErrorAction Stop `
                         -Name $objDocumentContext.Path `
                         -CurrentContent $objDocumentContext.Content `
                         -ParentContent $objDocumentContext.ParentContent `
@@ -9283,7 +15458,7 @@ try {
                         -CurrentParseReuse $objDocumentContext.CurrentParseReuse `
                         -ParentParseReuse $objDocumentContext.ParentParseReuse))
             } else {
-                $listRepositoryFailures.AddRange([string[]] @(Get-PublishedEndpointLastUpdatedFailure `
+                $listRepositoryFailures.AddRange([string[]] @(Get-PublishedEndpointLastUpdatedFailure -ErrorAction Stop `
                         -Name $objDocumentContext.Path `
                         -CurrentContent $objDocumentContext.Content `
                         -BaseContent $objDocumentContext.MetadataParentContent `
@@ -9298,8 +15473,12 @@ try {
             throw
         } finally {
             foreach ($objSlot in @($objDocumentContext.CurrentParseReuse, $objDocumentContext.ParentParseReuse)) {
-                try { Clear-MarkdownParseReuseSlot -Slot $objSlot } catch {
-                    if ($null -eq $objDocumentEndpointFailure) { throw }
+                try {
+                    Clear-MarkdownParseReuseSlot -Slot $objSlot -ErrorAction Stop
+                } catch {
+                    if ($null -eq $objDocumentEndpointFailure) {
+                        throw
+                    }
                 }
             }
         }
@@ -9309,8 +15488,12 @@ try {
     throw
 } finally {
     foreach ($objSlot in $listDocumentParseSlots) {
-        try { Clear-MarkdownParseReuseSlot -Slot $objSlot } catch {
-            if ($null -eq $objDocumentParseFailure) { throw }
+        try {
+            Clear-MarkdownParseReuseSlot -Slot $objSlot -ErrorAction Stop
+        } catch {
+            if ($null -eq $objDocumentParseFailure) {
+                throw
+            }
         }
     }
 }
@@ -9319,6 +15502,24 @@ if ($listRepositoryFailures.Count -gt 0) {
     throw "Agent-instruction contract failed:`n- $($listRepositoryFailures -join "`n- ")"
 }
 
+$scriptblockAssertLocalValidationIdentity = {
+    if ($RequireStagedInputMatch) {
+        Assert-StagedCandidateEntryMap -RepositoryRootPath $strRepositoryRootPath `
+            -Expected $dictionaryAdmittedStagedEntry -MaximumPathBytes $intGitPathListMaximumBytes
+    }
+    if ([string]::IsNullOrEmpty($strValidatedInputRevision)) {
+        $strRecheckedPullRequestBase = Get-LocalPullRequestBaseRevisionFromEnvironment @hashtableLocalPullRequestBaseEnvironmentArguments
+        if (-not [string]::Equals($strRecheckedPullRequestBase, $strLocalPullRequestBaseRevision, [StringComparison]::Ordinal)) {
+            throw 'The local PR-base setting changed during validation.'
+        }
+        $strCurrentCheckoutRevision = Resolve-GitCommitRevision -RepositoryRootPath $strRepositoryRootPath `
+            -Revision 'HEAD'
+        if (-not [string]::Equals($strCurrentCheckoutRevision, $strCheckedOutRevision, [StringComparison]::Ordinal)) {
+            throw 'The repository checkout changed during local validation.'
+        }
+    }
+}
+& $scriptblockAssertLocalValidationIdentity
 Write-Output 'Agent-instruction content contract passed; maintenance authority is checked separately.'
 if ($FinalizeMetadataNow) {
     Write-Output ("Author finalization UTC date checked: $script:strMaximumMetadataUtcDate; " +
@@ -9340,31 +15541,92 @@ if ($ProposedPolicy) {
 if ($SelfTest) {
     #region Mutation self-tests
 
-    foreach ($strGeneratedMetadataPath in $objDocumentClassificationContext.GeneratedPaths) {
-        if (@($listGovernedDocumentContexts | Where-Object Path -CEQ $strGeneratedMetadataPath).Count -ne 0) {
-            throw 'Generated aggregate metadata was promoted into optional document validation.'
-        }
+    $strLinguisticIdentityNearMiss = 'scri' + [char]0x00AD + 'pts'
+    if (Test-OrdinalStringArrayMembership `
+            -Value @('scripts') -Candidate $strLinguisticIdentityNearMiss) {
+        throw 'Ordinal identity membership accepted a linguistically equivalent near miss.'
     }
-    foreach ($strOptionalMetadataPath in $objDocumentClassificationContext.Tier2Paths) {
-        if (@($listGovernedDocumentContexts | Where-Object Path -CEQ $strOptionalMetadataPath).Count -ne 1) {
-            throw 'A retained Tier2 document is missing its optional metadata context.'
+    $strPreCommitContent = [string]$hashtableAgentSetupContent['.pre-commit-config.yaml']
+    foreach ($objOrdinalPreCommitMutation in @(
+            [pscustomobject]@{
+                Name = 'root field'
+                OldValue = 'repos:'
+                NewValue = 'repo' + [char]0x00AD + 's:'
+            }
+            [pscustomobject]@{
+                Name = 'repository identity'
+                OldValue = 'repo: local'
+                NewValue = 'repo: loca' + [char]0x00AD + 'l'
+            }
+        )) {
+        $strPreCommitMutation = $strPreCommitContent.Replace(
+            $objOrdinalPreCommitMutation.OldValue,
+            $objOrdinalPreCommitMutation.NewValue,
+            [StringComparison]::Ordinal
+        )
+        $objPreCommitMutationContext = Get-AgentPreCommitHookContext `
+            -Content $strPreCommitMutation
+        if ($null -eq $objPreCommitMutationContext.Failure) {
+            throw "Pre-commit parser accepted an ordinal identity near miss: $($objOrdinalPreCommitMutation.Name)."
         }
     }
 
-    $strExtractedSelfTestPath = '.github/workflows/Test-AgentInstructions.SelfTest.ps1'
+    $objClassificationFixture = [System.Text.Json.JsonDocument]::Parse($strDocumentClassificationContent)
+    try {
+        $intExpectedGeneratedPathCount = $objClassificationFixture.RootElement.GetProperty('generatedPaths').GetArrayLength()
+        $intExpectedTier2PathCount = $objClassificationFixture.RootElement.GetProperty('tier2Paths').GetArrayLength()
+    } finally {
+        $objClassificationFixture.Dispose()
+    }
+
+    $arrGeneratedClassificationPaths = $objDocumentClassificationContext.GeneratedPaths
+    if ($intExpectedGeneratedPathCount -gt 0 -and
+        ($null -eq $arrGeneratedClassificationPaths -or @($arrGeneratedClassificationPaths).Count -eq 0)) {
+        throw 'Generated classification returned no paths for a nonempty manifest array.'
+    }
+    if ($arrGeneratedClassificationPaths -isnot [string[]] -or $arrGeneratedClassificationPaths.Count -ne $intExpectedGeneratedPathCount) {
+        throw 'Generated classification does not match the admitted manifest path count.'
+    }
+    if ($intExpectedGeneratedPathCount -gt 0) {
+        foreach ($strGeneratedMetadataPath in $arrGeneratedClassificationPaths) {
+            if (@($listGovernedDocumentContexts | Where-Object {
+                    [string]::Equals($_.Path, $strGeneratedMetadataPath, [StringComparison]::Ordinal)
+                }).Count -ne 0) {
+                throw 'Generated aggregate metadata was promoted into optional document validation.'
+            }
+        }
+    }
+
+    $arrTier2ClassificationPaths = $objDocumentClassificationContext.Tier2Paths
+    if ($intExpectedTier2PathCount -gt 0 -and
+        ($null -eq $arrTier2ClassificationPaths -or @($arrTier2ClassificationPaths).Count -eq 0)) {
+        throw 'Tier2 classification returned no paths for a nonempty manifest array.'
+    }
+    if ($arrTier2ClassificationPaths -isnot [string[]] -or $arrTier2ClassificationPaths.Count -ne $intExpectedTier2PathCount) {
+        throw 'Tier2 classification does not match the admitted manifest path count.'
+    }
+    if ($intExpectedTier2PathCount -gt 0) {
+        foreach ($strOptionalMetadataPath in $arrTier2ClassificationPaths) {
+            if (@($listGovernedDocumentContexts | Where-Object {
+                    [string]::Equals($_.Path, $strOptionalMetadataPath, [StringComparison]::Ordinal)
+                }).Count -ne 1) {
+                throw 'A retained Tier2 document is missing its optional metadata context.'
+            }
+        }
+    }
+
     $boolSavedWindowsPython = $hashtableRuntimeContext.WindowsPlatform
     $arrSavedPythonNames = $hashtableRuntimeContext.PythonPathNames
+    if ((Get-TomlParseContext -Content $strCodexConfigContent).Failure) {
+        throw 'Python 3.12 could not validate TOML through the configured runtime.'
+    }
     try {
         $hashtableRuntimeContext.WindowsPlatform = $false
-        $hashtableRuntimeContext.PythonPathNames = @('python3.12', 'python3', 'python')
-        if ((Get-TomlParseContext -Content $strCodexConfigContent).Failure) {
-            throw 'A compatible PATH Python 3.12 interpreter was rejected.'
-        }
         foreach ($strRejectedPythonName in @(
                 'pwsh', 'missing-python312')) {
             $hashtableRuntimeContext.PythonPathNames = @($strRejectedPythonName)
-            if ((Get-TomlParseContext -Content $strCodexConfigContent).Failure -cne
-                $strPythonPrerequisite) {
+            $strParserFailure = (Get-TomlParseContext -Content $strCodexConfigContent).Failure
+            if (-not [string]::Equals($strParserFailure, $strPythonPrerequisite, [StringComparison]::Ordinal)) {
                 throw "Python candidate was accepted: $strRejectedPythonName"
             }
         }
@@ -9438,11 +15700,15 @@ if ($SelfTest) {
         'Proposed | Accepted | Superseded | Deprecated',
         'Draft | Proposed | Active | Accepted | Superseded | Deprecated'
     )
-    if ($strGenericDecisionStatusMutation -ceq $strDocsInstructionsContent -or
-        @(Get-DecisionLifecyclePolicyFailure `
-                -Content $strGenericDecisionStatusMutation) -cnotcontains
-            ('Decision record Status must allow exactly ' +
-                'Proposed | Accepted | Superseded | Deprecated.')) {
+    if ([string]::Equals(
+            $strGenericDecisionStatusMutation, $strDocsInstructionsContent,
+            [StringComparison]::Ordinal
+        ) -or
+        -not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionLifecyclePolicyFailure `
+                -Content $strGenericDecisionStatusMutation) `
+            -Candidate ('Decision record Status must allow exactly ' +
+                'Proposed | Accepted | Superseded | Deprecated.'))) {
         throw 'A generic decision Status set did not fail closed.'
     }
     $strDuplicateDecisionStatusMutation = $strDocsInstructionsContent.Replace(
@@ -9450,40 +15716,56 @@ if ($SelfTest) {
         ('A second **Status** representation records decision history. ' +
             'A decision record MUST NOT add a separate narrative status field or section.')
     )
-    if ($strDuplicateDecisionStatusMutation -ceq $strDocsInstructionsContent -or
-        @(Get-DecisionLifecyclePolicyFailure `
-                -Content $strDuplicateDecisionStatusMutation) -cnotcontains
-            'Decision records must use exactly one Tier 1 Status representation.') {
+    if ([string]::Equals(
+            $strDuplicateDecisionStatusMutation, $strDocsInstructionsContent,
+            [StringComparison]::Ordinal
+        ) -or
+        -not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionLifecyclePolicyFailure `
+                -Content $strDuplicateDecisionStatusMutation) `
+            -Candidate 'Decision records must use exactly one Tier 1 Status representation.')) {
         throw 'A duplicate decision Status representation did not fail closed.'
     }
     $strNarrativeDecisionStatusMutation = $strDocsInstructionsContent.Replace(
         'A decision record MUST NOT add a separate narrative status field or section.',
         'A decision record MAY add a separate narrative status field or section.'
     )
-    if ($strNarrativeDecisionStatusMutation -ceq $strDocsInstructionsContent -or
-        @(Get-DecisionLifecyclePolicyFailure `
-                -Content $strNarrativeDecisionStatusMutation) -cnotcontains
-            'Decision records must prohibit a separate narrative status representation.') {
+    if ([string]::Equals(
+            $strNarrativeDecisionStatusMutation, $strDocsInstructionsContent,
+            [StringComparison]::Ordinal
+        ) -or
+        -not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionLifecyclePolicyFailure `
+                -Content $strNarrativeDecisionStatusMutation) `
+            -Candidate 'Decision records must prohibit a separate narrative status representation.')) {
         throw 'A permitted narrative decision Status did not fail closed.'
     }
     $strPermanentLegacyDecisionMutation = $strDocsInstructionsContent.Replace(
         'while their bytes remain unchanged.',
         'without a required migration boundary.'
     )
-    if ($strPermanentLegacyDecisionMutation -ceq $strDocsInstructionsContent -or
-        @(Get-DecisionLifecyclePolicyFailure `
-                -Content $strPermanentLegacyDecisionMutation) -cnotcontains
-            'Decision records must document the unchanged legacy migration boundary.') {
+    if ([string]::Equals(
+            $strPermanentLegacyDecisionMutation, $strDocsInstructionsContent,
+            [StringComparison]::Ordinal
+        ) -or
+        -not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionLifecyclePolicyFailure `
+                -Content $strPermanentLegacyDecisionMutation) `
+            -Candidate 'Decision records must document the unchanged legacy migration boundary.')) {
         throw 'A permanent legacy decision exception did not fail closed.'
     }
     $strOptionalLegacyMigrationMutation = $strDocsInstructionsContent.Replace(
         'The next change to such a record MUST migrate it',
         'The next change to such a record MAY migrate it'
     )
-    if ($strOptionalLegacyMigrationMutation -ceq $strDocsInstructionsContent -or
-        @(Get-DecisionLifecyclePolicyFailure `
-                -Content $strOptionalLegacyMigrationMutation) -cnotcontains
-            'Decision records must document the unchanged legacy migration boundary.') {
+    if ([string]::Equals(
+            $strOptionalLegacyMigrationMutation, $strDocsInstructionsContent,
+            [StringComparison]::Ordinal
+        ) -or
+        -not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionLifecyclePolicyFailure `
+                -Content $strOptionalLegacyMigrationMutation) `
+            -Candidate 'Decision records must document the unchanged legacy migration boundary.')) {
         throw 'An optional legacy decision migration did not fail closed.'
     }
     $strLegacyDecisionRecord = @(
@@ -9518,7 +15800,8 @@ if ($SelfTest) {
             ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
                 'Status section.')
         )) {
-        if ($arrChangedLegacyDecisionFailures -cnotcontains $strExpectedFailure) {
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value $arrChangedLegacyDecisionFailures -Candidate $strExpectedFailure)) {
             throw (
                 'A changed legacy ADR did not require lifecycle migration: ' +
                 ($arrChangedLegacyDecisionFailures -join '; ')
@@ -9557,11 +15840,12 @@ if ($SelfTest) {
             )) {
             $strExtraFieldRecord = $strDecisionForm.Replace(
                 "## Context`n", "$strExtraLifecycleField## Context`n")
-            if (@(Get-DecisionRecordLifecycleFailure `
+            if (-not (Test-OrdinalStringArrayMembership `
+                    -Value @(Get-DecisionRecordLifecycleFailure `
                         -Name 'docs/decisions/0001-legacy.md' `
                         -CurrentContent $strExtraFieldRecord `
-                        -BaselineContent $strLegacyDecisionRecord) -cnotcontains
-                'docs/decisions/0001-legacy.md must not contain a separate operative Status field.') {
+                        -BaselineContent $strLegacyDecisionRecord) `
+                    -Candidate 'docs/decisions/0001-legacy.md must not contain a separate operative Status field.')) {
                 throw 'A separate lifecycle field escaped the canonical metadata Status exemption.'
             }
         }
@@ -9590,10 +15874,11 @@ if ($SelfTest) {
         }
         $strMappedExtraFieldRecord = $strMappedDecisionRecord.Replace(
             'Changed legacy context.', 'Status: Accepted')
-        if (@(Get-DecisionRecordLifecycleFailure `
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value @(Get-DecisionRecordLifecycleFailure `
                     -Name 'docs/decisions/0001-legacy.md' `
-                    -CurrentContent $strMappedExtraFieldRecord -BaselineContent $null) -cnotcontains
-            'docs/decisions/0001-legacy.md must not contain a separate operative Status field.') {
+                    -CurrentContent $strMappedExtraFieldRecord -BaselineContent $null) `
+                -Candidate 'docs/decisions/0001-legacy.md must not contain a separate operative Status field.')) {
             throw 'Metadata source-coordinate mapping hid a separate lifecycle field.'
         }
     }
@@ -9614,7 +15899,8 @@ if ($SelfTest) {
             'docs/decisions/0001-legacy.md Status must be Proposed, Accepted, Superseded, or Deprecated.',
             'docs/decisions/0001-legacy.md must not contain a separate operative Status section.'
         )) {
-        if ($arrDirectLegacyFailures -cnotcontains $strExpectedDirectLegacyFailure) {
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value $arrDirectLegacyFailures -Candidate $strExpectedDirectLegacyFailure)) {
             throw 'A changed direct-form legacy ADR did not require lifecycle migration.'
         }
     }
@@ -9639,12 +15925,13 @@ if ($SelfTest) {
         "## Context`n",
         "## Decision Status`nAccepted.`n## Context`n"
     )
-    if (@(Get-DecisionRecordLifecycleFailure `
-            -Name 'docs/decisions/0001-legacy.md' `
-            -CurrentContent $strDecisionStatusSectionRecord `
-            -BaselineContent $strLegacyDecisionRecord) -cnotcontains
-        ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
-            'Status section.')) {
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionRecordLifecycleFailure `
+                -Name 'docs/decisions/0001-legacy.md' `
+                -CurrentContent $strDecisionStatusSectionRecord `
+                -BaselineContent $strLegacyDecisionRecord) `
+            -Candidate ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
+                'Status section.'))) {
         throw 'A Decision Status section escaped lifecycle validation.'
     }
     $arrSubordinateStatusSectionFixtures = @(
@@ -9674,12 +15961,13 @@ if ($SelfTest) {
             'Changed legacy context.',
             "Changed legacy context.`n$($objStatusSectionFixture.Heading)`nAccepted."
         )
-        if (@(Get-DecisionRecordLifecycleFailure `
-                -Name 'docs/decisions/0001-legacy.md' `
-                -CurrentContent $strSubordinateStatusSectionRecord `
-                -BaselineContent $strLegacyDecisionRecord) -cnotcontains
-            ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
-                'Status section.')) {
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value @(Get-DecisionRecordLifecycleFailure `
+                    -Name 'docs/decisions/0001-legacy.md' `
+                    -CurrentContent $strSubordinateStatusSectionRecord `
+                    -BaselineContent $strLegacyDecisionRecord) `
+                -Candidate ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
+                    'Status section.'))) {
             throw "$($objStatusSectionFixture.Name) escaped lifecycle validation."
         }
     }
@@ -9747,24 +16035,26 @@ if ($SelfTest) {
         "## Context`n",
         "## Context`n- **Decision Status:** Accepted`n"
     )
-    if (@(Get-DecisionRecordLifecycleFailure `
-            -Name 'docs/decisions/0001-legacy.md' `
-            -CurrentContent $strDecisionStatusFieldRecord `
-            -BaselineContent $strLegacyDecisionRecord) -cnotcontains
-        ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
-            'Status field.')) {
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionRecordLifecycleFailure `
+                -Name 'docs/decisions/0001-legacy.md' `
+                -CurrentContent $strDecisionStatusFieldRecord `
+                -BaselineContent $strLegacyDecisionRecord) `
+            -Candidate ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
+                'Status field.'))) {
         throw 'A Decision Status field escaped lifecycle validation.'
     }
     $strStatusFieldRecord = $strCompliantDecisionRecord.Replace(
         'Changed legacy context.',
         'Status: Accepted'
     )
-    if (@(Get-DecisionRecordLifecycleFailure `
-            -Name 'docs/decisions/0001-legacy.md' `
-            -CurrentContent $strStatusFieldRecord `
-            -BaselineContent $strLegacyDecisionRecord) -cnotcontains
-        ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
-            'Status field.')) {
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionRecordLifecycleFailure `
+                -Name 'docs/decisions/0001-legacy.md' `
+                -CurrentContent $strStatusFieldRecord `
+                -BaselineContent $strLegacyDecisionRecord) `
+            -Candidate ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
+                'Status field.'))) {
         throw 'A Status prose field escaped lifecycle validation.'
     }
     $strLaterListStatusFieldRecord = $strCompliantDecisionRecord.Replace(
@@ -9775,12 +16065,13 @@ if ($SelfTest) {
             '  Status: Accepted'
         ) -join "`n"
     )
-    if (@(Get-DecisionRecordLifecycleFailure `
-            -Name 'docs/decisions/0001-legacy.md' `
-            -CurrentContent $strLaterListStatusFieldRecord `
-            -BaselineContent $strLegacyDecisionRecord) -cnotcontains
-        ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
-            'Status field.')) {
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value @(Get-DecisionRecordLifecycleFailure `
+                -Name 'docs/decisions/0001-legacy.md' `
+                -CurrentContent $strLaterListStatusFieldRecord `
+                -BaselineContent $strLegacyDecisionRecord) `
+            -Candidate ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
+                'Status field.'))) {
         throw 'A later direct top-level list-item Status field escaped lifecycle validation.'
     }
     $arrNonOperativeListStatusFieldFixtures = @(
@@ -9849,12 +16140,13 @@ if ($SelfTest) {
         }
     )
     foreach ($objTableStatusFixture in $arrTableStatusFailureFixtures) {
-        if (@(Get-DecisionRecordLifecycleFailure `
-                -Name 'docs/decisions/0001-legacy.md' `
-                -CurrentContent $objTableStatusFixture.Content `
-                -BaselineContent $strLegacyDecisionRecord) -cnotcontains
-            ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
-                'Status field.')) {
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value @(Get-DecisionRecordLifecycleFailure `
+                    -Name 'docs/decisions/0001-legacy.md' `
+                    -CurrentContent $objTableStatusFixture.Content `
+                    -BaselineContent $strLegacyDecisionRecord) `
+                -Candidate ('docs/decisions/0001-legacy.md must not contain a separate operative ' +
+                    'Status field.'))) {
             throw "$($objTableStatusFixture.Name) escaped lifecycle validation."
         }
     }
@@ -10041,12 +16333,15 @@ if ($SelfTest) {
                 -Content $strDocsInstructionsContent `
                 -TrackedPaths @(
                     $arrTrackedRepositoryPaths |
-                        Where-Object { $_ -cne $strOwnerPath }
+                        Where-Object {
+                            -not [string]::Equals($_, $strOwnerPath, [StringComparison]::Ordinal)
+                        }
                 ))
         $strExpectedOwnerFailure =
             'Documentation claim owner is not tracked at the validation ' +
             "revision: $strOwnerPath"
-        if ($arrMissingOwnerFailures -cnotcontains $strExpectedOwnerFailure) {
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value $arrMissingOwnerFailures -Candidate $strExpectedOwnerFailure)) {
             throw "A missing documentation claim owner did not fail closed: $strOwnerPath"
         }
     }
@@ -10080,7 +16375,7 @@ if ($SelfTest) {
                 $strClaudeContent + [Environment]::NewLine +
                 $objImportMutation.Text
             ) `
-            -Failure $script:strClaudeImportFailure
+            -Failure $script:strClaudeImportFailure -ExactDiagnostic
     }
 
     $arrNestedClaudeImportFailures = @(Get-NestedClaudeImportFailure `
@@ -10090,8 +16385,9 @@ if ($SelfTest) {
                     Content = '@README'
                 }
             ))
-    if ($arrNestedClaudeImportFailures -cnotcontains `
-        'tools/CLAUDE.md must not contain active @path imports.') {
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value $arrNestedClaudeImportFailures `
+            -Candidate 'tools/CLAUDE.md must not contain active @path imports.')) {
         throw 'A nested governed CLAUDE.md extensionless import did not fail closed.'
     }
 
@@ -10177,7 +16473,9 @@ if ($SelfTest) {
     )
     foreach ($strNewlyCoveredPath in $arrNewlyCoveredPaths) {
         $objDocumentContext = $listGovernedDocumentContexts |
-            Where-Object { $_.Path -ceq $strNewlyCoveredPath }
+            Where-Object {
+                [string]::Equals($_.Path, $strNewlyCoveredPath, [StringComparison]::Ordinal)
+            }
         if ($null -eq $objDocumentContext) {
             throw "Could not locate newly covered metadata input: $strNewlyCoveredPath"
         }
@@ -10203,8 +16501,10 @@ if ($SelfTest) {
         }
     }
 
-    if ($arrTrackedGovernedInstructionPaths -cnotcontains 'CLAUDE.md' -or
-        @($arrGovernedInstructionDocuments.Path) -cnotcontains 'CLAUDE.md') {
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value $arrTrackedGovernedInstructionPaths -Candidate 'CLAUDE.md') -or
+        -not (Test-OrdinalStringArrayMembership `
+            -Value ([string[]]@($arrGovernedInstructionDocuments.Path)) -Candidate 'CLAUDE.md')) {
         throw 'The supported root CLAUDE.md instruction is not cataloged.'
     }
     foreach ($strProhibitedClaudeLocalPath in @(
@@ -10228,7 +16528,8 @@ if ($SelfTest) {
                     $arrTrackedGovernedInstructionPaths + $strProhibitedClaudeLocalPath
                 )
         )
-        if (-not ($arrProhibitedClaudeLocalFailures -ccontains (
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value $arrProhibitedClaudeLocalFailures -Candidate (
                     'Tracked CLAUDE.local.md is prohibited operative project memory: ' +
                     $strProhibitedClaudeLocalPath
                 ))) {
@@ -10245,12 +16546,141 @@ if ($SelfTest) {
     } else {
         $strValidatedInputRevision
     }
-    & (Join-Path $strRepositoryRootPath $strExtractedSelfTestPath) `
-        -RuntimeContext $hashtableRuntimeContext `
-        -RepositoryRootPath $strRepositoryRootPath `
-        -Revision $strExtractedSelfTestRevision `
-        -MaximumBytes $intGitPathListMaximumBytes `
-        -MaximumMetadataUtcDate $script:strMaximumMetadataUtcDate
+    $strLocalPullRequestBaseEnvironmentVariableName = 'AGENT_INSTRUCTIONS_LOCAL_PR_BASE_REVISION'
+    $objProcessEnvironment = [Environment]::GetEnvironmentVariables('Process')
+    $arrSavedLocalPullRequestBaseEntries = @(
+        Get-ProcessEnvironmentVariableEntry `
+            -EnvironmentDictionary $objProcessEnvironment `
+            -Name $strLocalPullRequestBaseEnvironmentVariableName
+    )
+    $hashtableRuntimeContext.AdmittedSelfTestSetupContent = $hashtableAgentSetupContent
+    if ($RequireStagedInputMatch) {
+        $hashtableRuntimeContext.AdmittedSelfTestStagedEntry = $dictionaryAdmittedStagedEntry
+        $hashtableRuntimeContext.AdmittedSelfTestStagedValidatorDigest = $dictionaryStagedValidatorDigest
+    }
+    $hashtableExtractedSelfTestArguments = @{
+        RuntimeContext = $hashtableRuntimeContext
+        RepositoryRootPath = $strRepositoryRootPath
+        Revision = $strExtractedSelfTestRevision
+        MaximumBytes = $intGitPathListMaximumBytes
+        MaximumMetadataUtcDate = $script:strMaximumMetadataUtcDate
+    }
+    if ($boolExactStagedSelfTest) {
+        # The legacy companion reopens real-root setup and script files. Only
+        # the current contract accepts the exact inputs admitted by Main.
+        $strAdmittedCompanion = ConvertFrom-StrictUtf8Data -Bytes $arrAdmittedSelfTestBytes `
+            -DisplayName 'Admitted staged SelfTest validator'
+        $arrCompanionTokens = $null
+        $arrCompanionErrors = $null
+        $objCompanionAst = [Management.Automation.Language.Parser]::ParseInput(
+            $strAdmittedCompanion, [ref]$arrCompanionTokens, [ref]$arrCompanionErrors)
+        $setCompanionParameters = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        if ($arrCompanionErrors.Count -eq 0 -and $null -ne $objCompanionAst.ParamBlock) {
+            foreach ($objCompanionParameter in $objCompanionAst.ParamBlock.Parameters) {
+                [void]$setCompanionParameters.Add($objCompanionParameter.Name.VariablePath.UserPath)
+            }
+        }
+        $boolAdvancedCompanion = $false
+        if ($null -ne $objCompanionAst.ParamBlock) {
+            :CompanionAttributes foreach ($objAttribute in $objCompanionAst.ParamBlock.Attributes) {
+                if ($objAttribute.TypeName.GetReflectionAttributeType() -eq [Management.Automation.CmdletBindingAttribute]) {
+                    $boolAdvancedCompanion = $true
+                    break CompanionAttributes
+                }
+            }
+            if (-not $boolAdvancedCompanion) {
+                :CompanionParameters foreach ($objCompanionParameter in $objCompanionAst.ParamBlock.Parameters) {
+                    foreach ($objAttribute in $objCompanionParameter.Attributes) {
+                        if ($objAttribute.TypeName.GetReflectionAttributeType() -eq [Management.Automation.ParameterAttribute]) {
+                            $boolAdvancedCompanion = $true
+                            break CompanionParameters
+                        }
+                    }
+                }
+            }
+        }
+        $arrRequiredCompanionParameters = [string[]]@(
+            'RuntimeContext', 'RepositoryRootPath', 'Revision', 'MaximumBytes', 'MaximumMetadataUtcDate',
+            'AgentSetupContent', 'CandidateContainsRatingScale', 'StagedCandidateEntry', 'StagedValidatorDigest'
+        )
+        if (-not $boolAdvancedCompanion -or -not $setCompanionParameters.IsSupersetOf($arrRequiredCompanionParameters)) {
+            throw 'Exact staged SelfTest requires the companion contract for captured setup and validator inputs.'
+        }
+        # The protected launcher passes this named common parameter inside
+        # its cleanup boundary. Only the captured advanced companion uses it.
+        $hashtableExtractedSelfTestArguments.ErrorAction = 'Stop'
+        $hashtableExtractedSelfTestArguments.AgentSetupContent = $hashtableAgentSetupContent
+        $hashtableExtractedSelfTestArguments.CandidateContainsRatingScale = Test-OrdinalStringArrayMembership `
+            -Value $arrTrackedRepositoryPaths -Candidate 'docs/reader-skill-rating-scale.md'
+        $hashtableExtractedSelfTestArguments.StagedCandidateEntry = $dictionaryAdmittedStagedEntry
+        $hashtableExtractedSelfTestArguments.StagedValidatorDigest = $dictionaryStagedValidatorDigest
+    }
+    try {
+        foreach ($objSavedLocalPullRequestBaseEntry in $arrSavedLocalPullRequestBaseEntries) {
+            [Environment]::SetEnvironmentVariable(
+                $objSavedLocalPullRequestBaseEntry.Name,
+                [System.Management.Automation.Language.NullString]::Value,
+                'Process')
+        }
+        if ($null -ne $arrAdmittedSelfTestBytes) {
+            Invoke-ProtectedAgentTestScript -ScriptBytes $arrAdmittedSelfTestBytes `
+                -Arguments $hashtableExtractedSelfTestArguments
+        } else {
+            $strExtractedSelfTestFullPath = Get-WindowsSafeRepositoryPath `
+                -RepositoryRootPath $strRepositoryRootPath -RepositoryRelativePath $strExtractedSelfTestPath
+            & $strExtractedSelfTestFullPath @hashtableExtractedSelfTestArguments
+        }
+    } finally {
+        foreach ($objSavedLocalPullRequestBaseEntry in $arrSavedLocalPullRequestBaseEntries) {
+            $objRestoreValue = if ($null -eq $objSavedLocalPullRequestBaseEntry.Value) {
+                [System.Management.Automation.Language.NullString]::Value
+            } else {
+                $objSavedLocalPullRequestBaseEntry.Value
+            }
+            [Environment]::SetEnvironmentVariable(
+                $objSavedLocalPullRequestBaseEntry.Name,
+                $objRestoreValue,
+                'Process')
+        }
+    }
+    $strInvisiblePathCharacter = [char]0x200B
+    $strInvisibleAgentPath = 'AGENTS' + $strInvisiblePathCharacter + '.md'
+    if (-not (Test-GovernedInstructionInventoryPath -RepositoryRelativePath 'AGENTS.md')) {
+        throw 'An exact governed-root path was not recognized in the inventory.'
+    }
+    if (Test-GovernedInstructionInventoryPath -RepositoryRelativePath $strInvisibleAgentPath) {
+        throw 'An invisible path character passed governed-root inventory membership.'
+    }
+    $strInvisiblePushPath = '.github/workflows/build' + $strInvisiblePathCharacter + '.yml'
+    if (Test-AgentInstructionWorkflowPath -RepositoryRelativePath $strInvisiblePushPath) {
+        throw 'An invisible path character passed exact workflow-path membership.'
+    }
+    if (-not (Test-AgentInstructionWorkflowPath -RepositoryRelativePath '.github/workflows/build.yml')) {
+        throw 'An exact push-only workflow path was not recognized.'
+    }
+    $objOriginalCulture = [System.Globalization.CultureInfo]::CurrentCulture
+    try {
+        [System.Globalization.CultureInfo]::CurrentCulture =
+            [System.Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+        foreach ($strTurkishCaseVariant in @('docs/gemini.md', 'docs/agents.OVERRIDE.md')) {
+            if (-not (Test-GovernedInstructionInventoryPath `
+                        -RepositoryRelativePath $strTurkishCaseVariant) -or
+                -not (Test-AgentInstructionWorkflowPath `
+                        -RepositoryRelativePath $strTurkishCaseVariant)) {
+                throw "An ASCII case-only instruction path escaped under tr-TR: $strTurkishCaseVariant"
+            }
+        }
+        $strUnicodeGeminiLookalikePath =
+            'docs/GEM' + [char]0x0130 + 'N' + [char]0x0130 + '.md'
+        if ((Test-GovernedInstructionInventoryPath `
+                    -RepositoryRelativePath $strUnicodeGeminiLookalikePath) -or
+            (Test-AgentInstructionWorkflowPath `
+                    -RepositoryRelativePath $strUnicodeGeminiLookalikePath)) {
+            throw 'A non-ASCII dotted-I lookalike entered the instruction inventory.'
+        }
+    } finally {
+        [System.Globalization.CultureInfo]::CurrentCulture = $objOriginalCulture
+    }
     foreach ($strExactValidatorInputPath in $script:arrPushGovernedExactPaths) {
         if (-not (Test-AgentInstructionWorkflowPath `
                     -RepositoryRelativePath $strExactValidatorInputPath)) {
@@ -10258,18 +16688,24 @@ if ($SelfTest) {
         }
     }
     $strRationalePath = 'STYLE_GUIDE_RATIONALE.md'
-    $arrRationaleSpecs = @($arrGovernedMetadataDocuments |
-            Where-Object { $_.Path -ceq $strRationalePath })
+    $arrRationaleSpecifications = @($arrGovernedMetadataDocuments |
+            Where-Object {
+                [string]::Equals($_.Path, $strRationalePath, [StringComparison]::Ordinal)
+            })
     $arrRationaleContexts = @($listGovernedDocumentContexts |
-            Where-Object { $_.Path -ceq $strRationalePath })
+            Where-Object {
+                [string]::Equals($_.Path, $strRationalePath, [StringComparison]::Ordinal)
+            })
     if (@($script:arrPushGovernedExactPaths |
-            Where-Object { $_ -ceq $strRationalePath }).Count -ne 1 -or
-        $arrRationaleSpecs.Count -ne 1 -or
+            Where-Object {
+                [string]::Equals($_, $strRationalePath, [StringComparison]::Ordinal)
+            }).Count -ne 1 -or
+        $arrRationaleSpecifications.Count -ne 1 -or
         $arrRationaleContexts.Count -ne 1 -or
-        $arrRationaleSpecs[0].MaximumBytes -ne
+        $arrRationaleSpecifications[0].MaximumBytes -ne
             $intStyleGuideRationaleMaximumInputBytes -or
-        -not $arrRationaleSpecs[0].RequiresMetadata -or
-        $arrRationaleSpecs[0].RequiresVersion -or
+        -not $arrRationaleSpecifications[0].RequiresMetadata -or
+        $arrRationaleSpecifications[0].RequiresVersion -or
         $intStyleGuideRationaleMaximumInputBytes -ne 196608 -or
         [Text.Encoding]::UTF8.GetByteCount($arrRationaleContexts[0].Content) -gt
             $intStyleGuideRationaleMaximumInputBytes) {
@@ -10277,7 +16713,9 @@ if ($SelfTest) {
     }
     foreach ($strLintGuidePath in $script:arrOperationalLintGuidePaths) {
         $arrLintGuideContexts = @($listGovernedDocumentContexts |
-                Where-Object { $_.Path -ceq $strLintGuidePath })
+                Where-Object {
+                    [string]::Equals($_.Path, $strLintGuidePath, [StringComparison]::Ordinal)
+                })
         if ($arrLintGuideContexts.Count -ne 1) {
             throw "Lint guide is outside Tier 1 policy: $strLintGuidePath"
         }
@@ -10316,12 +16754,15 @@ if ($SelfTest) {
         $arrDecisionPathFailures = @(Get-DecisionRecordPathFailure `
                 -RepositoryRelativePath $strDecisionPathMutation)
         if ($intMutationCount -ne 1 -or
-            $strDecisionPathMutation -ceq $strCanonicalDecisionPath -or
+            [string]::Equals($strDecisionPathMutation, $strCanonicalDecisionPath, [StringComparison]::Ordinal) -or
             -not (Test-AgentInstructionWorkflowPath `
                     -RepositoryRelativePath $strDecisionPathMutation) -or
             $arrDecisionPathFailures.Count -ne 1 -or
-            $arrDecisionPathFailures[0] -cne
-                "$strDecisionPathMutation must use docs/decisions/NNNN-short-title.md.") {
+            -not [string]::Equals(
+                $arrDecisionPathFailures[0],
+                "$strDecisionPathMutation must use docs/decisions/NNNN-short-title.md.",
+                [StringComparison]::Ordinal
+            )) {
             throw "A noncanonical decision path did not fail closed exactly: $strDecisionPathMutation"
         }
     }
@@ -10331,8 +16772,11 @@ if ($SelfTest) {
     if (-not (Test-AgentInstructionWorkflowPath `
                 -RepositoryRelativePath $strNestedDecisionNearMiss) -or
         $arrNestedDecisionFailures.Count -ne 1 -or
-        $arrNestedDecisionFailures[0] -cne
-            "$strNestedDecisionNearMiss must use docs/decisions/NNNN-short-title.md.") {
+        -not [string]::Equals(
+            $arrNestedDecisionFailures[0],
+            "$strNestedDecisionNearMiss must use docs/decisions/NNNN-short-title.md.",
+            [StringComparison]::Ordinal
+        )) {
         throw 'A nested decision path escaped explicit canonical rejection.'
     }
     foreach ($strHierarchicalGeminiPath in @(
@@ -10463,10 +16907,9 @@ if ($SelfTest) {
         $strExpectedGovernedInstructionFailure =
             'Tracked governed instruction is missing from the catalog: ' +
             $strUncatalogedGovernedInstructionPath
-        if (-not (
-                $arrGovernedInstructionInventoryFailures -ccontains `
-                    $strExpectedGovernedInstructionFailure
-            )) {
+        if (-not (Test-OrdinalStringArrayMembership `
+                -Value $arrGovernedInstructionInventoryFailures `
+                -Candidate $strExpectedGovernedInstructionFailure)) {
             throw (
                 'The uncataloged governed instruction mutation did not fail closed: ' +
                 $strUncatalogedGovernedInstructionPath
@@ -10497,10 +16940,13 @@ if ($SelfTest) {
     }
 
     $arrRequiredFieldNames = @('Status', 'Owner', 'Last Updated', 'Scope')
-    foreach ($objDocumentContext in @(
-            $listGovernedDocumentContexts |
-                Where-Object { $_.RequiresMetadata }
-        )) {
+    $arrMetadataMutationSubjects = @(
+        $listGovernedDocumentContexts | Where-Object { $_.RequiresMetadata }
+    )
+    if ($arrMetadataMutationSubjects.Count -eq 0) {
+        throw 'Required-field mutations need at least one governed metadata document.'
+    }
+    foreach ($objDocumentContext in $arrMetadataMutationSubjects) {
         foreach ($strFieldName in $arrRequiredFieldNames) {
             $objFieldLineMatch = [regex]::Match(
                 $objDocumentContext.Content,
@@ -10535,6 +16981,9 @@ if ($SelfTest) {
         }
     }
 
+    if ($listGovernedDocumentContexts.Count -eq 0) {
+        throw 'The governed-document mutation requires a representative context.'
+    }
     $objRepresentativeDocument = $listGovernedDocumentContexts[0]
     $arrRepresentativeFieldMutations = @(
         [pscustomobject]@{
@@ -10636,7 +17085,10 @@ if ($SelfTest) {
         throw 'Hostile Git path count changed.'
     }
     for ($intPath = 0; $intPath -lt $arrHostileGovernedPaths.Count; $intPath++) {
-        if ($arrParsedHostilePaths[$intPath] -cne $arrHostileGovernedPaths[$intPath] -or
+        if (-not [string]::Equals(
+                $arrParsedHostilePaths[$intPath], $arrHostileGovernedPaths[$intPath],
+                [StringComparison]::Ordinal
+            ) -or
             -not (Test-GovernedInstructionPath `
                 -RepositoryRelativePath $arrParsedHostilePaths[$intPath] `
                 -GovernedRootPaths $script:arrGovernedInstructionRootPaths)) {
@@ -10646,14 +17098,16 @@ if ($SelfTest) {
     $arrPathDataMutations = @(
         [pscustomobject]@{Name = 'late empty';Bytes = [Text.Encoding]::UTF8.GetBytes("a`0`0");Failure = 'empty path'},
         [pscustomobject]@{Name = 'empty';Bytes = [byte[]]@(0);Failure = 'empty path'},
-        [pscustomobject]@{Name = 'UTF-8';Bytes = [byte[]]@(0xC3,0x28,0);Failure = 'valid UTF-8'},
+        [pscustomobject]@{Name = 'UTF-8';Bytes = [byte[]]@(0xC3, 0x28, 0);Failure = 'valid UTF-8'},
         [pscustomobject]@{Name = 'unterminated';Bytes = [byte[]]@(0x61);Failure = 'end with a NUL'},
         [pscustomobject]@{Name = 'duplicate';Bytes = [Text.Encoding]::UTF8.GetBytes("a`0a`0");Failure = 'duplicate path'})
     foreach ($objPathDataMutation in $arrPathDataMutations) {
         $listPathPrefix = [Collections.Generic.List[string]]::new()
         try {
-            ConvertFrom-GitPathListData -Bytes $objPathDataMutation.Bytes |
-                ForEach-Object { $listPathPrefix.Add($_) }
+            ConvertFrom-GitPathListData -ErrorAction Stop -Bytes $objPathDataMutation.Bytes |
+                ForEach-Object -ErrorAction Stop {
+                    $listPathPrefix.Add($_)
+                }
             throw "Git path mutation passed: $($objPathDataMutation.Name)"
         } catch [IO.InvalidDataException] {
             if ($listPathPrefix.Count -ne 0) {
@@ -10673,7 +17127,7 @@ if ($SelfTest) {
     Assert-Failure `
         -CodexConfigContent ($strCodexConfigContent + [Environment]::NewLine +
             'invalid = [' + [Environment]::NewLine) `
-        -Failure 'The project configuration must contain valid TOML.'
+        -Failure 'The project configuration must contain valid TOML.' -ExactDiagnostic
 
     $objAgentsVersionMatch = [regex]::Match(
         $strAgentsContent,
@@ -10977,18 +17431,34 @@ if ($SelfTest) {
         Assert-Failure @hashtableParentUpdatedMutation
     }
 
-    $intAgentsRevision = [int64] $objAgentsVersionMatch.Groups['Revision'].Value
-    if ($intAgentsRevision -gt ([int64]::MaxValue - 2)) {
-        throw 'The AGENTS revision is too large for transition mutation tests.'
+    # Reserve bytes for expanding semantic fixtures without shortening policy text.
+    # Real documents and explicit byte-boundary mutations retain their exact input.
+    $strAgentsFixtureScopePattern = '(?m)^- \*\*Scope:\*\* [^\r\n]+$'
+    if ([regex]::Matches($strAgentsContent, $strAgentsFixtureScopePattern).Count -ne 1) {
+        throw 'Expected one AGENTS Scope value for semantic fixture construction.'
     }
-    $intNextAgentsRevision = $intAgentsRevision + 1
-    $intJumpedAgentsRevision = $intAgentsRevision + 2
-    $strAgentsVersionStem = '**Version:** ' +
-        $objAgentsVersionMatch.Groups['Prefix'].Value +
-        $objAgentsVersionMatch.Groups['Date'].Value + '.'
-    $strAgentsVersionPrefix = '**Version:** ' +
-        $objAgentsVersionMatch.Groups['Prefix'].Value
-    $strAgentsRevisionSuffix = '.' + $objAgentsVersionMatch.Groups['Revision'].Value
+    $strAgentsSemanticFixture = [regex]::Replace(
+        $strAgentsContent,
+        $strAgentsFixtureScopePattern,
+        '- **Scope:** Agent-instruction mutation fixtures.'
+    )
+    Assert-FixtureAccepted -AgentsContent $strAgentsSemanticFixture
+
+    $strDateFixtureVersionLine = '**Version:** 1.0.20240301.3'
+    $strDateFixtureUpdatedLine = '- **Last Updated:** 2024-03-01'
+    $strAgentsDateFixture = [regex]::Replace(
+        $strAgentsContent,
+        $strAgentsFixtureScopePattern,
+        '- **Scope:** A'
+    ).Replace(
+        $objAgentsVersionMatch.Value,
+        $strDateFixtureVersionLine,
+        [StringComparison]::Ordinal
+    ).Replace(
+        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
+        [StringComparison]::Ordinal
+    )
     $arrInvalidCurrentDateFixtures = @(
         [pscustomobject]@{
             Name = 'impossible metadata month'
@@ -11007,203 +17477,205 @@ if ($SelfTest) {
         }
     )
     foreach ($objDateFixture in $arrInvalidCurrentDateFixtures) {
-        $strInvalidDateContent = $strAgentsContent.Replace(
-            $objAgentsVersionMatch.Value,
-            $strAgentsVersionPrefix + $objDateFixture.VersionDate +
-                $strAgentsRevisionSuffix
+        $strInvalidDateContent = $strAgentsDateFixture.Replace(
+            $strDateFixtureVersionLine,
+            '**Version:** 1.0.' + $objDateFixture.VersionDate + '.3'
         ).Replace(
-            $objAgentsUpdatedMatch.Value,
+            $strDateFixtureUpdatedLine,
             '- **Last Updated:** ' + $objDateFixture.UpdatedDate
         )
         Assert-Failure `
             -AgentsContent $strInvalidDateContent `
-            -ParentAgentsContent $strAgentsContent `
+            -ParentAgentsContent $strAgentsDateFixture `
             -Failure (
                 'AGENTS.md Version and Last Updated must contain one real matching calendar date.'
             )
     }
 
-    $strFutureMetadataContent = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionPrefix + '20991231' + $strAgentsRevisionSuffix
+    $strFutureMetadataContent = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20991231.3'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 2099-12-31'
     ) + [Environment]::NewLine + 'Future metadata fixture.'
     Assert-Failure `
         -AgentsContent $strFutureMetadataContent `
-        -ParentAgentsContent $strAgentsContent `
+        -ParentAgentsContent $strAgentsDateFixture `
         -Failure (
             'AGENTS.md Last Updated 2099-12-31 must not be later than trusted UTC date'
         )
     Assert-Failure `
+        -AgentsContent $strAgentsDateFixture `
         -ParentAgentsContent $strFutureMetadataContent `
         -Failure (
             'The parent of AGENTS.md Last Updated 2099-12-31 must not be later than trusted UTC date'
         )
 
-    $strValidLeapDateContent = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionPrefix + '20240229' + $strAgentsRevisionSuffix
+    $strValidLeapDateContent = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20240229.0'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 2024-02-29'
     )
-    $strValidLeapDateParent = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionPrefix + '20000101' + $strAgentsRevisionSuffix
+    $strValidLeapDateParent = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20000101.7'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 2000-01-01'
     )
     Assert-FixtureAccepted `
         -AgentsContent $strValidLeapDateContent `
         -ParentAgentsContent $strValidLeapDateParent
 
-    $strInvalidDateParent = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionPrefix + '99999999' + $strAgentsRevisionSuffix
+    $strInvalidDateParent = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.99999999.3'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 9999-99-99'
     )
     Assert-Failure `
+        -AgentsContent $strAgentsDateFixture `
         -ParentAgentsContent $strInvalidDateParent `
         -Failure 'The parent of AGENTS.md must contain one real matching calendar date.'
 
-    # Reserve bytes for expanding semantic fixtures without shortening policy text.
-    # Real documents and explicit byte-boundary mutations retain their exact input.
-    $strAgentsFixtureScopePattern = '(?m)^- \*\*Scope:\*\* [^\r\n]+$'
-    if ([regex]::Matches($strAgentsContent, $strAgentsFixtureScopePattern).Count -ne 1) {
-        throw 'Expected one AGENTS Scope value for semantic fixture construction.'
-    }
-    $strAgentsSemanticFixture = [regex]::Replace(
-        $strAgentsContent,
-        $strAgentsFixtureScopePattern,
-        '- **Scope:** Agent-instruction mutation fixtures.'
-    )
-    Assert-FixtureAccepted -AgentsContent $strAgentsSemanticFixture
-
-    $strRenderedAgentsMutation = $strAgentsSemanticFixture + [Environment]::NewLine +
-        'A rendered governance note.' + [Environment]::NewLine
+    $strRenderedAgentsMutation = $strAgentsDateFixture.Replace(
+        '- **Scope:** A', '- **Scope:** B', [StringComparison]::Ordinal)
     Assert-Failure `
         -AgentsContent $strRenderedAgentsMutation `
-        -ParentAgentsContent $strAgentsContent `
+        -ParentAgentsContent $strAgentsDateFixture `
         -AgentsExpectedUtcDate '9999-99-99' `
         -Failure 'The expected UTC date for AGENTS.md is unavailable or invalid.'
 
     Assert-Failure `
         -AgentsContent $strRenderedAgentsMutation `
-        -ParentAgentsContent $strAgentsContent `
-        -AgentsExpectedUtcDate $objAgentsUpdatedMatch.Groups['Date'].Value `
+        -ParentAgentsContent $strAgentsDateFixture `
+        -AgentsExpectedUtcDate '2024-03-01' `
         -Failure ("AGENTS.md Version revision must be exactly " +
-            "$intNextAgentsRevision after a published change with an " +
+            '4 after a published change with an ' +
             'unchanged published-baseline major, minor, and date tuple.')
 
-    $strHigherRevisionParent = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionStem + $intNextAgentsRevision
+    $strHigherRevisionParent = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20240301.4'
     )
     Assert-Failure `
         -AgentsContent $strRenderedAgentsMutation `
         -ParentAgentsContent $strHigherRevisionParent `
-        -AgentsExpectedUtcDate $objAgentsUpdatedMatch.Groups['Date'].Value `
+        -AgentsExpectedUtcDate '2024-03-01' `
         -Failure ("AGENTS.md Version revision must not decrease from " +
-            "$intNextAgentsRevision to $($intNextAgentsRevision - 1).")
+            '4 to 3.')
 
     Assert-Failure `
+        -AgentsContent $strAgentsDateFixture `
         -ParentAgentsContent $strHigherRevisionParent `
-        -AgentsExpectedUtcDate $objAgentsUpdatedMatch.Groups['Date'].Value `
+        -AgentsExpectedUtcDate '2024-03-01' `
         -Failure ("AGENTS.md Version revision must not decrease from " +
-            "$intNextAgentsRevision to $($intNextAgentsRevision - 1).")
+            '4 to 3.')
 
-    Assert-FixtureAccepted `
-        -ParentAgentsContent $strAgentsContent
+    Assert-FixtureAccepted -ParentAgentsContent $strAgentsContent
 
-    $strMaximumRevisionContent = $strAgentsSemanticFixture.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionStem + [int64]::MaxValue
-    )
-    Assert-FixtureAccepted `
-        -AgentsContent $strMaximumRevisionContent `
-        -ParentAgentsContent $strMaximumRevisionContent
+    $strMaximumRevisionContent = @(
+        '# Maximum revision fixture'
+        ''
+        ('**Version:** 1.0.20240301.' + [int64]::MaxValue)
+        ''
+        '## Metadata'
+        ''
+        '- **Status:** Active'
+        '- **Owner:** Fixture Maintainers'
+        '- **Last Updated:** 2024-03-01'
+        '- **Scope:** Maximum revision.'
+    ) -join [char]10
+    $arrMaximumRevisionFailures = @(Get-PublishedEndpointMetadataFailure `
+        -Name 'maximum-revision-fixture.md' -CurrentContent $strMaximumRevisionContent `
+        -ParentContent $strMaximumRevisionContent -ExpectedUtcDate '' -IsNewDocumentTransition $false)
+    if ($arrMaximumRevisionFailures.Count -ne 0) {
+        throw ('An unchanged maximum revision failed: ' + ($arrMaximumRevisionFailures -join '; '))
+    }
 
     $strSameDayRevisionJump = $strRenderedAgentsMutation.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionStem + $intJumpedAgentsRevision
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20240301.5'
     )
     Assert-Failure `
         -AgentsContent $strSameDayRevisionJump `
-        -ParentAgentsContent $strAgentsContent `
-        -AgentsExpectedUtcDate $objAgentsUpdatedMatch.Groups['Date'].Value `
+        -ParentAgentsContent $strAgentsDateFixture `
+        -AgentsExpectedUtcDate '2024-03-01' `
         -Failure ("AGENTS.md Version revision must be exactly " +
-            "$intNextAgentsRevision after a published change with an " +
+            '4 after a published change with an ' +
             'unchanged published-baseline major, minor, and date tuple.')
 
     Assert-Failure `
         -AgentsContent $strRenderedAgentsMutation `
-        -ParentAgentsContent $strAgentsContent `
+        -ParentAgentsContent $strAgentsDateFixture `
         -AgentsExpectedUtcDate '2099-01-01' `
-        -Failure 'AGENTS.md Last Updated must be 2099-01-01 after a rendered-content change.'
+        -Failure 'AGENTS.md Last Updated must be 2099-01-01 after a rendered-content change.' -ExactDiagnostic
 
-    $strPreviousDateParent = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        '**Version:** ' + $objAgentsVersionMatch.Groups['Prefix'].Value + '20000101.7'
+    $strPreviousDateParent = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20000101.7'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 2000-01-01'
     )
-    Assert-FixtureAccepted `
+    Assert-Failure `
         -AgentsContent $strRenderedAgentsMutation `
         -ParentAgentsContent $strPreviousDateParent `
-        -AgentsExpectedUtcDate $objAgentsUpdatedMatch.Groups['Date'].Value
+        -AgentsExpectedUtcDate '2024-03-01' `
+        -Failure ('AGENTS.md Version revision must be exactly 0 when a published-baseline ' +
+            'major, minor, or date segment changes.') -ExactDiagnostic
 
     $strNewDayReset = $strRenderedAgentsMutation.Replace(
-        $objAgentsVersionMatch.Value,
-        $strAgentsVersionStem + '0'
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20240301.0'
     )
     Assert-FixtureAccepted `
         -AgentsContent $strNewDayReset `
         -ParentAgentsContent $strPreviousDateParent `
-        -AgentsExpectedUtcDate $objAgentsUpdatedMatch.Groups['Date'].Value
+        -AgentsExpectedUtcDate '2024-03-01'
 
-    $strMetadataForwardParent = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        '**Version:** ' + $objAgentsVersionMatch.Groups['Prefix'].Value + '20000101.0'
+    $strMetadataForwardParent = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20000101.0'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 2000-01-01'
     )
     Assert-FixtureAccepted `
+        -AgentsContent $strAgentsDateFixture.Replace($strDateFixtureVersionLine, '**Version:** 1.0.20240301.0') `
         -ParentAgentsContent $strMetadataForwardParent
 
     $strRegressedDateContent = $strRenderedAgentsMutation.Replace(
-        $objAgentsVersionMatch.Value,
-        '**Version:** ' + $objAgentsVersionMatch.Groups['Prefix'].Value + '20000101.0'
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20000101.0'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 2000-01-01'
     )
     Assert-Failure `
         -AgentsContent $strRegressedDateContent `
-        -ParentAgentsContent $strAgentsContent `
+        -ParentAgentsContent $strAgentsDateFixture `
         -AgentsExpectedUtcDate '2000-01-01' `
         -Failure ("AGENTS.md Version date must not move backward from " +
-            "$($objAgentsVersionMatch.Groups['Date'].Value) to 20000101.")
+            '20240301 to 20000101.')
 
-    $strMetadataOnlyRegressedDate = $strAgentsContent.Replace(
-        $objAgentsVersionMatch.Value,
-        '**Version:** ' + $objAgentsVersionMatch.Groups['Prefix'].Value + '20000101.0'
+    $strMetadataOnlyRegressedDate = $strAgentsDateFixture.Replace(
+        $strDateFixtureVersionLine,
+        '**Version:** 1.0.20000101.0'
     ).Replace(
-        $objAgentsUpdatedMatch.Value,
+        $strDateFixtureUpdatedLine,
         '- **Last Updated:** 2000-01-01'
     )
     Assert-Failure `
         -AgentsContent $strMetadataOnlyRegressedDate `
-        -ParentAgentsContent $strAgentsContent `
-        -AgentsExpectedUtcDate $objAgentsUpdatedMatch.Groups['Date'].Value `
+        -ParentAgentsContent $strAgentsDateFixture `
+        -AgentsExpectedUtcDate '2024-03-01' `
         -Failure ("AGENTS.md Version date must not move backward from " +
-            "$($objAgentsVersionMatch.Groups['Date'].Value) to 20000101.")
+            '20240301 to 20000101.')
 
     # Published endpoint regressions deliberately ignore intermediate topic commits.
     $strEndpointBaseline = @(
@@ -11232,7 +17704,7 @@ if ($SelfTest) {
         'Published baseline.',
         'Intermediate rendered change without metadata advancement.'
     )
-    if ($strInvalidIntermediate -ceq $strEndpointBaseline) {
+    if ([string]::Equals($strInvalidIntermediate, $strEndpointBaseline, [StringComparison]::Ordinal)) {
         throw 'The deterministic intermediate fixture changed zero bytes.'
     }
     $arrPublishedFinalFailures = @(Get-PublishedEndpointMetadataFailure `
@@ -11243,15 +17715,73 @@ if ($SelfTest) {
         throw ('A corrected multi-commit published final state failed: ' +
             ($arrPublishedFinalFailures -join '; '))
     }
+    $hashtableChangedEndpointFixture = @{
+        Name = 'endpoint-fixture.md'
+        CurrentContent = $strEndpointFinal
+        ParentContent = $strEndpointBaseline
+        IsNewDocumentTransition = $false
+    }
+    $strMissingEndpointDateDiagnostic = 'The expected UTC date for endpoint-fixture.md is unavailable or invalid.'
+    $arrOmittedDateFailures = @(Get-PublishedEndpointMetadataFailure @hashtableChangedEndpointFixture)
+    $arrEmptyDateFailures = @(Get-PublishedEndpointMetadataFailure @hashtableChangedEndpointFixture -ExpectedUtcDate '')
+    $arrHyphenDateFailures = @(Get-PublishedEndpointMetadataFailure @hashtableChangedEndpointFixture -ExpectedUtcDate '-')
+    $arrHyphenCreationFailures = @(Get-PublishedEndpointMetadataFailure -Name 'endpoint-fixture.md' `
+            -CurrentContent $strEndpointFinal -ParentContent $null -ExpectedUtcDate '-' -IsNewDocumentTransition $true)
+    $arrUnrequiredDateFailures = @(Get-PublishedEndpointMetadataFailure @hashtableChangedEndpointFixture `
+            -RequireExpectedUtcDateForRenderedChange $false)
+    if ($arrOmittedDateFailures.Count -ne 1 -or $arrEmptyDateFailures.Count -ne 1 -or
+        $arrHyphenDateFailures.Count -ne 1 -or $arrHyphenCreationFailures.Count -ne 1 -or
+        $arrUnrequiredDateFailures.Count -ne 0 -or
+        -not [string]::Equals($arrOmittedDateFailures[0], $strMissingEndpointDateDiagnostic,
+            [StringComparison]::Ordinal) -or
+        -not [string]::Equals($arrEmptyDateFailures[0], $strMissingEndpointDateDiagnostic,
+            [StringComparison]::Ordinal) -or
+        -not [string]::Equals($arrHyphenDateFailures[0], $strMissingEndpointDateDiagnostic,
+            [StringComparison]::Ordinal) -or
+        -not [string]::Equals($arrHyphenCreationFailures[0], $strMissingEndpointDateDiagnostic,
+            [StringComparison]::Ordinal)) {
+        throw 'Changed versioned metadata did not diagnose a missing required endpoint date.'
+    }
+    $arrAbsentParentFailures = @(Get-PublishedEndpointMetadataFailure `
+        -Name 'endpoint-fixture.md' -CurrentContent $strEndpointFinal `
+        -ParentContent $null -ExpectedUtcDate '' -IsNewDocumentTransition $false)
+    if ($arrAbsentParentFailures.Count -ne 0) {
+        throw 'An absent published parent was confused with empty existing content.'
+    }
+    $arrEmptyParentFailures = @(Get-PublishedEndpointMetadataFailure `
+        -Name 'endpoint-fixture.md' -CurrentContent $strEndpointFinal `
+        -ParentContent '' -ExpectedUtcDate '' -IsNewDocumentTransition $false)
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value $arrEmptyParentFailures `
+            -Candidate 'endpoint-fixture.md parent content must not be empty when a published baseline entry exists.')) {
+        throw 'An empty existing published parent was treated as absent.'
+    }
+    $arrAbsentEndpointLastUpdatedFailures = @(Get-PublishedEndpointLastUpdatedFailure `
+        -Name 'endpoint-fixture.md' -CurrentContent $strEndpointFinal `
+        -BaseContent $null -TrustedEventUtcDate '' `
+        -RequireCurrentMaximumDateForRenderedChange $false)
+    if ($arrAbsentEndpointLastUpdatedFailures.Count -ne 0) {
+        throw 'An absent optional parent was rejected by endpoint Last Updated validation.'
+    }
+    $arrEmptyEndpointLastUpdatedFailures = @(Get-PublishedEndpointLastUpdatedFailure `
+        -Name 'endpoint-fixture.md' -CurrentContent $strEndpointFinal `
+        -BaseContent '' -TrustedEventUtcDate '' `
+        -RequireCurrentMaximumDateForRenderedChange $false)
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value $arrEmptyEndpointLastUpdatedFailures `
+            -Candidate 'endpoint-fixture.md parent content must not be empty when a published baseline entry exists.')) {
+        throw 'An empty published parent was treated as absent by endpoint Last Updated validation.'
+    }
     $strHigherRevisionPublishedFinal = $strEndpointFinal.Replace(
         '**Version:** 1.0.20260831.0', '**Version:** 1.0.20260831.2')
     $arrHigherRevisionPublishedFinalFailures = @(Get-PublishedEndpointMetadataFailure `
         -Name 'endpoint-fixture.md' -CurrentContent $strHigherRevisionPublishedFinal `
         -ParentContent $strEndpointBaseline -ExpectedUtcDate '2026-08-31' `
         -IsNewDocumentTransition $false)
-    if ($arrHigherRevisionPublishedFinalFailures -cnotcontains
-        ('endpoint-fixture.md Version revision must be exactly 0 when a ' +
-            'published-baseline major, minor, or date segment changes.')) {
+    if (-not (Test-OrdinalStringArrayMembership `
+            -Value $arrHigherRevisionPublishedFinalFailures `
+            -Candidate ('endpoint-fixture.md Version revision must be exactly 0 when a ' +
+                'published-baseline major, minor, or date segment changes.'))) {
         throw 'A nonzero revision after a higher-order change did not fail closed.'
     }
     $strSameTupleFinal = $strEndpointBaseline.Replace(
@@ -11264,13 +17794,14 @@ if ($SelfTest) {
     }
     $strSkippedRevisionFinal = $strSameTupleFinal.Replace(
         '**Version:** 1.0.20260830.1', '**Version:** 1.0.20260830.2')
-    if (@(Get-PublishedEndpointMetadataFailure -Name 'endpoint-fixture.md' `
+    if (-not (Test-OrdinalStringArrayMembership `
+        -Value @(Get-PublishedEndpointMetadataFailure -Name 'endpoint-fixture.md' `
             -CurrentContent $strSkippedRevisionFinal `
             -ParentContent $strEndpointBaseline -ExpectedUtcDate '2026-08-30' `
-            -IsNewDocumentTransition $false) -cnotcontains
-        ('endpoint-fixture.md Version revision must be exactly 1 after a ' +
+            -IsNewDocumentTransition $false) `
+        -Candidate ('endpoint-fixture.md Version revision must be exactly 1 after a ' +
             'published change with an unchanged published-baseline major, ' +
-            'minor, and date tuple.')) {
+            'minor, and date tuple.'))) {
         throw 'A skipped same-tuple published final revision did not fail closed.'
     }
     foreach ($strLifecycleStatus in @(
@@ -11305,17 +17836,21 @@ if ($SelfTest) {
         VersionLineIndex = 0
         UpdatedLineIndex = 1
     }
-    if ((ConvertTo-MetadataComparisonText -Content $strMetadataNormalizationBase `
-            -MetadataContext $objMetadataNormalizationContext) -cne
-        (ConvertTo-MetadataComparisonText -Content $strMetadataMechanicalMutation `
-            -MetadataContext $objMetadataNormalizationContext)) {
+    $strNormalizedMetadataBase = ConvertTo-MetadataComparisonText -Content $strMetadataNormalizationBase `
+        -MetadataContext $objMetadataNormalizationContext
+    $strNormalizedMutation = ConvertTo-MetadataComparisonText -Content $strMetadataMechanicalMutation `
+        -MetadataContext $objMetadataNormalizationContext
+    if (-not [string]::Equals(
+            $strNormalizedMetadataBase, $strNormalizedMutation, [StringComparison]::Ordinal
+        )) {
         throw 'Metadata normalization did not exempt mechanical line-ending, EOF, and trailing-space changes.'
     }
     $strMetadataHardBreakMutation = $strMetadataNormalizationBase.Replace('Body', 'Body  ')
-    if ((ConvertTo-MetadataComparisonText -Content $strMetadataNormalizationBase `
-            -MetadataContext $objMetadataNormalizationContext) -ceq
-        (ConvertTo-MetadataComparisonText -Content $strMetadataHardBreakMutation `
-            -MetadataContext $objMetadataNormalizationContext)) {
+    $strNormalizedMutation = ConvertTo-MetadataComparisonText -Content $strMetadataHardBreakMutation `
+        -MetadataContext $objMetadataNormalizationContext
+    if ([string]::Equals(
+            $strNormalizedMetadataBase, $strNormalizedMutation, [StringComparison]::Ordinal
+        )) {
         throw 'Metadata normalization incorrectly exempted a Markdown hard-line-break change.'
     }
     $strMetadataExampleBase = @(
@@ -11325,14 +17860,17 @@ if ($SelfTest) {
         '- **Last Updated:** 2026-01-01'
         '```'
     ) -join "`n"
+    $strNormalizedExampleBase = ConvertTo-MetadataComparisonText -Content $strMetadataExampleBase `
+        -MetadataContext $objMetadataNormalizationContext
     foreach ($strMetadataExampleMutation in @(
             $strMetadataExampleBase.Replace('9.9.20260101.1', '9.9.20260101.2'),
             $strMetadataExampleBase.Replace('2026-01-01', '2026-01-02')
         )) {
-        if ((ConvertTo-MetadataComparisonText -Content $strMetadataExampleBase `
-                -MetadataContext $objMetadataNormalizationContext) -ceq
-            (ConvertTo-MetadataComparisonText -Content $strMetadataExampleMutation `
-                -MetadataContext $objMetadataNormalizationContext)) {
+        $strNormalizedMutation = ConvertTo-MetadataComparisonText -Content $strMetadataExampleMutation `
+            -MetadataContext $objMetadataNormalizationContext
+        if ([string]::Equals(
+                $strNormalizedExampleBase, $strNormalizedMutation, [StringComparison]::Ordinal
+            )) {
             throw 'Metadata normalization incorrectly exempted a fenced metadata example change.'
         }
     }
@@ -11548,8 +18086,10 @@ if ($SelfTest) {
         '../../STYLE_GUIDE_RATIONALE.md'
     )
     if ($arrDecisionLinkFixtureActual.Count -ne 2 -or
-        $arrDecisionLinkFixtureActual[0] -cne $arrDecisionLinkFixtureExpected[0] -or
-        $arrDecisionLinkFixtureActual[1] -cne $arrDecisionLinkFixtureExpected[1]) {
+        -not [string]::Equals($arrDecisionLinkFixtureActual[0], $arrDecisionLinkFixtureExpected[0],
+            [StringComparison]::Ordinal) -or
+        -not [string]::Equals($arrDecisionLinkFixtureActual[1], $arrDecisionLinkFixtureExpected[1],
+            [StringComparison]::Ordinal)) {
         throw 'Operative Markdown link parsing accepted hidden or rejected visible links.'
     }
 
@@ -11564,7 +18104,7 @@ if ($SelfTest) {
 
     $boolUnbalancedDeletionRejected = $false
     try {
-        [void](Get-OperativeMarkdownContext -Content 'Visible </del> text.')
+        [void](Get-OperativeMarkdownContext -ErrorAction Stop -Content 'Visible </del> text.')
     } catch {
         $boolUnbalancedDeletionRejected = $_.Exception.Message.Contains(
             'locked Markdown parser rejected',
@@ -11577,7 +18117,7 @@ if ($SelfTest) {
 
     $boolUnbalancedHtmlRejected = $false
     try {
-        [void](Get-OperativeMarkdownContext -Content 'Visible </span> text.')
+        [void](Get-OperativeMarkdownContext -ErrorAction Stop -Content 'Visible </span> text.')
     } catch {
         $boolUnbalancedHtmlRejected = $_.Exception.Message.Contains(
             'locked Markdown parser rejected',
@@ -11614,7 +18154,9 @@ if ($SelfTest) {
         -Content $strTechnicalInlineFixture
     if (@(
             $objTechnicalInlineContext.ProseBlocks.Code |
-                Where-Object { $_ -ceq 'reviewThreads' }
+                Where-Object {
+                    [string]::Equals($_, 'reviewThreads', [StringComparison]::Ordinal)
+                }
         ).Count -ne 1 -or
         $objTechnicalInlineContext.ProseText.Contains(
             'reviewThreads',
@@ -12148,22 +18690,27 @@ if ($SelfTest) {
         -ClaudeContent ($strClaudeContent + [Environment]::NewLine + $script:arrObsoleteDeferralLiterals[0]) `
         -Failure 'CLAUDE.md contains an obsolete blanket Issue rule'
 
-    $objMaximumMatch = [regex]::Match(
-        $strCodexConfigContent,
-        '(?m)^\s*project_doc_max_bytes\s*=\s*(?<MaximumBytes>\d+)\s*$'
-    )
-    $objMaximumBytesGroup = $objMaximumMatch.Groups['MaximumBytes']
-    $strInsufficientCapacityConfig = $strCodexConfigContent.Remove(
-        $objMaximumBytesGroup.Index,
-        $objMaximumBytesGroup.Length
-    )
-    $strInsufficientCapacityConfig = $strInsufficientCapacityConfig.Insert(
-        $objMaximumBytesGroup.Index,
-        '32768'
-    )
+    # Use a known TOML input for mutations that depend on exact source text.
+    # The ordinary validator and runtime assertions separately read the real configuration.
+    $strCapacityStatement = 'project_doc_max_bytes = 65536'
+    $strGitHubPluginTableHeader = '[plugins."github@openai-curated"]'
+    $strConfigNewLine = [string][char]10
+    $strCapacityFixtureConfig = @(
+        $strCapacityStatement
+        ''
+        $strGitHubPluginTableHeader
+        'enabled = true'
+        ''
+        '[features]'
+        'goals = true'
+        'multi_agent = true'
+    ) -join $strConfigNewLine
+    Assert-FixtureAccepted -CodexConfigContent $strCapacityFixtureConfig
+    $strInsufficientCapacityConfig = $strCapacityFixtureConfig.Replace(
+        $strCapacityStatement, 'project_doc_max_bytes = 32768', [StringComparison]::Ordinal)
     Assert-Failure `
         -CodexConfigContent $strInsufficientCapacityConfig `
-        -Failure 'project_doc_max_bytes must be at least 65536.'
+        -Failure 'project_doc_max_bytes must be at least 65536.' -ExactDiagnostic
 
     $arrAcceptedCapacityStatements = @(
         [pscustomobject]@{
@@ -12209,8 +18756,8 @@ if ($SelfTest) {
     )
     foreach ($objAcceptedCapacityStatement in $arrAcceptedCapacityStatements) {
         Assert-FixtureAccepted `
-            -CodexConfigContent $strCodexConfigContent.Replace(
-                $objMaximumMatch.Value,
+            -CodexConfigContent $strCapacityFixtureConfig.Replace(
+                $strCapacityStatement,
                 $objAcceptedCapacityStatement.Statement
             )
     }
@@ -12238,40 +18785,40 @@ if ($SelfTest) {
             }
         )) {
         Assert-Failure `
-            -CodexConfigContent $strCodexConfigContent.Replace(
-                $objMaximumMatch.Value,
+            -CodexConfigContent $strCapacityFixtureConfig.Replace(
+                $strCapacityStatement,
                 $objInvalidCapacityStatement.Statement
             ) `
-            -Failure 'project_doc_max_bytes must be an integer.'
+            -Failure 'project_doc_max_bytes must be an integer.' -ExactDiagnostic
     }
 
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
-            $objMaximumMatch.Value,
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
+            $strCapacityStatement,
             'project_doc_max_bytes = 9223372036854775808'
         ) `
-        -Failure 'project_doc_max_bytes must fit in a signed 64-bit integer.'
+        -Failure 'project_doc_max_bytes must fit in a signed 64-bit integer.' -ExactDiagnostic
 
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
-            $objMaximumMatch.Value,
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
+            $strCapacityStatement,
             'project_doc_max_bytes = 0x8000'
         ) `
-        -Failure 'project_doc_max_bytes must be at least 65536.'
+        -Failure 'project_doc_max_bytes must be at least 65536.' -ExactDiagnostic
 
     $strNestedMaximumConfig = @(
         '[codex_self_test]'
-        $objMaximumMatch.Value
+        $strCapacityStatement
     ) -join [Environment]::NewLine
     Assert-Failure `
         -CodexConfigContent $strNestedMaximumConfig `
         -Failure 'project_doc_max_bytes must be the first semantic TOML statement.'
 
-    $strMultilineBasicCapacityConfig = $strCodexConfigContent.Replace(
-        $objMaximumMatch.Value,
+    $strMultilineBasicCapacityConfig = $strCapacityFixtureConfig.Replace(
+        $strCapacityStatement,
         (@(
                 'model = """'
-                $objMaximumMatch.Value
+                $strCapacityStatement
                 '"""'
             ) -join [Environment]::NewLine)
     )
@@ -12279,11 +18826,11 @@ if ($SelfTest) {
         -CodexConfigContent $strMultilineBasicCapacityConfig `
         -Failure 'project_doc_max_bytes must be the first semantic TOML statement.'
 
-    $strMultilineLiteralCapacityConfig = $strCodexConfigContent.Replace(
-        $objMaximumMatch.Value,
+    $strMultilineLiteralCapacityConfig = $strCapacityFixtureConfig.Replace(
+        $strCapacityStatement,
         (@(
                 "model = '''"
-                $objMaximumMatch.Value
+                $strCapacityStatement
                 "'''"
             ) -join [Environment]::NewLine)
     )
@@ -12291,7 +18838,6 @@ if ($SelfTest) {
         -CodexConfigContent $strMultilineLiteralCapacityConfig `
         -Failure 'project_doc_max_bytes must be the first semantic TOML statement.'
 
-    $strGitHubPluginTableHeader = '[plugins."github@openai-curated"]'
     $arrAcceptedPluginTableStatements = @(
         [pscustomobject]@{
             Name = 'canonical plugin table key'
@@ -12342,7 +18888,7 @@ if ($SelfTest) {
     )
     foreach ($objPluginTableStatement in $arrAcceptedPluginTableStatements) {
         foreach ($objPluginEnablementStatement in $arrAcceptedPluginEnablementStatements) {
-            $strPluginKeyVariantConfig = $strCodexConfigContent.Replace(
+            $strPluginKeyVariantConfig = $strCapacityFixtureConfig.Replace(
                 $strGitHubPluginTableHeader,
                 $objPluginTableStatement.Statement
             ).Replace(
@@ -12357,7 +18903,10 @@ if ($SelfTest) {
                 -not $objPluginKeyVariantContext.PluginEnablementIsThirdStatement -or
                 -not $objPluginKeyVariantContext.PluginTablePresent -or
                 -not $objPluginKeyVariantContext.PluginEnabledPresent -or
-                $objPluginKeyVariantContext.PluginEnabledType -cne 'bool' -or
+                -not [string]::Equals(
+                    $objPluginKeyVariantContext.PluginEnabledType, 'bool',
+                    [StringComparison]::Ordinal
+                ) -or
                 -not $objPluginKeyVariantContext.PluginEnabledValue) {
                 throw (
                     "Accepted plugin key permutation failed parser validation: " +
@@ -12369,7 +18918,10 @@ if ($SelfTest) {
                 -Content $strPluginKeyVariantConfig
             if ($objPluginKeyVariantLocation.TableMatchCount -ne 1 -or
                 $objPluginKeyVariantLocation.EnablementMatchCount -ne 1 -or
-                $objPluginKeyVariantLocation.EnabledValue -cne 'true' -or
+                -not [string]::Equals(
+                    $objPluginKeyVariantLocation.EnabledValue, 'true',
+                    [StringComparison]::Ordinal
+                ) -or
                 $objPluginKeyVariantLocation.EnabledValueIndex -lt 0 -or
                 $objPluginKeyVariantLocation.EnabledValueLength -ne 4) {
                 throw (
@@ -12381,8 +18933,8 @@ if ($SelfTest) {
         }
     }
 
-    $strCombinedQuotedKeyConfig = $strCodexConfigContent.Replace(
-        $objMaximumMatch.Value,
+    $strCombinedQuotedKeyConfig = $strCapacityFixtureConfig.Replace(
+        $strCapacityStatement,
         '"project_doc_max_b\u0079tes" = 65536'
     ).Replace(
         $strGitHubPluginTableHeader,
@@ -12429,7 +18981,7 @@ if ($SelfTest) {
             }
         )) {
         Assert-Failure `
-            -CodexConfigContent $strCodexConfigContent.Replace(
+            -CodexConfigContent $strCapacityFixtureConfig.Replace(
                 $objNearMissPluginStatement.Search,
                 $objNearMissPluginStatement.Replacement
             ) `
@@ -12437,7 +18989,7 @@ if ($SelfTest) {
     }
 
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             $strGitHubPluginTableHeader,
             '[plugins."github-disabled-for-self-test"]'
         ) `
@@ -12449,43 +19001,38 @@ if ($SelfTest) {
         -CodexConfigContent $strDisabledGitHubPluginConfig `
         -Failure 'The github@openai-curated plugin table must declare enabled = true exactly once.'
 
-    $strConfigNewLine = if ($strCodexConfigContent.Contains("`r`n", [StringComparison]::Ordinal)) {
-        "`r`n"
-    } else {
-        "`n"
-    }
     $strMultiAgentStatement = 'multi_agent = true'
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             $strMultiAgentStatement,
             'multi_agent = false'
         ) `
         -Failure 'The [features] table must declare multi_agent = true exactly once.'
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             $strMultiAgentStatement,
             'multi_agent = "true"'
         ) `
         -Failure 'The [features] table must declare multi_agent = true exactly once.'
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             $strMultiAgentStatement,
             '# multi_agent removed'
         ) `
         -Failure 'The [features] table must declare multi_agent = true exactly once.'
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             "[features]$strConfigNewLine" + 'goals = true' +
             "$strConfigNewLine$strMultiAgentStatement",
             '[features.multi_agent]' + "$strConfigNewLine" + 'enabled = true'
         ) `
         -Failure 'The [features] table must declare multi_agent = true exactly once.'
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             $strMultiAgentStatement,
             'multi_agent ='
         ) `
-        -Failure 'The project configuration must contain valid TOML.'
+        -Failure 'The project configuration must contain valid TOML.' -ExactDiagnostic
 
     foreach ($objInvalidPluginValue in @(
             [pscustomobject]@{
@@ -12498,14 +19045,13 @@ if ($SelfTest) {
             }
         )) {
         Assert-Failure `
-            -CodexConfigContent $strCodexConfigContent.Replace(
+            -CodexConfigContent $strCapacityFixtureConfig.Replace(
                 'enabled = true',
                 $objInvalidPluginValue.Statement
             ) `
             -Failure 'The github@openai-curated plugin table must declare enabled = true exactly once.'
     }
 
-    $strCapacityStatement = $objMaximumMatch.Value.TrimEnd([char[]] "`r`n")
     $strCanonicalConfigPrefix = @(
         $strCapacityStatement
         ''
@@ -12519,19 +19065,19 @@ if ($SelfTest) {
         $strCapacityStatement
     ) -join $strConfigNewLine
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             $strCanonicalConfigPrefix,
             $strReorderedConfigPrefix
         ) `
         -Failure 'project_doc_max_bytes must be the first semantic TOML statement.'
 
     $objCanonicalPluginContext = Get-GitHubPluginEnablementContext `
-        -Content $strCodexConfigContent
-    $intEnablementLineStart = $strCodexConfigContent.LastIndexOf(
+        -Content $strCapacityFixtureConfig
+    $intEnablementLineStart = $strCapacityFixtureConfig.LastIndexOf(
         "`n",
         $objCanonicalPluginContext.EnabledValueIndex
     ) + 1
-    $strAlternativePluginFormattingConfig = $strCodexConfigContent.Insert(
+    $strAlternativePluginFormattingConfig = $strCapacityFixtureConfig.Insert(
         $intEnablementLineStart,
         "# accepted plugin separator$strConfigNewLine"
     )
@@ -12554,18 +19100,18 @@ if ($SelfTest) {
         -Failure 'The github@openai-curated plugin table must declare enabled = true exactly once.'
 
     Assert-Failure `
-        -CodexConfigContent ($strCodexConfigContent + [Environment]::NewLine +
+        -CodexConfigContent ($strCapacityFixtureConfig + [Environment]::NewLine +
             $strGitHubPluginTableHeader + [Environment]::NewLine + 'enabled = true') `
-        -Failure 'The project configuration must contain valid TOML.'
+        -Failure 'The project configuration must contain valid TOML.' -ExactDiagnostic
 
     Assert-Failure `
-        -CodexConfigContent $strCodexConfigContent.Replace(
+        -CodexConfigContent $strCapacityFixtureConfig.Replace(
             $strGitHubPluginTableHeader,
             '[features.plugins."github@openai-curated"]'
         ) `
         -Failure 'The project configuration must declare [plugins."github@openai-curated"] exactly once.'
 
-    $strBasicStringPluginTableConfig = $strCodexConfigContent.Replace(
+    $strBasicStringPluginTableConfig = $strCapacityFixtureConfig.Replace(
         $strGitHubPluginTableHeader,
         "model = `"`"`"$strConfigNewLine$strGitHubPluginTableHeader"
     ).Replace(
@@ -12576,7 +19122,7 @@ if ($SelfTest) {
         -CodexConfigContent $strBasicStringPluginTableConfig `
         -Failure 'The github@openai-curated plugin table must be the second semantic TOML statement.'
 
-    $strLiteralStringPluginTableConfig = $strCodexConfigContent.Replace(
+    $strLiteralStringPluginTableConfig = $strCapacityFixtureConfig.Replace(
         $strGitHubPluginTableHeader,
         "model = '''$strConfigNewLine$strGitHubPluginTableHeader"
     ).Replace(
@@ -12587,7 +19133,7 @@ if ($SelfTest) {
         -CodexConfigContent $strLiteralStringPluginTableConfig `
         -Failure 'The github@openai-curated plugin table must be the second semantic TOML statement.'
 
-    $strBasicStringPluginEnabledConfig = $strCodexConfigContent.Replace(
+    $strBasicStringPluginEnabledConfig = $strCapacityFixtureConfig.Replace(
         'enabled = true',
         "model = `"`"`"$strConfigNewLine" +
             "enabled = true$strConfigNewLine`"`"`""
@@ -12596,7 +19142,7 @@ if ($SelfTest) {
         -CodexConfigContent $strBasicStringPluginEnabledConfig `
         -Failure 'The github@openai-curated enabled value must be the third semantic TOML statement.'
 
-    $strLiteralStringPluginEnabledConfig = $strCodexConfigContent.Replace(
+    $strLiteralStringPluginEnabledConfig = $strCapacityFixtureConfig.Replace(
         'enabled = true',
         "model = '''$strConfigNewLine" +
             "enabled = true$strConfigNewLine'''"
@@ -12605,11 +19151,11 @@ if ($SelfTest) {
         -CodexConfigContent $strLiteralStringPluginEnabledConfig `
         -Failure 'The github@openai-curated enabled value must be the third semantic TOML statement.'
 
-    $strLaterBasicStringConfig = $strCodexConfigContent + $strConfigNewLine +
+    $strLaterBasicStringConfig = $strCapacityFixtureConfig + $strConfigNewLine +
         (@(
                 '[validator_basic_string_fixture]'
                 'content = """'
-                $objMaximumMatch.Value
+                $strCapacityStatement
                 $strGitHubPluginTableHeader
                 'enabled = false'
                 '"""'
@@ -12621,11 +19167,11 @@ if ($SelfTest) {
             -Content $strLaterBasicStringConfig) `
         -Failure 'The github@openai-curated plugin table must declare enabled = true exactly once.'
 
-    $strLaterLiteralStringConfig = $strCodexConfigContent + $strConfigNewLine +
+    $strLaterLiteralStringConfig = $strCapacityFixtureConfig + $strConfigNewLine +
         (@(
                 '[validator_literal_string_fixture]'
                 "content = '''"
-                $objMaximumMatch.Value
+                $strCapacityStatement
                 $strGitHubPluginTableHeader
                 'enabled = false'
                 "'''"
@@ -12653,7 +19199,7 @@ if ($SelfTest) {
             $strSpan = [string][char]96 + $strCommand + [string][char]96
             foreach ($strReplacement in @('', "<!-- $strSpan -->", "~~$strSpan~~", "$strSpan $strSpan")) {
                 $strMutation = $objRootDocument.Content.Replace($strSpan, $strReplacement)
-                if ($strMutation -ceq $objRootDocument.Content) {
+                if ([string]::Equals($strMutation, $objRootDocument.Content, [StringComparison]::Ordinal)) {
                     throw "Root setup mutation did not change $($objRootDocument.Name): $strCommand"
                 }
                 $hashtableMutation = @{ Failure = "$($objRootDocument.Name) must contain this setup command exactly once: $strCommand" }
@@ -12672,7 +19218,7 @@ if ($SelfTest) {
                 ,@('-lt 7', '-lt 6', $arrRootSetupCommands[0])
             )) {
             $strMutation = $objRootDocument.Content.Replace($arrNearMiss[0], $arrNearMiss[1])
-            if ($strMutation -ceq $objRootDocument.Content) {
+            if ([string]::Equals($strMutation, $objRootDocument.Content, [StringComparison]::Ordinal)) {
                 throw "Root setup near miss did not change $($objRootDocument.Name): $($arrNearMiss[0])"
             }
             $hashtableMutation = @{ Failure = "$($objRootDocument.Name) must contain this setup command exactly once: $($arrNearMiss[2])" }
@@ -12687,11 +19233,12 @@ if ($SelfTest) {
         -AgentsContent ($strAgentsContent + ('x' * $intDefaultFillerLength)) `
         -Failure 'AGENTS.md must not exceed the ordinary 32768-byte Codex limit.'
 
-    $intMaximumBytes = [int64]$objMaximumBytesGroup.Value
-    $intFillerLength = [Math]::Max(1, $intMaximumBytes - $intCurrentBytes - 16384 + 1)
+    $intReserveOverflowBytes = 49153
+    $intFillerLength = $intReserveOverflowBytes - $intCurrentBytes
     Assert-Failure `
         -AgentsContent ($strAgentsContent + ('x' * $intFillerLength)) `
-        -Failure 'Configured AGENTS.md capacity must retain at least 16384 bytes of reserve.'
+        -CodexConfigContent $strCapacityFixtureConfig `
+        -Failure 'Configured AGENTS.md capacity must retain at least 16384 bytes of reserve.' -ExactDiagnostic
 
     foreach ($objSafetyLimitContract in $script:arrSafetyLimitContracts) {
         $strSafetyDocumentContent = if ($objSafetyLimitContract.DocumentName -ceq 'AGENTS.md') {
@@ -12748,6 +19295,7 @@ if ($SelfTest) {
         ) `
         -Failure 'CLAUDE.md is missing the 6-hour Claude wall-clock limit.'
 
+    & $scriptblockAssertLocalValidationIdentity
     Write-Output 'Agent-instruction mutation self-tests passed.'
     #endregion Mutation self-tests
 }
