@@ -75,6 +75,20 @@ test('native downloads: independent loaders, case aliases and mixed additions re
   }
 });
 
+test('candidate Node suite includes the independent CI helper tests', () => {
+  const { parse } = createRequire(import.meta.url)('yaml');
+  const workflow = parse(fs.readFileSync(new URL('./agent-instructions.yml', import.meta.url), 'utf8'));
+  const suite = workflow.jobs['candidate-node'].steps.find(step => step.id === 'suite');
+  assert.ok(suite, 'The candidate Node job must have a suite step.');
+  // Keep this check outside Test-CiHelpers so it still runs if that file is omitted.
+  const commands = suite.run.split('\n').map(line => line.trim())
+    .filter(line => /^&[ \t]+node[ \t]+--test(?:[ \t]|$)/u.test(line));
+  assert.equal(commands.length, 1, 'The candidate Node suite must contain one direct node --test command.');
+  const [, ...args] = commands[0].split('#', 1)[0].trimEnd().split(/[ \t]+/u);
+  assert.ok(args.includes('.github/workflows/Test-CiHelpers.test.mjs'),
+    'The candidate Node suite must run .github/workflows/Test-CiHelpers.test.mjs.');
+});
+
 test('push transition caller binds event endpoints and preserves proposed-code provenance', () => {
   const { parse } = createRequire(import.meta.url)('yaml');
   const workflow = parse(fs.readFileSync(new URL('./agent-instructions.yml', import.meta.url), 'utf8'));
