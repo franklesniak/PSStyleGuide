@@ -75,10 +75,24 @@ test('native downloads: independent loaders, case aliases and mixed additions re
   }
 });
 
+test('candidate Node suite includes the independent CI helper tests', () => {
+  const { parse } = createRequire(import.meta.url)('yaml');
+  const workflow = parse(fs.readFileSync(new URL('./agent-instructions.yml', import.meta.url), 'utf8'));
+  const suite = workflow.jobs['candidate-node'].steps.find(step => step.id === 'suite');
+  assert.ok(suite, 'The candidate Node job must have a suite step.');
+  // Keep this check outside Test-CiHelpers so it still runs if that file is omitted.
+  const commands = suite.run.split('\n').map(line => line.trim())
+    .filter(line => /^&[ \t]+node[ \t]+--test(?:[ \t]|$)/u.test(line));
+  assert.equal(commands.length, 1, 'The candidate Node suite must contain one direct node --test command.');
+  const [, ...args] = commands[0].split('#', 1)[0].trimEnd().split(/[ \t]+/u);
+  assert.ok(args.includes('.github/workflows/Test-CiHelpers.test.mjs'),
+    'The candidate Node suite must run .github/workflows/Test-CiHelpers.test.mjs.');
+});
+
 test('push transition caller binds event endpoints and preserves proposed-code provenance', () => {
   const { parse } = createRequire(import.meta.url)('yaml');
   const workflow = parse(fs.readFileSync(new URL('./agent-instructions.yml', import.meta.url), 'utf8'));
-  const step = workflow.jobs['candidate-tests'].steps.find(value => value.id === 'test');
+  const step = workflow.jobs['candidate-powershell'].steps.find(value => value.id === 'suite');
   assert.equal(step.env.EXPECTED_PUSH_BASE, '${{ github.event.before }}');
   assert.equal(step.env.EXPECTED_PUSH_HEAD, '${{ github.event.after }}');
   assert.equal(step.env.EXPECTED_PUSH_CREATED, '${{ toJSON(github.event.created) }}');
@@ -87,6 +101,7 @@ test('push transition caller binds event endpoints and preserves proposed-code p
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'instruction-push-caller-'));
   try {
     const script = path.join(root, 'caller.ps1'), log = path.join(root, 'calls.jsonl');
+    const output = path.join(root, 'github-output.txt');
     // Keep direct checker calls intact so PowerShell script completion is real.
     const checker = path.join(root, '.github/workflows/Test-AgentInstructions.ps1');
     fs.mkdirSync(path.dirname(checker), { recursive: true });
@@ -110,21 +125,21 @@ function Invoke-FixtureGit {
   $global:LASTEXITCODE = 0
   if ($args -contains 'check-ref-format') { & git check-ref-format $args[-1] }
   if ($args -contains 'fetch' -and $env:FIXTURE_MODE -eq 'fetch-failure') { $global:LASTEXITCODE = 7 }
-  if ($args -contains 'rev-parse') {
+  if ($args -contains 'HEAD^{commit}') {
+    if ($env:FIXTURE_MODE -eq 'wrong-checkout') { 'c' * 40 }
+    elseif ($env:FIXTURE_MODE -eq 'changed-checkout' -and $script:blnReadHead) { 'c' * 40 }
+    else { $env:GITHUB_SHA }
+    $script:blnReadHead = $true
+  }
+  if ($args -contains 'FETCH_HEAD^{commit}') {
     if ($env:FIXTURE_MODE -eq 'identity-failure') { $global:LASTEXITCODE = 8 }
     if ($env:FIXTURE_MODE -eq 'wrong-identity') { 'c' * 40 } else { $env:EXPECTED_PUSH_BASE }
   }
 }
-function Invoke-FixtureTests {
-  [IO.File]::AppendAllText($env:FIXTURE_LOG, (@('node') + @($args) | ConvertTo-Json -Compress -AsArray) + "\n")
-  if ($env:FIXTURE_MODE -eq 'node-failure') { & pwsh -NoProfile -NonInteractive -Command 'exit 7' }
-  else { & pwsh -NoProfile -NonInteractive -Command 'exit 0' }
-}
 function Start-Sleep {}
 `;
-    fs.writeFileSync(script, prefix + step.run
-      .replaceAll('/usr/bin/git', 'Invoke-FixtureGit')
-      .replaceAll('& node --test', '& Invoke-FixtureTests --test'));
+    fs.writeFileSync(script, prefix + step.run.replaceAll('/usr/bin/git', 'Invoke-FixtureGit') +
+      '\nif (Test-Path -LiteralPath Variable:LASTEXITCODE) { exit $LASTEXITCODE }\n');
     for (const item of [
       { name: 'main publication push', event: 'push', pass: true, calls: 1, fetches: 1 },
       { name: 'draft branch update', ref: 'refs/heads/feature', mode: 'check-failure', pass: true, calls: 0, fetches: 1, snapshot: true },
@@ -140,8 +155,6 @@ function Start-Sleep {}
       { name: 'invalid branch name', ref: 'refs/heads/main..fix', pass: false, calls: 0, fetches: 0, diagnostic: /Invalid push ref/ },
       { name: 'invalid tag name', ref: 'refs/tags/bad tag', pass: false, calls: 0, fetches: 0, diagnostic: /Invalid push ref/ },
       { name: 'draft unavailable B', ref: 'refs/heads/feature', mode: 'fetch-failure', pass: false, calls: 0, fetches: 3 },
-      { name: 'draft Node failure', ref: 'refs/heads/feature', mode: 'node-failure', pass: false, calls: 0, fetches: 1,
-        node: true, diagnostic: /Workflow behavior tests failed/ },
       { name: 'new branch', ref: 'refs/heads/feature', created: 'true', before: '0'.repeat(40), pass: true, calls: 0, fetches: 0 },
       { name: 'new tag', ref: 'refs/tags/v1', created: 'true', before: '0'.repeat(40), pass: true, calls: 0, fetches: 0 },
       { name: 'new reference has B', created: 'true', pass: false },
@@ -156,8 +169,10 @@ function Start-Sleep {}
         pass: false, calls: 0, fetches: 0, diagnostic: /Rejected snapshot/ },
       { name: 'new reference snapshot exit', created: 'true', before: '0'.repeat(40), mode: 'snapshot-exit',
         pass: false, calls: 0, fetches: 0, diagnostic: /Proposed snapshot checks failed/ },
-      { name: 'new reference Node failure', created: 'true', before: '0'.repeat(40), mode: 'node-failure',
-        pass: false, calls: 0, fetches: 0, node: true, diagnostic: /Workflow behavior tests failed/ },
+      { name: 'wrong initial checkout', mode: 'wrong-checkout', pass: false, noSnapshot: true,
+        diagnostic: /Candidate checkout must match the event revision/ },
+      { name: 'changed checkout after the suite', mode: 'changed-checkout', pass: false,
+        diagnostic: /Candidate checkout changed during testing/ },
       { name: 'manual snapshot', event: 'workflow_dispatch', pass: true, calls: 0 },
       { name: 'PR snapshot', event: 'pull_request', pass: true, calls: 0 },
       { name: 'missing B', before: '', pass: false },
@@ -170,14 +185,13 @@ function Start-Sleep {}
       { name: 'native identity failure', mode: 'identity-failure', pass: false },
       { name: 'rejected transition', mode: 'check-failure', pass: false, diagnostic: /Rejected transition/ },
       { name: 'explicit checker exit', mode: 'check-exit', pass: false, diagnostic: /Proposed push transition checks failed/ },
-      { name: 'subsequent Node failure', mode: 'node-failure', pass: false, node: true,
-        diagnostic: /Workflow behavior tests failed/ },
     ]) {
       fs.writeFileSync(log, '');
+      fs.writeFileSync(output, '');
       const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', script], {
         cwd: root, encoding: 'utf8', timeout: 30000, windowsHide: true,
         env: { ...process.env, FIXTURE_LOG: log, FIXTURE_MODE: item.mode ?? '',
-          GITHUB_EVENT_NAME: item.event ?? 'push', GITHUB_SHA: head, GITHUB_REF: item.ref ?? 'refs/heads/main',
+          GITHUB_OUTPUT: output, GITHUB_EVENT_NAME: item.event ?? 'push', GITHUB_SHA: head, GITHUB_REF: item.ref ?? 'refs/heads/main',
           EXPECTED_PUSH_CREATED: item.created ?? 'false',
           EXPECTED_PUSH_BASE: item.before ?? base, EXPECTED_PUSH_HEAD: item.after ?? head },
       });
@@ -186,11 +200,11 @@ function Start-Sleep {}
       if (item.snapshot) assert.match(result.stdout, /snapshot checks only; publication admission is not established/);
       const rows = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
       const proposed = rows.filter(row => row.includes('-ProposedPolicy'));
-      assert.equal(rows.filter(row => row.includes('-SelfTest')).length, 1, `${item.name}: snapshot reach`);
-      assert.equal(rows.filter(row => row[0] === 'node').length, item.pass || item.node ? 1 : 0,
-        `${item.name}: subsequent Node reach`);
+      assert.equal(rows.filter(row => row.includes('-SelfTest')).length, item.noSnapshot ? 0 : 1, item.name);
+      assert.equal(fs.readFileSync(output, 'utf8'), item.pass ? 'revision=' + head + '\ncompletion=powershell\n' : '',
+        item.name);
       if (item.calls !== undefined) assert.equal(proposed.length, item.calls, item.name);
-      if (proposed.length && (item.pass || item.node)) {
+      if (proposed.length && item.pass) {
         assert.match(result.stdout, /Transition passed despite an internal native nonzero status/);
       }
       for (const row of proposed) {
