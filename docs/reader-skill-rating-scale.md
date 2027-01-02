@@ -2,13 +2,13 @@
 
 # Reader Capability Rubric for Technical Style Guides
 
-**Version:** 1.0.20270101.0
+**Version:** 1.0.20270102.0
 
 ## Metadata
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2027-01-01
+- **Last Updated:** 2027-01-02
 - **Scope:** Define the shared capability scale, evidence rules, task outcomes, and interpretation limits for reader profiles across technical style guide repositories.
 - **Related:** [Reader skill profile](reader-skill-profile.md); [Create a language style guide repository](maintainers/create-language-style-guide.md).
 
@@ -843,7 +843,7 @@ The structure below prescribes **fields only**. It does not prescribe skill name
 
 ## Profile Scope
 
-- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20270101.0
+- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20270102.0
 - **Guide sources:** `<repository-relative path(s)>`
 - **Incorporated external sources:** `<identified public title and link when supplied; otherwise repository statement and any missing identity details; incorporation or assignment statement with path and heading, or None>`
 - **Source revision:** `<revision identifier or date>`

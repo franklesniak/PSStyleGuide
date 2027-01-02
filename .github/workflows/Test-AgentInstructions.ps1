@@ -108,7 +108,7 @@
 # .NOTES
 # Positional parameters are not supported.
 #
-# Version: 2.0.20261231.0
+# Version: 2.0.20270101.0
 
 [CmdletBinding(PositionalBinding = $false)]
 [OutputType([string])]
@@ -6326,8 +6326,9 @@ function New-ProtectedAgentTestDirectory {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled. Callers use named arguments.
-    # Version: 1.0.20261231.0
+    # Version: 1.0.20270101.0
     [CmdletBinding(PositionalBinding = $false, SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
     [OutputType([pscustomobject])]
     param(
@@ -6484,8 +6485,9 @@ function Close-ProtectedAgentTestDirectory {
     #
     # .NOTES
     # PRIVATE/INTERNAL HELPER - This function is not part of the public API.
+    # Parameters, return shape, and positional contract can change without notice.
     # Positional parameters are disabled. Callers use named arguments.
-    # Version: 1.0.20261231.0
+    # Version: 1.0.20270101.0
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([Exception])]
     param([Parameter(Mandatory)][AllowNull()][pscustomobject] $Directory)
@@ -16941,7 +16943,9 @@ if ($SelfTest) {
 
     $arrRequiredFieldNames = @('Status', 'Owner', 'Last Updated', 'Scope')
     $arrMetadataMutationSubjects = @(
-        $listGovernedDocumentContexts | Where-Object { $_.RequiresMetadata }
+        $listGovernedDocumentContexts | Where-Object {
+            $_.RequiresMetadata
+        }
     )
     if ($arrMetadataMutationSubjects.Count -eq 0) {
         throw 'Required-field mutations need at least one governed metadata document.'

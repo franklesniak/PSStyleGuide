@@ -6,12 +6,12 @@
 
 - **Status:** Active
 - **Owner:** Repository Maintainers
-- **Last Updated:** 2027-01-01
+- **Last Updated:** 2027-01-02
 - **Scope:** Expected reader contribution for work assigned by PowerShell Writing Style.
 
 ## Profile Scope
 
-- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20270101.0. The canonical PSStyleGuide file is `docs/reader-skill-rating-scale.md`, SHA-256 `848F9021063B9D350BE5DF7469A1DDD6E6A0E2D8DD31821F5BA25F5E0032CAE4`.
+- **Rubric:** [Reader Capability Rubric for Technical Style Guides](reader-skill-rating-scale.md), Version 1.0.20270102.0. The canonical PSStyleGuide file is `docs/reader-skill-rating-scale.md`, SHA-256 `9A0970EDC140E652CCDFBA5CDCCD32437B032346A52427F44D06B9D7E4C379DF`.
 - **Guide sources:** [STYLE_GUIDE.md](../STYLE_GUIDE.md), version 2.47.20261206.1; commit `f44def15e97cf76738615fce2bfb92cb79a3663e`, tree `3ff10b7b50a85d74cc0ddde8c97840c21676de26`.
 - **Source scope:** `.ps1` files, associated documentation and tests, and adopted project tooling where assigned. The guide distinguishes v1.0-compatible work from Modern PowerShell v2.0+ work.
 - **Incorporated external sources:** [RFC 2119, “Key words for use in RFCs to Indicate Requirement Levels,” §§3–4](https://www.rfc-editor.org/rfc/rfc2119.html#section-3), incorporated under **Keywords**. The guide also names Pester Gallery transition guidance, but does not supply the specific document identity or link.
@@ -237,7 +237,7 @@ The following verb-table requirements have different most-specific homes. Each t
 | Lifecycle Verbs, A | N12 Avoid listed lifecycle synonyms and honor marked target limits | **Level 2**, D N12 | Classify actions and target version. G Lifecycle Verbs 3–25 |
 | Security Verbs, A | N13 Avoid listed security synonyms | **Level 2**, D N13 | Apply the stated mappings. G Security Verbs 3–10 |
 
-Grouping for each is its named table heading. Gaps none. The Other Verbs table supplies `Use` as reference information without an additional synonym prohibition.
+Each entry is Guide-based and uses its named table heading for grouping. Gaps none. The Other Verbs table supplies `Use` as reference information without an additional synonym prohibition.
 
 **Script and Function Naming: Nouns** — A. Home `G`, corresponding heading. **Level 3.** D N15. Gaps none.
 
@@ -442,12 +442,12 @@ The guide gives examples of initial versions and resetting the lower component o
 
 ### Functions, parameters and caller contracts
 
-**Function Declaration and Structure** — A. Home `G`, corresponding heading. **Insufficient evidence.** D and Gaps F2.
+**Function Declaration and Structure** — A. Home `G`, corresponding heading. **Insufficient evidence.** D F2. Gaps F2.
 
 | Task (statement and result) | Outcome and ceiling | Evidence, basis, and citations | Remaining contribution or gap |
 | --- | --- | --- | --- |
-
 | F2 Follow the general uniform function template and guarantee single-value output through explicit return | Insufficient evidence; ceiling None established | Guide-based; G 3–21, Rule: “Modern Advanced” 12–16, Processing Collections in Modern Functions 3–22. | The general template and unqualified explicit-return guarantee conflict with mandatory modern streaming of multiple objects. No stated precedence resolves the overlapping case. |
+| F65 Prevent accidental success-stream output | Level 3 | Guide-based; G L1404; Processing Collections in Modern Functions, L2919–2940. | Build paths that emit only results allowed by the applicable output contract. |
 
 **Atomic reusable functions** — A. Home `G`, Functions and Parameter Blocks (Quick Reference), entry beginning `Functions MUST be atomic`. **Insufficient evidence.** D F63–F64. Gaps F63–F64.
 
@@ -1196,11 +1196,25 @@ Under the integrated reading, the Keywords group has a conditional **Level 4** o
 
 ### Other placement considerations
 
-The cited sources establish no a closed set of competing repository precedence policies, prerequisite models or whole-guide workflows. Missing policy text supplies no additional task partition or bounded ceiling. The general-template/streaming tension, atomic/modern handling conflict, Boolean-test mismatch and undefined classifications remain evidence gaps in assigned tasks; they do not create freely selectable workflows.
+The cited sources establish no closed set of competing repository precedence policies, prerequisite models or whole-guide workflows. Missing policy text supplies no additional task partition or bounded ceiling. The general-template/streaming tension, atomic/modern handling conflict, Boolean-test mismatch and undefined classifications remain evidence gaps in assigned tasks; they do not create freely selectable workflows.
 
 ## Interpretation Notes
 
-- **Level 1:** Execute specified operations. **Level 2:** Find facts or apply fixed rules. **Level 3:** Construct a result against fixed criteria. **Level 4:** Set or reconcile criteria when sources expressly assign that decision. See the [level definitions](reader-skill-rating-scale.md#7-numeric-levels).
+| Level | Kind of contribution | What remains for the reader |
+| --- | --- | --- |
+| 1 | Execute specified operations | Carry out fully specified mechanical steps, including a choice among complete alternatives that sources declare equally acceptable. |
+| 2 | Retrieve or apply rules | Locate or classify cases, retrieve or recall fixed facts, and apply stated rules. |
+| 3 | Construct under fixed criteria | Produce a result whose form is open while sources settle its acceptance criteria. |
+| 4 | Set or reconcile criteria | Decide an acceptance criterion only when current sources affirmatively delegate it. Missing or ambiguous criteria mean Insufficient evidence when they could change the result, acceptable-result set, or reader contribution; they never establish delegation. |
+
+See the [level definitions](reader-skill-rating-scale.md#7-numeric-levels).
+
 - **Insufficient evidence** means the sources cannot establish one level. A ceiling is the highest level still possible under that evidence. **Excluded** means the work is outside the assessed audience or assignment. An unused level is expected when no assigned task needs it. An unresolved task has uncertain applicability, home, or result boundaries. An assigned task with a settled home can still lack the criteria needed to rate it.
-- **Skill ratings** follow [Section 8.3](reader-skill-rating-scale.md#83-skill-outcome). Use the highest numeric member level for each applicable group. At Levels 1–3, keep it only if every unrated member and affecting unresolved task has a supported bound at or below it. At Level 4, keep the level and list every gap. Report Insufficient evidence for other applicable cases, including those with no numeric member. Exclude empty cases with neither required members nor an affecting task or supported placement. List determining tasks and gaps. Follow [Section 6.3](reader-skill-rating-scale.md#63-unresolved-tasks) and Section 8.3 for separate workflow and complete-partition outcomes. Keep determining tasks and gaps visible. Publish a skill only after its home, applicability and membership are established across supported possibilities. Use the same outcome only when each remaining applicable possibility supports it.
+- **Skill rating:** Apply Section 8.3. A workflow/group case with no required member task, no affecting ordinary unresolved task, and no applicable supported placement or combination has no conditional outcome or evidence gap and is excluded from unconditional outcome comparison; do not apply derivation step 1 to it. If no required member exists but an affecting supported placement or combination can change the group, the case is not empty: report Insufficient evidence due to the unresolved placement and do not calculate M from an empty member set. When one or more required member tasks exist but none has a numeric level, rate that applicable skill outcome Insufficient evidence.
+
+  Otherwise, let *M* be the highest numeric member-task level. For a member task with Insufficient evidence, its upper bound is its ceiling, if any. For affecting ordinary unresolved tasks, consider jointly compatible placements and transitive combinations under each reading. In each resulting group, take the highest task level or ceiling; the skill's upper bound is the highest across readings. An affecting task with no level or ceiling under a compatible reading, or a material scope contradiction or materially unknown scope under Section 4.2, gives no upper bound. If *M* is 4, rate the skill Level 4 and list every member task with Insufficient evidence and every affecting unresolved task as evidence gaps. If *M* is below 4, rate the skill Level *M* only when every member task without a numeric level and every affecting unresolved task has an upper bound no higher than *M*; otherwise rate it Insufficient evidence.
+
+  For partition uncertainty, calculate conditional skill and candidate-group outcomes separately within each recorded complete partition. Within each partition, skip only empty workflow/group cases as defined in Section 8.3. If no required member exists but an affecting supported placement or combination can change the group, report Insufficient evidence due to that unresolved placement and do not calculate M from an empty member set. For conditional outcomes by workflow, use only task outcomes, ceilings, and supported placements from readings compatible with that workflow; preserve the cross-workflow Section 7.8 task outcome separately. Apply Section 8.3 steps 1–5 to each nonempty group/workflow case, including step 1 when required members exist but none is numeric. Then determine an unconditional skill outcome from the defined conditional results and every remaining applicable possibility under Section 6.3. Do not reapply those steps to task outcomes collapsed across partitions.
+
+  Determine identity from established member tasks across those partitions; hypothetical ordinary unresolved placements affect outcomes under Section 8.3 but do not change published membership. Publish no skill row unless its name, home units, applicability, and complete established member-task set are established across every remaining task-partition possibility. For an established skill, publish a numeric level only when every remaining applicable possibility establishes the same outcome; otherwise publish Insufficient evidence, show supported outcomes by recorded partition, and state what remains unknown. List determining tasks and evidence gaps under Section 8.3.
 - Ratings describe assigned work for the stated conditions. They do not measure a person's ability, seniority or worth, or predict task difficulty, effort, duration or risk. Equal levels can describe different tasks. Do not aggregate, average, rank or compare ratings across skills, profiles, repositories or domains.
